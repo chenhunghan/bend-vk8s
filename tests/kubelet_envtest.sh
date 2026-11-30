@@ -124,12 +124,14 @@ fi
 
 # Consecutive ports that are free now (a bind test) and below 32768, out
 # of the range the kernel gives client sockets (tests/lib/ports.sh).
-base=$(ports_pick 5) || { echo "FAIL five free ports"; exit 1; }
+base=$(ports_pick 7) || { echo "FAIL seven free ports"; exit 1; }
 pe=$base            # etcd client
 pp=$((base + 1))    # etcd peer
 pa=$((base + 2))    # virtual kube-apiserver
 ph=$((base + 3))    # fake host API server
 pk=$((base + 4))    # the fake kubelet
+pd=$((base + 5))    # a second fake kubelet, whose host API server is down
+pz=$((base + 6))    # nothing listens here: that host API server
 wait_for() { # wait_for SECONDS COMMAND...
   local n=$(($1 * 10)); shift
   for _ in $(seq "$n"); do
@@ -339,8 +341,29 @@ out=$(kcurl mallory /healthz)
 check "another identity is forbidden" has 'cannot get path' "$out"
 check "no client certificate, no handshake" sh -c "! curl -s --max-time 10 --cacert '$pki/ca.pem' --resolve 'vnode.nodes.vcluster.com:$pk:127.0.0.1' 'https://vnode.nodes.vcluster.com:$pk/healthz' >/dev/null"
 
+echo "== a log read while the host API server is out of reach"
+# The relay answers 502 with the reason and logs it; a plain log read
+# (fetched whole) did the same, never a status line of 0, which the
+# virtual API server cannot parse.
+"$tmp/vk8s" kubelet-proxy --bind=0.0.0.0 --port="$pd" \
+  --cert="$pki/kserve.pem" --key="$pki/kserve.key" --client-ca="$pki/ca.pem" \
+  --vcluster=vk8s --target=vk8s-host --current=vk8s-host \
+  --host=127.0.0.1 --host-port="$pz" --host-ca="$pki/hostca.pem" --host-cert="$pki/syncer.pem" --host-key="$pki/syncer.key" \
+  --virtual=127.0.0.1 --virtual-port="$pa" --virtual-ca="$pki/ca.pem" \
+  --virtual-cert="$pki/fpclient.pem" --virtual-key="$pki/fpclient.key" >"$tmp/proxy-down.log" 2>&1 &
+pids+=($!)
+if wait_for 20 grep -q 'listening' "$tmp/proxy-down.log"; then
+  out=$(curl -s --max-time 30 -w '\nstatus=%{http_code}' --cacert "$pki/ca.pem" --cert "$pki/kclient.pem" --key "$pki/kclient.key" \
+    --resolve "vnode.nodes.vcluster.com:$pd:127.0.0.1" "https://vnode.nodes.vcluster.com:$pd/containerLogs/default/nginx/web")
+  check "a log read without the host API server answers 502" has "status=502" "$out"
+  check "and says why" has "cannot reach the host API server" "$out"
+  check "and logs it" grep -q 'host API server: ' "$tmp/proxy-down.log"
+else
+  fail "second kubelet-proxy listening"
+fi
+
 if [ $fails -gt 0 ]; then
-  dump "$tmp/proxy.log" "$hostlog" "$tmp/exec.log" "$tmp/apiserver.log"
+  dump "$tmp/proxy.log" "$tmp/proxy-down.log" "$hostlog" "$tmp/exec.log" "$tmp/apiserver.log"
   echo "$fails FAILED"
   exit 1
 fi

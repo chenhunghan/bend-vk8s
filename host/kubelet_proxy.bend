@@ -329,8 +329,18 @@ def Kubelet.buffered_logs(+method: String, +target: String, +hs: List<&2, K.Hdr>
   Bool.and(Bool.and(String.eq(method, "GET"), Bool.not(K.Kubelet.is_upgrade(hs))),
     Bool.and(String.contains(target, "/log"), Bool.not(String.contains(target, "follow=true"))))
 
+# A failed call (status 0: no connection, or no answer) is the host API
+# server out of reach: 502 and a log line, as the streamed relay answers,
+# never a status line of 0.
+def Kubelet.logs.answer.go(failed: Bool, +g: Got, t: Socket) -> IO(Unit):
+  match failed:
+    case True{}:
+      Kubelet.unreachable(t, Kubelet.Got.body(g))
+    case False{}:
+      Kubelet.answer(t, Kubelet.Got.code(g), "text/plain", Kubelet.Got.body(g))
+
 def Kubelet.logs.answer(+g: Got, t: Socket) -> IO(Unit):
-  Kubelet.answer(t, Kubelet.Got.code(g), "text/plain", Kubelet.Got.body(g))
+  Kubelet.logs.answer.go(U32.is_eq(Kubelet.Got.code(g), 0), g, t)
 
 def Kubelet.logs(t: Socket, +target: String, +c: KCfg) -> IO(Unit):
   do IO<Unit>:

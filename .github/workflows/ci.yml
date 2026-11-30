@@ -37,6 +37,19 @@ on:
         type: boolean
         required: false
         default: false
+      kvm_focus:
+        # A Ginkgo regex. When set, kvm-certified runs only these tests,
+        # kvm_repeat times, on each mode's cluster (the same clusters as
+        # the certified run), keeps every VM's logs, and native-certified
+        # and kvm-soak are skipped: the fast loop for a kvm-certified
+        # failure, never a certification.
+        description: 'kvm-focus: E2E focus regex for kvm-certified (empty: the full run, with kvm_gates)'
+        required: false
+        default: ''
+      kvm_repeat:
+        description: 'kvm-focus: sonobuoy runs of the focus'
+        required: false
+        default: '3'
 
 # A new push to a branch cancels that branch's older run; main's runs all
 # finish.
@@ -808,7 +821,7 @@ jobs:
     # scripts/conformance.sh writes the counts to the job summary and fails
     # on any failure.
     needs: native-smoke
-    if: (github.event_name == 'workflow_dispatch' && inputs.native_focus == '') || contains(github.event.pull_request.labels.*.name, 'certify')
+    if: (github.event_name == 'workflow_dispatch' && inputs.native_focus == '' && inputs.kvm_focus == '') || contains(github.event.pull_request.labels.*.name, 'certify')
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
@@ -1599,16 +1612,22 @@ jobs:
     # suite, and how long a mode takes here (on the Mac about 2 h:
     # standalone 116 min, classic 131 min). The job limit stays inside
     # GitHub's 6 h per job, with SONOBUOY_WAIT below it.
+    # With the input kvm_focus (a Ginkgo regex) the same job runs only that
+    # focus, kvm_repeat times, on the same clusters, times a pod with a
+    # 10m CPU limit on the nodes, and keeps every VM's logs:
+    #   gh workflow run ci.yml --ref <branch> -f kvm_focus='<regex>'
     needs: kvm-smoke
-    if: github.event_name == 'workflow_dispatch' && inputs.kvm_gates
+    if: github.event_name == 'workflow_dispatch' && (inputs.kvm_gates || inputs.kvm_focus != '')
     strategy:
       fail-fast: false
       matrix:
         include:
           - mode: standalone
             cluster: st
+            nodes: st
           - mode: classic
             cluster: vc
+            nodes: hc
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     env:
@@ -1672,16 +1691,54 @@ jobs:
           KUBECONFIG="$c/${{ matrix.cluster }}/kubeconfig.yaml" kubectl get nodes -o wide
           free -m
       - name: Certified conformance (scripts/conformance.sh, ${{ matrix.mode }})
+        if: inputs.kvm_focus == ''
         env:
           SONOBUOY_WAIT: "320"
         run: time scripts/conformance.sh certified-conformance ${{ matrix.cluster }}
+      - name: A pod with a 10m CPU limit, and one without, on the nodes (kvm_focus)
+        # The time from create to Ready of a pause container, three of
+        # each, with the node it ran on: the cost of a pod-level CPU
+        # quota of 1 ms per 100 ms on this host.
+        if: inputs.kvm_focus != ''
+        shell: bash
+        run: |
+          export KUBECONFIG="$HOME/.vk8s/clusters/${{ matrix.nodes }}/kubeconfig.yaml"
+          for lim in 10m none; do
+            for i in 1 2 3; do
+              n="diag-cpu-${lim}-$i"
+              res=""
+              [ "$lim" = none ] || res="resources: {requests: {cpu: 2m}, limits: {cpu: $lim}}"
+              t0=$(date +%s.%N)
+              printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: %s}\nspec:\n  containers:\n  - name: c\n    image: registry.k8s.io/pause:3.10.2\n    %s\n' "$n" "$res" | kubectl apply -f - >/dev/null
+              kubectl wait --for=condition=Ready "pod/$n" --timeout=600s >/dev/null || echo "$n: not Ready in 600 s"
+              t1=$(date +%s.%N)
+              echo "$n on $(kubectl get pod "$n" -o jsonpath='{.spec.nodeName}'): $(python3 -c "print(round($t1 - $t0, 1))") s"
+              kubectl delete pod "$n" --wait=false >/dev/null
+            done
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Focused conformance (kvm_focus, ${{ matrix.mode }})
+        if: inputs.kvm_focus != ''
+        env:
+          E2E_FOCUS: ${{ inputs.kvm_focus }}
+          REPEAT: ${{ inputs.kvm_repeat }}
+          SONOBUOY_WAIT: "90"
+        shell: bash
+        run: |
+          fails=0
+          for i in $(seq 1 "$REPEAT"); do
+            echo "== focus run $i of $REPEAT"
+            scripts/conformance.sh focus ${{ matrix.cluster }} || fails=$((fails + 1))
+            cp out/conformance/results.txt "out/conformance/results-$i.txt" 2>/dev/null || true
+          done
+          echo "focus: $fails of $REPEAT runs failed" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$fails" = 0 ]
       - name: Memory and disk after the run
         if: always()
         run: |
           free -m
           df -h "$HOME" /tmp
       - name: Logs of the cluster VMs
-        if: failure()
+        if: failure() || inputs.kvm_focus != ''
         run: |
           KUBECONFIG="$HOME/.vk8s/clusters/${{ matrix.cluster }}/kubeconfig.yaml" kubectl get nodes -o wide || true
           KUBECONFIG="$HOME/.vk8s/clusters/${{ matrix.cluster }}/kubeconfig.yaml" kubectl get pods -A -o wide || true
@@ -1689,15 +1746,14 @@ jobs:
             [ -f "$f" ] || continue
             echo "== $f (last 80 lines)"; tail -n 80 "$f"
           done
-      - name: Node logs (containerd, kubelet, snapshotter)
-        if: failure()
+      - name: Logs of every VM (share/logs, console)
+        # Every daemon's log of every VM: the nodes' containerd, kubelet
+        # and snapshotter, and the classic control plane's syncer,
+        # kube-apiserver and konnectivity-server.
+        if: failure() || inputs.kvm_focus != ''
         run: |
           cd "$HOME/.vk8s/clusters" 2>/dev/null || exit 0
-          ls -d */share/logs */nodes/*/share/logs 2>/dev/null | while read -r d; do
-            for n in containerd kubelet snapshotter; do
-              if [ -f "$d/$n.log" ]; then echo "$d/$n.log"; fi
-            done
-          done > "$GITHUB_WORKSPACE/out/node-logs.list"
+          ls */share/logs/*.log */nodes/*/share/logs/*.log */console.log */nodes/*/console.log 2>/dev/null > "$GITHUB_WORKSPACE/out/node-logs.list" || true
           tar -czf "$GITHUB_WORKSPACE/out/node-logs.tgz" -T "$GITHUB_WORKSPACE/out/node-logs.list" || true
           ls -la "$GITHUB_WORKSPACE/out/node-logs.tgz" || true
       - name: Delete the clusters
@@ -1710,7 +1766,7 @@ jobs:
           name: certified-kvm-${{ matrix.mode }}-amd64
           path: |
             out/conformance/*_sonobuoy_*.tar.gz
-            out/conformance/results.txt
+            out/conformance/results*.txt
             out/cert-*-create.log
             out/node-logs.tgz
           if-no-files-found: warn
