@@ -1603,7 +1603,7 @@ jobs:
     # Setup as kvm-regression (ubuntu-24.04, the /dev/kvm udev rule,
     # kvm-smoke's artifact kvm-build-amd64); the clusters as
     # scripts/regression.sh makes them: standalone st (--nodes 2
-    # --backing-store etcd) and classic vc on hc (--nodes 2) with
+    # --backing-store etcd) and classic vc on hc (--nodes 2, hc on etcd) with
     # docs/examples/conformance-classic.yaml. Run and report as
     # native-certified: scripts/conformance.sh writes the counts to the job
     # summary and fails on any failed test; the sonobuoy archive is an
@@ -1671,15 +1671,24 @@ jobs:
           tar -xzf "/tmp/$name" -C out/tools sonobuoy
           out/tools/sonobuoy version --short
           command -v kubectl && kubectl version --client
+      - name: The runner's load, once a minute, for the whole job
+        # The host's CPU (vmstat: run queue, user, system, idle, steal) and
+        # its busiest processes (the VMMs), into out/hostload.log.
+        run: |
+          mkdir -p out
+          nohup setsid bash -c 'while :; do echo "== $(date -u +%H:%M:%S) $(cut -d" " -f1-3 /proc/loadavg)"; vmstat 1 2 | tail -1; top -b -n 1 -o %CPU | sed -n 8,13p; sleep 58; done' > out/hostload.log 2>&1 < /dev/null &
       - name: Create the cluster (${{ matrix.mode }})
         # pipefail: a failed create must fail the step, not hide behind tee
+        # The classic host cluster hc keeps its state in etcd, not kine on
+        # SQLite: hc is the environment, not the cluster under test, and
+        # the runner has 4 CPUs for its 4 VMs of 2 vCPUs each.
         shell: bash
         run: |
           c="$HOME/.vk8s/clusters"
           if [ "${{ matrix.mode }}" = standalone ]; then
             time out/vk8s create st --backend vm --nodes 2 --backing-store etcd --connect=false 2>&1 | tee out/cert-st-create.log
           else
-            time out/vk8s create hc --backend vm --nodes 2 --connect=false 2>&1 | tee out/cert-hc-create.log
+            time out/vk8s create hc --backend vm --nodes 2 --backing-store etcd --connect=false 2>&1 | tee out/cert-hc-create.log
             time out/vk8s create vc --backend vm --host-kubeconfig "$c/hc/kubeconfig.yaml" -f docs/examples/conformance-classic.yaml --connect=false 2>&1 | tee out/cert-vc-create.log
             # as scripts/regression.sh: the run needs the default ServiceAccount
             end=$(( $(date +%s) + 900 ))
@@ -1737,6 +1746,12 @@ jobs:
         run: |
           free -m
           df -h "$HOME" /tmp
+          {
+            echo "### Runner load during kvm-certified (${{ matrix.mode }})"
+            echo '```'
+            grep '^==' out/hostload.log | awk '{print $3}' | sort -n | awk '{a[NR]=$1} END {if (NR) printf "1-min load average over %d samples: median %s, max %s (4 CPUs)\n", NR, a[int((NR+1)/2)], a[NR]}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY" || true
       - name: Logs of the cluster VMs
         if: failure() || inputs.kvm_focus != ''
         run: |
@@ -1769,6 +1784,7 @@ jobs:
             out/conformance/results*.txt
             out/cert-*-create.log
             out/node-logs.tgz
+            out/hostload.log
           if-no-files-found: warn
 
   kvm-soak:
