@@ -349,3 +349,53 @@ def Srv.diff.line(+chain: String, once: Bool, +ms: U32) -> String:
 # over its layers: <phases>".
 def Srv.fill.line.v2(+key: String, +n: U32, +ms: U32, +p: Phases) -> String:
   key ++ ": " ++ U32.show(n) ++ " layers in " ++ U32.show(ms) ++ " ms; summed over its layers: " ++ Srv.phases.render.v2(p)
+
+# Automatic gc
+# ------------
+#
+# `vk8s layers serve` runs the store's gc (`vk8s layers gc`,
+# host/layers/fill.bend) by itself: Srv.gc.first_ms.v9 after it starts,
+# then every Srv.gc.every_ms.v9. A round first tries the gc lock
+# (Srv.gc.lock.v9; `vk8s layers gc` takes it too); when another gc holds
+# it, the round is skipped with one line (Srv.gc.busy.v9). A round logs
+# its counts (Srv.gc.line.v9) only when Srv.gc.loud.v9 says so, so an
+# idle store adds no line an hour to the log.
+
+# What one gc round did: layers removed, layers skipped because a fill
+# held their lock, tmp entries removed, blob cache files removed.
+type GcCount is Data:
+  GcCount{removed: U32, skipped: U32, tmp: U32, blobs: U32}
+
+# The first round: a minute after the start, so the fills that a
+# cluster's start asks for go first.
+def Srv.gc.first_ms.v9() -> U32:
+  60000
+
+# Then a round an hour, as the image cache's sweep (host/cache/mirror.bend).
+def Srv.gc.every_ms.v9() -> U32:
+  3600000
+
+# The lock that one gc at a time holds (U.Lu.llock.try: an O_EXCL
+# create; a lock an hour old is taken over). Its name is no chain ID's
+# hex, so no layer's lock is it.
+def Srv.gc.lock.v9(+root: String) -> String:
+  root ++ "/layer-locks/gc"
+
+# Whether a round's line goes to the log: it removed something, or a
+# fill held a layer it would have removed.
+def Srv.gc.loud.v9(g: GcCount) -> Bool:
+  match g:
+    case GcCount{n, s, k, b}:
+      Bool.not(U32.is_zero(n)) || Bool.not(U32.is_zero(s)) || Bool.not(U32.is_zero(k)) || Bool.not(U32.is_zero(b))
+
+# gc's line: "gc removed N layers (S skipped: a fill holds them), K tmp
+# entries and B blob cache files".
+def Srv.gc.line.v9(g: GcCount) -> String:
+  match g:
+    case GcCount{n, s, k, b}:
+      "gc removed " ++ U32.show(n) ++ " layers (" ++ U32.show(s) ++ " skipped: a fill holds them), " ++ U32.show(k)
+        ++ " tmp entries and " ++ U32.show(b) ++ " blob cache files"
+
+# The line of a round skipped because another gc holds the lock at path.
+def Srv.gc.busy.v9(+path: String) -> String:
+  "gc skipped this round: another gc holds " ++ path

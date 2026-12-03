@@ -318,3 +318,37 @@ law layers_serve.diff_line_once:
 law layers_serve.diff_line_read:
   {V.Srv.diff.line(layers_serve.fx.l(), False{}, 412)
     == "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0 diffID checked in 412 ms: hashed by reading the tar" : String}
+
+# Proposed: the filler runs the store's gc by itself (feat/layers-serve-gc):
+# a minute after it starts, then hourly as the image cache's sweep; one
+# gc at a time under <root>/layer-locks/gc; a round's line only when it
+# removed or skipped something. The cadence and the texts are vk8s's own
+# (the counts line is `vk8s layers gc`'s, Lf.gc.said.v2).
+law layers_serve.gc.first:
+  {V.Srv.gc.first_ms.v9() == 60000 : U32}
+law layers_serve.gc.every:
+  {V.Srv.gc.every_ms.v9() == 3600000 : U32}
+law layers_serve.gc.lock:
+  for r: String
+  {V.Srv.gc.lock.v9(r) == r ++ "/layer-locks/gc" : String}
+law layers_serve.gc.quiet:
+  {V.Srv.gc.loud.v9(V.GcCount{0, 0, 0, 0}) == False{} : Bool}
+law layers_serve.gc.loud_removed:
+  for s: U32
+  for k: U32
+  for b: U32
+  {V.Srv.gc.loud.v9(V.GcCount{1, s, k, b}) == True{} : Bool}
+law layers_serve.gc.loud_skipped:
+  for k: U32
+  for b: U32
+  {V.Srv.gc.loud.v9(V.GcCount{0, 1, k, b}) == True{} : Bool}
+law layers_serve.gc.loud_tmp:
+  for b: U32
+  {V.Srv.gc.loud.v9(V.GcCount{0, 0, 1, b}) == True{} : Bool}
+law layers_serve.gc.loud_blobs:
+  {V.Srv.gc.loud.v9(V.GcCount{0, 0, 0, 1}) == True{} : Bool}
+law layers_serve.gc.line:
+  {V.Srv.gc.line.v9(V.GcCount{2, 1, 3, 4})
+    == "gc removed 2 layers (1 skipped: a fill holds them), 3 tmp entries and 4 blob cache files" : String}
+law layers_serve.gc.busy:
+  {V.Srv.gc.busy.v9("/r/layer-locks/gc") == "gc skipped this round: another gc holds /r/layer-locks/gc" : String}

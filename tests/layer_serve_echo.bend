@@ -13,6 +13,11 @@ import ../src/layers/tar.bend as T
 # `vk8s layers serve` does on Ask.port.v2 with ROOT ~/.vk8s; the image
 # cache is asked on its usual ports (Plan.mirrors: 15001 for docker.io).
 #
+#   layer_serve_echo serve ROOT PORT ARCH FIRST_MS EVERY_MS
+#
+# does the same with its automatic gc first after FIRST_MS, then every
+# EVERY_MS (Ls.main.gc), in place of a minute and an hour.
+#
 # Run with no arguments (scripts/check.sh runs it so, on the JavaScript
 # lane), it checks that the daemon's own answers read back as replies.
 
@@ -38,6 +43,9 @@ def main.go(args: List<String>) -> IO(Unit):
   match args:
     case [p, "serve", root, port, arch]:
       LS.Ls.main(root, arch, Maybe.default(&2, U32, T.Tar.dec32(port), 0))
+    case [p, "serve", root, port, arch, first, every]:
+      LS.Ls.main.gc(root, arch, Maybe.default(&2, U32, T.Tar.dec32(port), 0), Maybe.default(&2, U32, T.Tar.dec32(first), 0),
+        Maybe.default(&2, U32, T.Tar.dec32(every), 0))
     case _:
       Lane.check()
 

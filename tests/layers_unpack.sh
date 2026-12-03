@@ -31,7 +31,8 @@
 #   gc skips a layer whose lock a fill holds, and a gc beside a fill
 #   leaves the layer there; a killed fill leaves no layer, its lock
 #   makes the next fill wait until it is 60 minutes old, then is taken
-#   over; a stale store-wide layers.lock blocks neither fill nor gc.
+#   over; a stale store-wide layers.lock blocks neither fill nor gc;
+#   gc does not run while another gc holds <root>/layer-locks/gc.
 #
 # With LAYERS_BIG_GIB=N (N >= 5) it also unpacks an uncompressed layer
 # with an N GiB file of zeros followed by a small file, so offsets pass
@@ -303,7 +304,14 @@ check "gc skips a layer whose lock a fill holds" grep -q "gc skipped $diff: a fi
 check "gc ends well beside a fill" test "$(tail -n 1 <<<"$out")" = ok
 check "gc removes nothing a fill holds" test -d "$v/layers/$hex" -a -f "$v/layer-refs/$hex" -a -f "$v/layers/$hex.rec"
 check "gc leaves the fill's lock" test "$(cat "$v/layer-locks/$hex")" = "$t"
+printf '%s\n' "$t" >"$v/layer-locks/gc" # another gc holds the gc lock
 rm "$v/layer-locks/$hex"
+out=$(gc2 "$v" "$t")
+echo "$out"
+check "gc refuses to run while another gc holds the gc lock" grep -q "^error another \`vk8s layers gc\`.* holds $v/layer-locks/gc" <<<"$out"
+check "and removes nothing" test -d "$v/layers/$hex" -a -f "$v/layer-refs/$hex"
+check "and leaves the other gc's lock" test "$(cat "$v/layer-locks/gc")" = "$t"
+rm "$v/layer-locks/gc"
 out=$(gc2 "$v" "$t")
 echo "$out"
 check "without the lock gc removes the old layer" grep -q "removed $diff" <<<"$out"

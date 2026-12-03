@@ -66,6 +66,10 @@ import ./fs.bend as L
 # only well-formed chain IDs), and those layers count as held
 # (Fill.hold). A stopped cluster's nodes keep holding theirs until the
 # cluster is deleted.
+# One gc runs at a time: it tries <root>/layer-locks/gc once
+# (SV.Srv.gc.lock.v9, Lf.gc.locked) and does nothing while another gc
+# holds it. `vk8s layers serve` runs the same gc by itself, quiet,
+# a minute after it starts and then hourly (host/layers/serve.bend Ls.gc).
 #
 # Locks (v2, below: Lf.fill.v2, Lf.gc.v2): each layer has its own lock,
 # ~/.vk8s/layer-locks/<hex> (Fill.llock.path.v2: an O_EXCL create; a lock
@@ -1315,7 +1319,16 @@ def Lf.fill.arch.v2(known: Bool, +image: String, +arch: String, +root: String, +
 def Lf.fill.v2(+image: String, +arch: String, +root: String, +auto: Bool) -> IO(Unit):
   Lf.fill.arch.v2(String.eq(arch, "arm64") || String.eq(arch, "amd64"), image, arch, root, auto)
 
-def Lf.gc.check.v2(drop: Bool, +c: String, +root: String) -> IO(U32):
+# Lf.say when loud: a round of `vk8s layers serve` (quiet) logs only
+# its counts, `vk8s layers gc` (loud) each layer too.
+def Lf.say.if(loud: Bool, +s: String) -> IO(Unit):
+  match loud:
+    case True{}:
+      Lf.say(s)
+    case False{}:
+      IO.pure(Unit, Unit{})
+
+def Lf.gc.check.v2(drop: Bool, +c: String, +root: String, +loud: Bool) -> IO(U32):
   match drop:
     case True{}:
       do IO<U32>:
@@ -1323,24 +1336,24 @@ def Lf.gc.check.v2(drop: Bool, +c: String, +root: String) -> IO(U32):
         U.Lu.drop(Maybe.default(&2, String, Y.Lay.img.v3(root, c), ""))
         U.Lu.drop(Maybe.default(&2, String, F.Fill.rec.path(root, c), ""))
         U.Lu.drop(Maybe.default(&2, String, F.Fill.rec.share(root, c), ""))
-        Lf.say("removed " ++ c)
+        Lf.say.if(loud, "removed " ++ c)
         return 1
     case False{}:
       do IO<U32>:
-        Lf.say("kept " ++ c ++ ": used or held since gc planned")
+        Lf.say.if(loud, "kept " ++ c ++ ": used or held since gc planned")
         return 0
 
 # Under layer c's lock: its record, every node's layers.held and every
 # VM's pack read again (Lf.held.v7); the layer goes only when
 # Fill.gc.recheck.v2 still says so.
-def Lf.gc.recheck.v2(+c: String, +root: String, +now: U32) -> IO(U32):
+def Lf.gc.recheck.v2(+c: String, +root: String, +now: U32, +loud: Bool) -> IO(U32):
   do IO<U32>:
     m : Maybe<&2, String> <- U.Lu.read(Maybe.default(&2, String, F.Fill.rec.path(root, c), ""))
     hs : List<&2, String> <- Lf.held.v7(root)
-    Lf.gc.check.v2(F.Fill.gc.recheck.v2(c, m, hs, now), c, root)
+    Lf.gc.check.v2(F.Fill.gc.recheck.v2(c, m, hs, now), c, root, loud)
 
 # After the try of layer c's lock: (removed, skipped).
-def Lf.gc.got.v2(r: U.Lu.R(Bool), +c: String, +root: String, +now: U32, +path: String) -> IO(U32 & U32):
+def Lf.gc.got.v2(r: U.Lu.R(Bool), +c: String, +root: String, +now: U32, +path: String, +loud: Bool) -> IO(U32 & U32):
   match r:
     case Fail{e}:
       do IO<U32 & U32>:
@@ -1348,11 +1361,11 @@ def Lf.gc.got.v2(r: U.Lu.R(Bool), +c: String, +root: String, +now: U32, +path: S
         return (0, 1)
     case Done{False{}}:
       do IO<U32 & U32>:
-        Lf.say("gc skipped " ++ c ++ ": a fill holds " ++ path)
+        Lf.say.if(loud, "gc skipped " ++ c ++ ": a fill holds " ++ path)
         return (0, 1)
     case Done{True{}}:
       do IO<U32 & U32>:
-        n : U32 <- Lf.gc.recheck.v2(c, root, now)
+        n : U32 <- Lf.gc.recheck.v2(c, root, now, loud)
         U.Lu.llock.drop(path)
         return (n, 0)
 
@@ -1365,7 +1378,7 @@ def Lf.add2(a: U32 & U32, b: U32 & U32) -> U32 & U32:
 
 # Removes each planned layer that its lock and a second look allow:
 # (removed, skipped).
-def Lf.gc.drop.v2(ls: List<&2, Y.Layer>, +root: String, +now: U32) -> IO(U32 & U32):
+def Lf.gc.drop.v2(ls: List<&2, Y.Layer>, +root: String, +now: U32, +loud: Bool) -> IO(U32 & U32):
   match ls:
     case Nil{}:
       IO.pure(U32 & U32, (0, 0))
@@ -1374,24 +1387,24 @@ def Lf.gc.drop.v2(ls: List<&2, Y.Layer>, +root: String, +now: U32) -> IO(U32 & U
         +c : String = Y.Layer.chain(l)
         +path : String = U.Lu.llock.path(root, c)
         r : U.Lu.R(Bool) <- U.Lu.llock.try(path, now)
-        a : U32 & U32 <- Lf.gc.got.v2(r, c, root, now, path)
-        b : U32 & U32 <- Lf.gc.drop.v2(t, root, now)
+        a : U32 & U32 <- Lf.gc.got.v2(r, c, root, now, path, loud)
+        b : U32 & U32 <- Lf.gc.drop.v2(t, root, now, loud)
         return Lf.add2(a, b)
 
-def Lf.gc.said.v2(p: U32 & U32, +k: U32, +b: U32) -> IO(Lf.R(Unit)):
+def Lf.gc.count(p: U32 & U32, +k: U32, +b: U32) -> SV.GcCount:
   match p:
     case (n, s):
-      Lf.said("gc removed " ++ U32.show(n) ++ " layers (" ++ U32.show(s) ++ " skipped: a fill holds them), " ++ U32.show(k)
-        ++ " tmp entries and " ++ U32.show(b) ++ " blob cache files")
+      SV.GcCount{n, s, k, b}
 
-# gc of the store at root at now, with per-layer locks.
-def Lf.gc.run.v2(+root: String, +now: U32) -> IO(Lf.R(Unit)):
-  do IO<Lf.R(Unit)>:
+# gc of the store at root at now, with per-layer locks, the gc lock
+# held: what it did. Quiet (not loud), it prints only errors.
+def Lf.gc.tally.v9(+root: String, +now: U32, +loud: Bool) -> IO(SV.GcCount):
+  do IO<SV.GcCount>:
     hs : List<&2, String> <- Lf.held.v7(root)
     ds : List<String> <- V.Fs.ls(root ++ "/layers")
     rs : List<String> <- V.Fs.ls(root ++ "/layer-refs")
     ls : List<&2, Y.Layer> <- Lf.gc.read(Lf.more(Lf.chains(rs), Lf.chains(ds)), root)
-    p : U32 & U32 <- Lf.gc.drop.v2(F.Fill.gc.plan.v2(ls, hs, [], now), root, now)
+    p : U32 & U32 <- Lf.gc.drop.v2(F.Fill.gc.plan.v2(ls, hs, [], now), root, now, loud)
     ts : List<String> <- V.Fs.ls(root ++ "/tmp")
     k : U32 <- Lf.gc.tmp(ts, root ++ "/tmp", now)
     os : List<String> <- V.Fs.ls(root ++ "/oci/tmp")
@@ -1399,11 +1412,44 @@ def Lf.gc.run.v2(+root: String, +now: U32) -> IO(Lf.R(Unit)):
     regs : List<String> <- V.Fs.ls(root ++ "/oci")
     items : List<&2, S.Item> <- Lf.items.regs(regs, root ++ "/oci")
     b : U32 <- Lf.rm.files(S.Store.sweep(root ++ "/oci", now, items), 0)
-    Lf.gc.said.v2(p, (k + j : U32), b)
+    return Lf.gc.count(p, (k + j : U32), b)
 
-# gc v2 at now: the store's directories made first.
+# What one gc does with the gc lock (SV.Srv.gc.lock.v9): None when
+# another gc holds it, else what the gc in run gave. The lock goes when
+# run ends.
+def Lf.gc.locked.got(-A: Data, r: U.Lu.R(Bool), +path: String, run: IO(A)) -> IO(Lf.R(Maybe<&2, A>)):
+  match r:
+    case Fail{e}:
+      IO.pure(Lf.R(Maybe<&2, A>), Fail{e})
+    case Done{False{}}:
+      IO.pure(Lf.R(Maybe<&2, A>), Done{None{}})
+    case Done{True{}}:
+      do IO<Lf.R(Maybe<&2, A>)>:
+        x : A <- run
+        U.Lu.llock.drop(path)
+        return Done{Some{x}}
+
+# run with the store's directories made and the gc lock tried once (a
+# lock an hour old is taken over), so two gcs never run at once.
+def Lf.gc.locked(-A: Data, +root: String, +now: U32, run: IO(A)) -> IO(Lf.R(Maybe<&2, A>)):
+  U.Lu.then(Unit, Maybe<&2, A>, U.Lu.base.v2(root), u => IO.bind(U.Lu.R(Bool), Lf.R(Maybe<&2, A>),
+    U.Lu.llock.try(SV.Srv.gc.lock.v9(root), now), r => Lf.gc.locked.got(A, r, SV.Srv.gc.lock.v9(root), run)))
+
+# What `vk8s layers gc` says after its try of the gc lock: every step,
+# then its counts; or that another gc holds the lock.
+def Lf.gc.held(m: Maybe<&2, SV.GcCount>, +root: String) -> IO(Lf.R(Unit)):
+  match m:
+    case None{}:
+      IO.pure(Lf.R(Unit), Fail{"another `vk8s layers gc` (or the hourly gc of `vk8s layers serve`) holds "
+        ++ SV.Srv.gc.lock.v9(root) ++ "; retry when it ends"})
+    case Some{g}:
+      Lf.said(SV.Srv.gc.line.v9(g))
+
+# gc v2 at now: the store's directories made first, under the gc lock,
+# every step printed.
 def Lf.gc.at.v2(+root: String, +now: U32) -> IO(Lf.R(Unit)):
-  U.Lu.then(Unit, Unit, U.Lu.base.v2(root), u => Lf.gc.run.v2(root, now))
+  U.Lu.then(Maybe<&2, SV.GcCount>, Unit, Lf.gc.locked(SV.GcCount, root, now, Lf.gc.tally.v9(root, now, True{})),
+    m => Lf.gc.held(m, root))
 
 # `vk8s layers gc` with the store at root.
 def Lf.gc.v2(+root: String) -> IO(Unit):
