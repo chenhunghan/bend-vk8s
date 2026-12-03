@@ -222,3 +222,52 @@ law sysop.trim_line:
 # not listed.
 law sysop.listed:
   {[Y.Sysop.listed("12"), Y.Sysop.listed(".tmp"), Y.Sysop.listed(""), Y.Sysop.listed("a.b")] == [True{}, False{}, False{}, True{}] : List<&2, Bool>}
+
+# Proposed: the console of a VM, which the host keeps across boots in
+# its console.log (vk8s design: no secret there, and a time on each
+# line PID 1 prints).
+
+# --- kubeadm's bootstrap token: `kubeadm init phase bootstrap-token`
+# prints "[bootstrap-token] Using token: %s\n"
+# (cmd/kubeadm/app/cmd/phases/init/bootstraptoken.go), and a token
+# matches ^([a-z0-9]{6})\.([a-z0-9]{16})$ (BootstrapTokenPattern,
+# k8s.io/cluster-bootstrap/token/api/types.go); abcdef.0123456789abcdef
+# is the token of kubeadm's own documentation. PID 1 passes kubeadm's
+# output through with each token's secret replaced; the id stays.
+law sysop.redact_using_token:
+  {Y.Sysop.redact("[bootstrap-token] Using token: abcdef.0123456789abcdef\n") == "[bootstrap-token] Using token: abcdef.<redacted>\n" : String}
+
+law sysop.redact_every_token:
+  {Y.Sysop.redact("--token abcdef.0123456789abcdef --token 7x9k2q.p4mz8w1v6c3n0b5y") == "--token abcdef.<redacted> --token 7x9k2q.<redacted>" : String}
+
+# Text without a token is unchanged: kubeadm's other lines, and words
+# that do not match the whole pattern (upper case, a secret one longer or
+# shorter, a longer id).
+law sysop.redact_other:
+  {[ Y.Sysop.redact("[addons] Applied essential addon: kube-proxy\n"),
+     Y.Sysop.redact("ABCDEF.0123456789ABCDEF"),
+     Y.Sysop.redact("abcdef.0123456789abcdef0"),
+     Y.Sysop.redact("abcdef.0123456789abcde"),
+     Y.Sysop.redact("xabcdef.0123456789abcdef"),
+     Y.Sysop.redact("") ]
+   == [ "[addons] Applied essential addon: kube-proxy\n", "ABCDEF.0123456789ABCDEF", "abcdef.0123456789abcdef0",
+        "abcdef.0123456789abcde", "xabcdef.0123456789abcdef", "" ] : List<&2, String>}
+
+# The programs PID 1 runs whose output it captures: kubeadm only.
+law sysop.captured:
+  {[Y.Sysop.captured("/var/lib/vcluster/bin/kubeadm"), Y.Sysop.captured("kubeadm"), Y.Sysop.captured("/var/lib/vcluster/bin/kubectl"),
+    Y.Sysop.captured("/bin/notkubeadm"), Y.Sysop.captured("/bin/busybox")]
+   == [True{}, True{}, False{}, False{}, False{}] : List<&2, Bool>}
+
+# --- The time before each line PID 1 prints, in tenths of a second, as
+# the kernel's printk prefix ("[%5lu.%06lu]", kernel/printk/printk.c
+# print_time) with one decimal.
+law sysop.stamp:
+  {[Y.Sysop.stamp(0), Y.Sysop.stamp(123), Y.Sysop.stamp(99999), Y.Sysop.stamp(1234567)]
+   == ["[    0.0] ", "[   12.3] ", "[ 9999.9] ", "[123456.7] "] : List<&2, String>}
+
+# Since the kernel booted for a VM's PID 1 (pid 1, started in the first
+# 30 s), else since the process started (CLOCK_BOOTTIME both).
+law sysop.since:
+  {[Y.Sysop.since(1, 4, 123), Y.Sysop.since(1, 299, 400), Y.Sysop.since(1, 300, 423), Y.Sysop.since(4242, 4, 123)]
+   == [123, 400, 123, 119] : List<&2, U32>}
