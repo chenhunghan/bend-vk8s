@@ -42,6 +42,8 @@ root=$work/home            # the read-only mount
 rw=$root/work              # the writable mount, inside it
 app="$work/app support"    # the host socket's directory: a space in it
 sock="$app/x.sock"
+app2="$work/app two"       # a second host socket, for a live upgrade
+sock2="$app2/x.sock"
 uid=$(id -u) gid=$(id -g)
 gsock=/run/user/$uid/x.sock
 dir=$HOME/.vk8s/clusters/$name
@@ -52,15 +54,16 @@ fail() { echo "FAIL $*"; fails=$((fails + 1)); }
 t() { local what=$1; shift; if "$@" >/dev/null 2>&1; then pass "$what"; else fail "$what"; fi; }
 k() { kubectl --kubeconfig "$kc" --request-timeout=60s "$@"; }
 
-srv=
+srv= srv2=
 cleanup() {
   "$vk8s" delete "$name" >/dev/null 2>&1
   [ -n "$srv" ] && { kill "$srv"; wait "$srv"; } 2>/dev/null
+  [ -n "$srv2" ] && { kill "$srv2"; wait "$srv2"; } 2>/dev/null
   rm -rf "$work"
 }
 trap cleanup EXIT
 rm -rf "$work"
-mkdir -p "$root/bin" "$rw" "$app"
+mkdir -p "$root/bin" "$rw" "$app" "$app2"
 echo "hello from the host" > "$root/hello.txt"
 cp "$bb" "$root/bin/busybox"
 
@@ -171,7 +174,10 @@ echo marker > /etc/node-extras-marker
 mkdir -p /var/lib/extra/data
 ln -sfn /var/lib/extra/data /var/lib/extra/link
 echo data > /var/lib/extra/link/file
-cp /var/lib/vcluster/bin/containerd-shim-runc-v2 /usr/local/bin/containerd-shim-extra-v2
+# a new copy, then a rename: a live run replaces the binary while a shim
+# from it may still run (a write in place would fail with ETXTBSY)
+cp /var/lib/vcluster/bin/containerd-shim-runc-v2 /usr/local/bin/.containerd-shim-extra-v2.new
+mv -f /usr/local/bin/.containerd-shim-extra-v2.new /usr/local/bin/containerd-shim-extra-v2
 cat > /etc/containerd/conf.d/extra.toml <<TOML
 version = 3
 [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.extra]
@@ -339,6 +345,32 @@ t "the setup script ran again after the upgrade's reboot" test "$(wc -l < "$rw/b
 k wait --for=condition=Ready node --all --timeout=240s >/dev/null 2>&1
 for i in $(seq 60); do k get serviceaccount default >/dev/null 2>&1 && break; sleep 2; done
 round upgraded
+
+echo "== create --upgrade without a restart"
+python3 "$work/server.py" "$app2" "$work/server2.log" &
+srv2=$!
+for i in $(seq 50); do [ -S "$sock2" ] && break; sleep 0.1; done
+pid0=$(cat "$dir/vmm.pid" 2>/dev/null)
+"$vk8s" create "$name" --upgrade --connect=false --idle-sleep 0 --host-socket "$gsock=$sock2" 2>&1 | tee "$work/live.log"
+t "a socket change applied without a restart" grep -q "without a restart" "$work/live.log"
+t "it names the socket that left" grep -qF -- "- host socket $gsock -> $sock" "$work/live.log"
+t "it names the new socket" grep -qF -- "+ host socket $gsock -> $sock2" "$work/live.log"
+t "the VM kept running" bash -c "[ '$(cat "$dir/vmm.pid" 2>/dev/null)' = '$pid0' ] && kill -0 '$pid0'"
+t "cluster.env records the new socket" grep -qx "HOST_SOCKET_0=$gsock=$sock2" "$dir/cluster.env"
+t "the vsock link points at the new socket" test "$(readlink "$dir/vsock_100")" = "$sock2"
+t "the setup script did not run for a socket change" test "$(wc -l < "$rw/boots" | tr -d ' ')" = 2
+pod "s-live" "$uid:$gid" "$root/bin/sockc /sock/x.sock line live"
+t "live: the socket pod finished" done_pod "s-live"
+t "live: the reply comes back" has "s-live" "echo: live"
+t "live: the connection went to the new host socket" grep -qx open "$work/server2.log"
+"$vk8s" create "$name" --upgrade --connect=false --idle-sleep 0 --node-setup "$root/setup.sh" 2>&1 | tee "$work/live2.log"
+t "a new run of the setup applied without a restart" grep -q "ran the node setup script again" "$work/live2.log"
+t "the VM still runs" bash -c "[ '$(cat "$dir/vmm.pid" 2>/dev/null)' = '$pid0' ] && kill -0 '$pid0'"
+t "the setup script ran again live" test "$(wc -l < "$rw/boots" | tr -d ' ')" = 3
+t "its exit code is 0" grep -qx 0 "$dir/share/node-setup.exit"
+"$vk8s" create "$name" --upgrade --connect=false --idle-sleep 0 --cpus 3 --host-socket "$gsock=$sock" 2>&1 | tee "$work/live3.log"
+t "new CPUs restart the VMs and say why" grep -q "Restarting the VMs: CPUs" "$work/live3.log"
+t "the restart booted a new VM" bash -c "[ '$(cat "$dir/vmm.pid" 2>/dev/null)' != '$pid0' ]"
 
 echo "== delete"
 pid=$(cat "$dir/vmm.pid" 2>/dev/null)

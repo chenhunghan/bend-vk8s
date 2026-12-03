@@ -40,6 +40,7 @@ import ../src/layers/ask.bend as LA
 import ../src/layers/pack.bend as KP
 import ../src/guest/netpol.bend as NP
 import ../src/cli/extras.bend as X
+import ../src/cli/upgrade.bend as UP
 import ./tls_server.bend as TS
 import bend-kube-runtime@0.12.0.0/src/config.bend as KR
 import bend-kube-runtime@0.12.0.0/src/client.bend as Cl
@@ -2119,11 +2120,22 @@ def Vk8s.gvisor.of(+dir: String, +set: Bool) -> IO(Bool):
 def Vk8s.optional_off(+line: String) -> IO(Unit):
   Vk8s.unless(String.is_empty(line), Vk8s.say(line))
 
+# cluster.env ASSETS: the guest assets the cluster's VMs boot
+# (UP.Upgrade.assets_id), which create --upgrade compares before it
+# changes a running cluster without a restart.
+def Vk8s.assets.record(+dir: String, +assets: String) -> IO(Unit):
+  do IO<Unit>:
+    +local : String <- Vk8s.getenv("VK8S_ASSETS", "")
+    +env : String <- Vk8s.slurp(dir ++ "/cluster.env")
+    ok : Bool <- Vk8s.ctr.write(dir ++ "/cluster.env", UP.Upgrade.with_assets(env, UP.Upgrade.assets_id(local, assets)))
+    Vk8s.unless(ok, Vk8s.die("could not update " ++ dir ++ "/cluster.env"))
+
 def Vk8s.boot_ws(+name: String, +guest: String, +dir: String, +assets: String, +port: U32, +cpus: U32, +mem: U32, +etcd: Bool,
   +ws: List<&2, U32>, +extra: String) -> IO(Unit):
   do IO<Unit>:
     +gv : Bool <- Vk8s.gvisor.of(dir, True{})
     +ex : X.Host <- Vk8s.extras.record(dir)
+    Vk8s.assets.record(dir, assets)
     Vk8s.when(String.contains(extra, " VK8S_MODE=classic") && Bool.not(X.Extras.is_none(ex)), Vk8s.die(X.Extras.vm_only()))
     Vk8s.optional_off(C.Cli.optional_off(gv || String.contains(extra, " VK8S_MODE=classic"), etcd))
     +home : String <- Vk8s.home()
@@ -2427,7 +2439,7 @@ def Vk8s.boot(+name: String, +guest: String, +dir: String, +assets: String, +por
 def Vk8s.env_file(+name: String, +guest: String, +port: U32, +cpus: U32, +mem: U32, +etcd: Bool, +nodes: U32) -> String:
   "NAME=" ++ name ++ "\nGUEST=" ++ guest ++ "\nPORT=" ++ U32.show(port) ++ "\nCPUS=" ++ U32.show(cpus) ++ "\nMEMORY="
     ++ U32.show(mem) ++ "\nSTORE=" ++ C.Cli.store_name(etcd) ++ "\nNODES=" ++ U32.show(nodes) ++ "\nWORKERS=" ++ C.Cli.workers_show(C.Cli.workers_upto(nodes))
-    ++ "\nKUBERNETES=v1.36.6\n" ++ LW.LanWire.env_line(LW.LanWire.current())
+    ++ "\nKUBERNETES=" ++ UP.Upgrade.kubernetes() ++ "\n" ++ LW.LanWire.env_line(LW.LanWire.current())
 
 def Vk8s.created_msg(+name: String, +dir: String) -> IO(Unit):
   do IO<Unit>:
@@ -3419,10 +3431,170 @@ def Vk8s.upgrade.go(+name: String, +home: String, +dir: String, +port0: U32, +cp
     Vk8s.say("Successfully upgraded virtual cluster " ++ name ++ ". ")
     Vk8s.created_msg(name, dir)
 
+def Vk8s.request.next(done: Bool, failed: Bool, again: IO(Bool)) -> IO(Bool):
+  match done failed:
+    case True{} _:
+      IO.pure(Bool, True{})
+    case False{} True{}:
+      IO.pure(Bool, False{})
+    case False{} False{}:
+      again
+
+def Vk8s.request.wait(n: Nat, +dir: String, +id: String) -> IO(Bool):
+  match n:
+    case 0n:
+      IO.pure(Bool, False{})
+    case 1n+p:
+      do IO<Bool>:
+        r : String <- Vk8s.share_read(dir ++ "/share/requests/response", 256)
+        +ans : String = String.trim(r)
+        Vk8s.request.next(String.eq(ans, id ++ " done"), String.eq(ans, id ++ " failed"), Vk8s.sleep_then(Vk8s.request.wait(p, dir, id)))
+
+# Publish "ID ACTION" as share/requests/request through the cluster's own
+# directory (host-owned, 0700). An old answer needs no removal: the ID is
+# new, so it never matches.
+def Vk8s.request.put(+dir: String, +id: String, +action: String) -> IO(Bool):
+  Vk8s.share_put(dir ++ "/request." ++ id ++ ".tmp", dir ++ "/share", "requests", "request", id ++ " " ++ action ++ "\n")
+
+# Send a request and do not wait for its answer.
+def Vk8s.request.send(+dir: String, +action: String) -> IO(Unit):
+  do IO<Unit>:
+    idr : String <- Vk8s.random_id(8n)
+    put : Bool <- Vk8s.request.put(dir, String.trim(idr), action)
+    Vk8s.unless(put, Vk8s.die("could not send the request to the cluster"))
+
+# Vk8s.request with n tries of the answer, 500 ms apart.
+def Vk8s.request.n(n: Nat, +dir: String, +action: String) -> IO(Bool):
+  do IO<Bool>:
+    idr : String <- Vk8s.random_id(8n)
+    +id : String = String.trim(idr)
+    put : Bool <- Vk8s.request.put(dir, id, action)
+    Vk8s.unless(put, Vk8s.die("could not send the request to the cluster"))
+    m : Nat <- Vk8s.scaled(n)
+    Vk8s.request.wait(m, dir, id)
+
+# Ask the cluster's PID 1 to run an action (P.Plan.request) and wait for
+# its answer: share/requests/request holds "ID ACTION", the guest writes
+# "ID done|failed" to share/requests/response.
+def Vk8s.request(+dir: String, +action: String) -> IO(Bool):
+  Vk8s.request.n(600n, dir, action)
+
+# Vk8s.request that answers the request's ID ("" when it failed): the
+# guest writes an action's output to share/requests/ID.out.
+def Vk8s.request.id(+dir: String, +action: String) -> IO(String):
+  do IO<String>:
+    idr : String <- Vk8s.random_id(8n)
+    +id : String = String.trim(idr)
+    put : Bool <- Vk8s.request.put(dir, id, action)
+    Vk8s.unless(put, Vk8s.die("could not send the request to the cluster"))
+    m : Nat <- Vk8s.scaled(600n)
+    ok : Bool <- Vk8s.request.wait(m, dir, id)
+    return Bool.pick(String, ok, id, "")
+
+# --- create --upgrade without a restart (src/cli/upgrade.bend)
+
+def Vk8s.upgrade.dirs(ws: List<&2, U32>, +dir: String) -> List<&2, String>:
+  match ws:
+    case Nil{}:
+      Nil{}
+    case Con{+i, t}:
+      Con{C.Cli.node_dir(dir, i), Vk8s.upgrade.dirs(t, dir)}
+
+# Whether every VM in ds runs (bend-vmm's status: not stopped, paused or
+# hibernated).
+def Vk8s.upgrade.running(ds: List<&2, String>, +name: String) -> IO(Bool):
+  match ds:
+    case Nil{}:
+      IO.pure(Bool, True{})
+    case Con{+d, t}:
+      do IO<Bool>:
+        st : String <- Vk8s.list.state(False{}, name, d)
+        Vk8s.and_then(String.eq(st, "running"), Vk8s.upgrade.running(t, name))
+
+def Vk8s.upgrade.relink(socks: Bool, +h: X.Host, +vmdir: String) -> IO(Bool):
+  match socks:
+    case True{}:
+      Vk8s.sh_ok("rm -f " ++ Vk8s.q(X.Extras.vsock(vmdir)) ++ "_[0-9]* && " ++ Vk8s.extras.link_cmd(X.Extras.links(h, vmdir)))
+    case False{}:
+      IO.pure(Bool, True{})
+
+# One running VM: its links to the host sockets (bend-vmm looks
+# <vsock>_PORT up at each connection), its node-extras file, then PID 1's
+# request (host/init.bend Init.extras_live), which answers done or failed.
+def Vk8s.upgrade.live.vm(+vmdir: String, +h: X.Host, +socks: Bool, +action: String) -> IO(Bool):
+  do IO<Bool>:
+    linked : Bool <- Vk8s.upgrade.relink(socks, h, vmdir)
+    put : Bool <- Vk8s.and_then(linked, Vk8s.share_put(vmdir ++ "/node-extras.tmp", vmdir ++ "/share", "", X.Extras.share_file(), X.Extras.share_text(h)))
+    Vk8s.and_then(put, Vk8s.request(vmdir, action))
+
+def Vk8s.upgrade.live.all(ds: List<&2, String>, +h: X.Host, +socks: Bool, +action: String) -> IO(Bool):
+  match ds:
+    case Nil{}:
+      IO.pure(Bool, True{})
+    case Con{+d, t}:
+      do IO<Bool>:
+        ok : Bool <- Vk8s.upgrade.live.vm(d, h, socks, action)
+        Vk8s.and_then(ok, Vk8s.upgrade.live.all(t, h, socks, action))
+
+def Vk8s.upgrade.live.end(ok: Bool, +name: String, +home: String, +dir: String, +port0: U32, +cpus: U32, +mem: U32, +etcd: Bool,
+  +nodes0: U32, +applied: String) -> IO(Unit):
+  match ok:
+    case True{}:
+      do IO<Unit>:
+        Vk8s.say(applied)
+        Vk8s.say("Successfully upgraded virtual cluster " ++ name ++ ". ")
+        Vk8s.created_msg(name, dir)
+    case False{}:
+      do IO<Unit>:
+        Vk8s.say(UP.Upgrade.fallback(name))
+        Vk8s.upgrade.go(name, home, dir, port0, cpus, mem, etcd, nodes0)
+
+# The VMs keep running: cluster.env records the new extras first (a
+# fallback, and any later boot, starts from them), then each VM gets
+# them. A VM that refuses or does not answer restarts the VMs as before.
+def Vk8s.upgrade.live(+name: String, +home: String, +dir: String, +port0: U32, +cpus: U32, +mem: U32, +etcd: Bool, +nodes0: U32,
+  ds: List<&2, String>, +env: String, +set: String, +plan: UP.Plan) -> IO(Unit):
+  do IO<Unit>:
+    Vk8s.say("vCluster " ++ name ++ " already exists, applying the change without a restart...")
+    +h : X.Host = UP.Upgrade.host(env, set)
+    wrote : Bool <- Vk8s.ctr.write(dir ++ "/cluster.env", X.Extras.with_record(env, h))
+    ok : Bool <- Vk8s.and_then(wrote, Vk8s.upgrade.live.all(ds, h, UP.Upgrade.socks_change(plan), UP.Upgrade.action(plan)))
+    Vk8s.upgrade.live.end(ok, name, home, dir, port0, cpus, mem, etcd, nodes0, UP.Upgrade.applied(name, plan))
+
+def Vk8s.upgrade.pick(reboot: Bool, +name: String, +home: String, +dir: String, +port0: U32, +cpus: U32, +mem: U32, +etcd: Bool,
+  +nodes0: U32, ds: List<&2, String>, +env: String, +set: String, +plan: UP.Plan) -> IO(Unit):
+  match reboot:
+    case True{}:
+      do IO<Unit>:
+        +note : String = UP.Upgrade.note(plan, set)
+        Vk8s.unless(String.is_empty(note), Vk8s.say(note))
+        Vk8s.upgrade.go(name, home, dir, port0, cpus, mem, etcd, nodes0)
+    case False{}:
+      Vk8s.upgrade.live(name, home, dir, port0, cpus, mem, etcd, nodes0, ds, env, set, plan)
+
+# create --upgrade of an existing cluster: without a restart when only
+# its host sockets change or its setup script runs again
+# (UP.Upgrade.decide), else Vk8s.upgrade.go.
+def Vk8s.upgrade.try(+name: String, +home: String, +dir: String, +port0: U32, +cpus: U32, +mem: U32, +etcd: Bool, +nodes0: U32) -> IO(Unit):
+  do IO<Unit>:
+    +env : String <- Vk8s.slurp(dir ++ "/cluster.env")
+    +set : String <- Vk8s.getenv(X.Extras.env_name(), "")
+    +gv : String <- Vk8s.getenv(C.Cli.gvisor.env_name(), "")
+    +idle : String <- Vk8s.getenv(ID.Idle.env_name(), "")
+    +local : String <- Vk8s.getenv("VK8S_ASSETS", "")
+    +assets : String <- Vk8s.assets(home)
+    ws : List<&2, U32> <- Vk8s.worker_list(dir)
+    +ds : List<&2, String> = Con{dir, Vk8s.upgrade.dirs(ws, dir)}
+    up : Bool <- Vk8s.upgrade.running(ds, name)
+    +plan : UP.Plan = UP.Upgrade.decide(env, UP.Want{port0, cpus, mem, etcd, nodes0, gv, idle, set, UP.Upgrade.assets_id(local, assets), up})
+    Vk8s.upgrade.pick(String.is_empty(UP.Upgrade.action(plan)), name, home, dir, port0, cpus, mem, etcd, nodes0, ds, env, set, plan)
+
 # vcluster create --upgrade (docker driver: stop and recreate the
 # container, keeping its volumes): stop the VMs gracefully, keep the control
 # plane's data disk and port, and boot on this binary's assets with the new
-# settings. Workers join afresh.
+# settings. Workers join afresh. A change of only the host sockets or a
+# new run of the setup script reaches the running VMs instead
+# (Vk8s.upgrade.try; vcluster has no equivalent).
 def Vk8s.upgrade(+name: String, +port0: U32, +cpus: U32, +mem: U32, +etcd: Bool, +nodes: U32) -> IO(Unit):
   do IO<Unit>:
     Vk8s.preflight()
@@ -3430,7 +3602,7 @@ def Vk8s.upgrade(+name: String, +port0: U32, +cpus: U32, +mem: U32, +etcd: Bool,
     +dir : String = C.Cli.dir(home, name)
     +exists : Bool <- Vk8s.t.f(dir ++ "/data.img")
     Vk8s.unless(exists, Vk8s.create(name, port0, cpus, mem, etcd, nodes))
-    Vk8s.when(exists, Vk8s.upgrade.go(name, home, dir, port0, cpus, mem, etcd, nodes))
+    Vk8s.when(exists, Vk8s.upgrade.try(name, home, dir, port0, cpus, mem, etcd, nodes))
 
 # vk8s node add NAME [--count N]: more worker VMs, joining with the
 # control plane's token (vind adds node containers the same way).
@@ -3879,66 +4051,6 @@ def Vk8s.node_delete(+name: String, +node: String, drain: Bool) -> IO(Unit):
     +guest0 : String <- Vk8s.setting(dir, "GUEST")
     +guest : String = Vk8s.or_name(String.is_empty(guest0), guest0, name)
     Vk8s.node_delete.idx(C.Cli.worker_index(guest, node), name, node, dir, drain)
-
-def Vk8s.request.next(done: Bool, failed: Bool, again: IO(Bool)) -> IO(Bool):
-  match done failed:
-    case True{} _:
-      IO.pure(Bool, True{})
-    case False{} True{}:
-      IO.pure(Bool, False{})
-    case False{} False{}:
-      again
-
-def Vk8s.request.wait(n: Nat, +dir: String, +id: String) -> IO(Bool):
-  match n:
-    case 0n:
-      IO.pure(Bool, False{})
-    case 1n+p:
-      do IO<Bool>:
-        r : String <- Vk8s.share_read(dir ++ "/share/requests/response", 256)
-        +ans : String = String.trim(r)
-        Vk8s.request.next(String.eq(ans, id ++ " done"), String.eq(ans, id ++ " failed"), Vk8s.sleep_then(Vk8s.request.wait(p, dir, id)))
-
-# Publish "ID ACTION" as share/requests/request through the cluster's own
-# directory (host-owned, 0700). An old answer needs no removal: the ID is
-# new, so it never matches.
-def Vk8s.request.put(+dir: String, +id: String, +action: String) -> IO(Bool):
-  Vk8s.share_put(dir ++ "/request." ++ id ++ ".tmp", dir ++ "/share", "requests", "request", id ++ " " ++ action ++ "\n")
-
-# Send a request and do not wait for its answer.
-def Vk8s.request.send(+dir: String, +action: String) -> IO(Unit):
-  do IO<Unit>:
-    idr : String <- Vk8s.random_id(8n)
-    put : Bool <- Vk8s.request.put(dir, String.trim(idr), action)
-    Vk8s.unless(put, Vk8s.die("could not send the request to the cluster"))
-
-# Vk8s.request with n tries of the answer, 500 ms apart.
-def Vk8s.request.n(n: Nat, +dir: String, +action: String) -> IO(Bool):
-  do IO<Bool>:
-    idr : String <- Vk8s.random_id(8n)
-    +id : String = String.trim(idr)
-    put : Bool <- Vk8s.request.put(dir, id, action)
-    Vk8s.unless(put, Vk8s.die("could not send the request to the cluster"))
-    m : Nat <- Vk8s.scaled(n)
-    Vk8s.request.wait(m, dir, id)
-
-# Ask the cluster's PID 1 to run an action (P.Plan.request) and wait for
-# its answer: share/requests/request holds "ID ACTION", the guest writes
-# "ID done|failed" to share/requests/response.
-def Vk8s.request(+dir: String, +action: String) -> IO(Bool):
-  Vk8s.request.n(600n, dir, action)
-
-# Vk8s.request that answers the request's ID ("" when it failed): the
-# guest writes an action's output to share/requests/ID.out.
-def Vk8s.request.id(+dir: String, +action: String) -> IO(String):
-  do IO<String>:
-    idr : String <- Vk8s.random_id(8n)
-    +id : String = String.trim(idr)
-    put : Bool <- Vk8s.request.put(dir, id, action)
-    Vk8s.unless(put, Vk8s.die("could not send the request to the cluster"))
-    m : Nat <- Vk8s.scaled(600n)
-    ok : Bool <- Vk8s.request.wait(m, dir, id)
-    return Bool.pick(String, ok, id, "")
 
 # data.img's allocated size on the host, in KiB (du counts the blocks the
 # file holds, not its 16 GiB sparse length): the disk an image cache VM

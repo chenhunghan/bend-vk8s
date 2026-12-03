@@ -124,7 +124,7 @@ conformance profile) over a vk8s host cluster.
 | Command | What it does |
 |---|---|
 | `create NAME [--nodes N] [--backing-store sqlite\|etcd] [--gvisor] [--cpus N] [--memory MiB] [--port P]` | boot a cluster; connects unless `--connect=false` |
-| `create NAME --upgrade [...]` | recreate on the current assets with new settings, keeping the data |
+| `create NAME --upgrade [...]` | recreate on the current assets with new settings, keeping the data (a change of only the host sockets or the setup script applies without a restart) |
 | `create NAME --host-kubeconfig F [--host-namespace NS] [-f vcluster.yaml]` | classic mode: the control plane in a VM, workloads synced to a host cluster |
 | `connect NAME [--print] [--update-current=false] [-- CMD]` | add the context, print the kubeconfig, or run a command |
 | `list`, `describe NAME [--config-only] [-o json]`, `logs NAME [COMPONENT]` | inspect |
@@ -214,6 +214,25 @@ The three are recorded in the cluster's cluster.env (`MOUNT_<i>`,
 --upgrade` a kind of flag that is given replaces that kind's record, and
 the value `none` empties it (`--mount none`). The script does not run
 again for `vk8s pause` and `resume`.
+
+`create --upgrade` changes a running cluster without restarting its
+VMs when only its host sockets change or `--node-setup` is given again,
+so its pods keep running. The same command (same `--cpus`, `--memory`,
+`--mount`s, idle limit and so on) with a socket more or less, or with
+`--node-setup` to run the script again after the program it installs
+was rebuilt, prints `Applied the change to virtual cluster NAME without
+a restart` and what changed. Each node then serves the new socket list
+(connections open through a socket that stays are cut once) and runs
+the script as boot does. Anything else restarts the VMs as before:
+other CPUs, memory, store, workers, mounts, gVisor, idle limit or port,
+other guest assets (another vk8s release, or any `VK8S_ASSETS` build),
+the first host socket of a cluster (its VMs have no vsock device yet),
+a first or a removed setup script, a VM that is not running, or a plain
+`--upgrade` with nothing to apply. A script that does not exit 0 on the
+live run, or a node that does not answer, also restarts the VMs, and
+`create` says so. A cluster made before this change restarts once on
+its next upgrade, which records its guest assets (`ASSETS` in
+cluster.env).
 
 ## Sleep when idle
 

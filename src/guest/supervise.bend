@@ -182,3 +182,39 @@ def Sup.pids_named(svcs: +List<Svc>, +names: +List<String>) -> List<&2, U32>:
       Nil{}
     case Con{s, rest}:
       List.append(&2, U32, Sup.named.one(s, names), Sup.pids_named(rest, names))
+
+def Sup.without.one(hit: Bool, +s: Svc, rest: +List<Svc>) -> +List<Svc>:
+  match hit:
+    case True{}:
+      rest
+    case False{}:
+      Con{s, rest}
+
+# The daemons without the ones of this name (a daemon a live change
+# stopped for good: no restart is due for it).
+def Sup.without(svcs: +List<Svc>, +name: String) -> +List<Svc>:
+  match svcs:
+    case Nil{}:
+      Nil{}
+    case Con{+s, t}:
+      Sup.without.one(String.eq(Sup.name(s), name), s, Sup.without(t, name))
+
+def Sup.args.one(s: Svc) -> +List<String>:
+  match s:
+    case Svc{n, prog, args, log, p, r, due}:
+      args
+
+def Sup.args_of.pick(hit: Bool, +s: Svc, more: +List<String>) -> +List<String>:
+  match hit:
+    case True{}:
+      Sup.args.one(s)
+    case False{}:
+      more
+
+# The arguments of the first daemon of this name ([] when none).
+def Sup.args_of(svcs: +List<Svc>, +name: String) -> +List<String>:
+  match svcs:
+    case Nil{}:
+      Nil{}
+    case Con{+s, t}:
+      Sup.args_of.pick(String.eq(Sup.name(s), name), s, Sup.args_of(t, name))

@@ -238,3 +238,25 @@ law extras.apply.no_script:
 law extras.apply.none:
   for steps: +List<P.Step>
   {G.Extras.apply(G.Extras.none(), steps) == steps : +List<P.Step>}
+
+# Proposed: a live change (src/cli/upgrade.bend; vk8s design, vcluster has
+# no equivalent). PID 1 reads the words of the host's request, and runs
+# the steps boot runs for the sockets and the setup (Extras.sock_steps,
+# Extras.setup_steps) after the old daemon's socket files are gone.
+law extras.live_request:
+  {[G.Extras.live_socks(["sockets", "setup"]), G.Extras.live_setup(["sockets", "setup"]), G.Extras.live_socks(["setup"]), G.Extras.live_setup([])]
+   == [True{}, True{}, False{}, False{}] : List<&2, Bool>}
+
+law extras.arg_paths:
+  {G.Extras.arg_paths(["host-sockets", "/run/a.sock", "100", "/run/b c.sock", "101"]) == ["/run/a.sock", "/run/b c.sock"] : +List<String>}
+
+law extras.live_steps:
+  {G.Extras.live_steps(G.Extras{[], [G.Sock{100, "/run/a.sock"}], "/s.sh"}, True{}, True{}, ["/run/old.sock"])
+   == List.append(&2, P.Step, [P.Run{"/bin/busybox", ["rm", "-f", "/run/old.sock"]}],
+        List.append(&2, P.Step, G.Extras.sock_steps([G.Sock{100, "/run/a.sock"}]), G.Extras.setup_steps("/s.sh"))) : +List<P.Step>}
+
+# Neither word: nothing runs.
+law extras.live_steps.none:
+  for e: G.Extras
+  for old: +List<String>
+  {G.Extras.live_steps(e, False{}, False{}, old) == [] : +List<P.Step>}
