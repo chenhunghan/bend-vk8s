@@ -2576,6 +2576,84 @@ def Plan.with_rshared(on: Bool, steps: +List<Step>) -> +List<Step>:
     case False{}:
       steps
 
+# --- PID 1's timer slack (vk8s design; vcluster runs no PID 1): 1 ms,
+# written to /proc/self/timerslack_ns right after /proc mounts. PID 1
+# writes files itself, so the value is its own, and every process it
+# starts later inherits it (fork copies the slack). The kernel may then
+# fire a sleep's or a timeout's timer up to 1 ms late, which lets timers
+# of different processes expire together: fewer guest interrupts, so
+# fewer host wakeups. Real-time tasks keep no slack. Kubernetes' own
+# timeouts and periods are seconds, far above the slack.
+def Plan.timer_slack_ns() -> String:
+  "1000000"
+
+def Plan.slack_step() -> Step:
+  Write{"/proc/self/timerslack_ns", Plan.timer_slack_ns()}
+
+def Plan.is_proc_mount(st: Step) -> Bool:
+  match st:
+    case Mount{t, s, d, o}:
+      String.eq(t, "proc")
+    case _:
+      False{}
+
+def Plan.with_slack.put(hit: Bool, +st: Step, +rest: +List<Step>) -> +List<Step>:
+  match hit:
+    case True{}:
+      Con{st, Con{Plan.slack_step(), rest}}
+    case False{}:
+      Con{st, rest}
+
+def Plan.with_slack.go(steps: +List<Step>) -> +List<Step>:
+  match steps:
+    case Nil{}:
+      Nil{}
+    case Con{+st, rest}:
+      Plan.with_slack.put(Plan.is_proc_mount(st), st, Plan.with_slack.go(rest))
+
+# A VM boot plan whose PID 1 sets the slack (on), or as it is (off: a
+# container node, whose processes inherit the node host's slack).
+def Plan.with_slack(on: Bool, steps: +List<Step>) -> +List<Step>:
+  match on:
+    case True{}:
+      Plan.with_slack.go(steps)
+    case False{}:
+      steps
+
+# Whether a plan sets the slack before it starts any process in the
+# background (Daemon, Spawn).
+def Plan.is_slack_step(st: Step) -> Bool:
+  match st:
+    case Write{p, t}:
+      String.eq(p, "/proc/self/timerslack_ns") && String.eq(t, Plan.timer_slack_ns())
+    case _:
+      False{}
+
+def Plan.starts_process(st: Step) -> Bool:
+  match st:
+    case Daemon{n, p, a}:
+      True{}
+    case Spawn{n, p, a}:
+      True{}
+    case _:
+      False{}
+
+def Plan.slack_first.go(slack: Bool, start: Bool, more: Bool) -> Bool:
+  match slack start:
+    case True{} _:
+      True{}
+    case False{} True{}:
+      False{}
+    case False{} False{}:
+      more
+
+def Plan.slack_first(steps: +List<Step>) -> Bool:
+  match steps:
+    case Nil{}:
+      False{}
+    case Con{+st, rest}:
+      Plan.slack_first.go(Plan.is_slack_step(st), Plan.starts_process(st), Plan.slack_first(rest))
+
 # --- The shared layer store's mount, v2 (docs/ref/review-security-
 # boundary-delta.md F7): read-only and nosuid in the guest too. bend-vmm
 # refuses every write to the share (tag ro: src/fs/readonly.bend's

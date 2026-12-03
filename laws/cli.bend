@@ -1248,3 +1248,17 @@ law cli.tls_degraded.v2.none_on:
   for s: String
   for k: String
   {C.Cli.tls_degraded.v2(a, False{}, False{}, m, w, s, k) == "" : String}
+
+# Proposed: power-efficient workqueues on every VM's kernel command line
+# (vk8s design; vcluster boots no kernel). The guest kernels leave
+# CONFIG_WQ_POWER_EFFICIENT_DEFAULT unset, so Vk8s.vmm adds
+# workqueue.power_efficient=1 to --cmdline, unless the command line sets
+# the parameter already. Other flags keep their order.
+law cli.power_flags:
+  {C.Cli.power_flags(["--mem", "2048", "--cmdline", "console=ttyAMA0 quiet panic=5 VK8S_NAME=demo", "--balloon", "auto"])
+    == ["--mem", "2048", "--cmdline", "console=ttyAMA0 quiet panic=5 VK8S_NAME=demo workqueue.power_efficient=1", "--balloon", "auto"] : +List<String>}
+law cli.power_flags.kept:
+  {C.Cli.power_flags(["--cmdline", "console=ttyS0 workqueue.power_efficient=0"])
+    == ["--cmdline", "console=ttyS0 workqueue.power_efficient=0"] : +List<String>}
+law cli.power_flags.no_cmdline:
+  {C.Cli.power_flags(["--restore", "/d/snap"]) == ["--restore", "/d/snap"] : +List<String>}

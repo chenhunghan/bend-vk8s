@@ -198,6 +198,9 @@ What is pinned:
     has no `ARM64_PAGE_SHIFT`). The script stops if the final
     config differs.
   - `CONFIG_VIRTIO_BALLOON=m` and `CONFIG_PAGE_REPORTING=y`, as in M1.
+  - `CONFIG_HZ_250=y` (`CONFIG_HZ=250`) instead of Alpine's 1000 Hz, with
+    tickless idle kept: fewer guest timer interrupts, each of which wakes
+    a host vCPU thread on macOS (docs/STATUS.md section 7).
   - `CONFIG_LOCALVERSION="-0-virt16k"` (uname -r 6.18.65-0-virt16k).
   - For a reproducible build: no module signing (`CONFIG_MODULE_SIG`
     makes a new key per build; so no `CONFIG_SECURITY_LOCKDOWN_LSM`,

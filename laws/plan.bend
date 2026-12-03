@@ -1411,3 +1411,28 @@ law plan.uses_bin.kine:
     P.Plan.uses_bin(P.Plan.restore_store(True{}, "demo", []), "etcdutl")]
    == [False{}, True{}, False{}, False{}, True{}] : List<&2, Bool>}
 
+
+# Proposed: PID 1's timer slack (vk8s design; vcluster runs no PID 1).
+# PID 1 writes 1 ms (1000000 ns) to /proc/self/timerslack_ns right after
+# /proc mounts, so every process it starts inherits it and the kernel can
+# batch their timers. Off (a container node) leaves the plan as it is.
+law plan.slack_step:
+  {P.Plan.slack_step() == P.Write{"/proc/self/timerslack_ns", "1000000"} : P.Step}
+law plan.with_slack.off:
+  for ss: +List<P.Step>
+  {P.Plan.with_slack(False{}, ss) == ss : +List<P.Step>}
+law plan.with_slack.on:
+  {P.Plan.with_slack(True{}, [ P.Mount{"proc", "proc", "/proc", "nosuid,noexec,nodev"},
+      P.Mount{"sysfs", "sys", "/sys", "nosuid,noexec,nodev"} ]) ==
+    [ P.Mount{"proc", "proc", "/proc", "nosuid,noexec,nodev"},
+      P.Write{"/proc/self/timerslack_ns", "1000000"},
+      P.Mount{"sysfs", "sys", "/sys", "nosuid,noexec,nodev"} ] : +List<P.Step>}
+# The slack comes before the first process PID 1 starts in the background,
+# in the control plane's, a worker's and the cache's plans; without
+# with_slack it does not.
+law plan.with_slack.first:
+  {[P.Plan.slack_first(P.Plan.with_slack(True{}, P.Plan.boot(P.Plan.default_cfg("demo", 6443, False{})))),
+    P.Plan.slack_first(P.Plan.with_slack(True{}, P.Plan.worker(P.WCfg{"demo-worker-1", "10.10.0.3", "abcdef.0123456789abcdef"}))),
+    P.Plan.slack_first(P.Plan.with_slack(True{}, P.Plan.cache())),
+    P.Plan.slack_first(P.Plan.boot(P.Plan.default_cfg("demo", 6443, False{})))]
+   == [True{}, True{}, True{}, False{}] : List<&2, Bool>}

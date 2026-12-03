@@ -1997,6 +1997,47 @@ def Cli.cmdline_add(xs: +List<String>, +word: String) -> +List<String>:
         case Con{+v, t2}:
           Con{x, Con{Cli.cmdline_add.pick(String.eq(x, "--cmdline"), v, word), Cli.cmdline_add(t2, word)}}
 
+# Power-efficient workqueues (vk8s design; vcluster boots no kernel). The
+# guest kernels (Alpine's linux-virt and scripts/guest/kernel.sh, built
+# from its config) leave CONFIG_WQ_POWER_EFFICIENT_DEFAULT unset, so a
+# work item queued on a per-CPU workqueue that the kernel marks
+# WQ_POWER_EFFICIENT runs on the CPU that queued it, which can wake an
+# idle vCPU. workqueue.power_efficient=1 makes those queues unbound, so
+# the scheduler can run the work on a vCPU that is awake already. On
+# macOS each guest interrupt wakes a host thread. A command line that
+# sets the parameter already keeps its own.
+def Cli.power_word() -> String:
+  " workqueue.power_efficient=1"
+
+def Cli.power_flags.go(set: Bool, flags: +List<String>) -> +List<String>:
+  match set:
+    case True{}:
+      flags
+    case False{}:
+      Cli.cmdline_add(flags, Cli.power_word())
+
+# The value of --cmdline in bend-vmm flags (flag, value pairs), or "".
+def Cli.cmdline_of.pick(c: Bool, +v: String, +more: String) -> String:
+  match c:
+    case True{}:
+      v
+    case False{}:
+      more
+
+def Cli.cmdline_of(xs: +List<String>) -> String:
+  match xs:
+    case Nil{}:
+      ""
+    case Con{+x, t}:
+      match t:
+        case Nil{}:
+          ""
+        case Con{+v, t2}:
+          Cli.cmdline_of.pick(String.eq(x, "--cmdline"), v, Cli.cmdline_of(t2))
+
+def Cli.power_flags(+flags: +List<String>) -> +List<String>:
+  Cli.power_flags.go(String.contains(" " ++ Cli.cmdline_of(flags), " workqueue.power_efficient="), flags)
+
 # A VM's flags with the scale s (VK8S_WAIT_SCALE) on its kernel command
 # line, so the guest waits as much longer as the host does.
 def Cli.scale_flags(+s: String, flags: +List<String>) -> +List<String>:

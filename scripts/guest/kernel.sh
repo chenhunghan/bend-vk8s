@@ -3,7 +3,7 @@
 # footprint-decisions.md M5): Linux 6.18.65, the version of Alpine's
 # linux-virt that scripts/guest/build.sh takes by default, from Alpine's
 # own config for it (aports main/linux-lts/virt.aarch64.config) with
-# CONFIG_ARM64_16K_PAGES=y.
+# CONFIG_ARM64_16K_PAGES=y and CONFIG_HZ_250=y.
 #
 # Output in OUT (default out/build/kernel16k), the layout build.sh reads
 # from Alpine's package:
@@ -68,6 +68,13 @@ if [ "${1:-}" = --build ]; then
       --enable ARM64_VA_BITS_48
   # the balloon and free page reporting, as with Alpine's kernel (M1)
   cfg --module VIRTIO_BALLOON --enable PAGE_REPORTING
+  # a 250 Hz tick, not Alpine's 1000 Hz: on macOS each guest timer
+  # interrupt wakes a host vCPU thread, and a busy vCPU takes a tick
+  # every 1/HZ s (docs/STATUS.md section 7, the tick). Tickless idle stays
+  # as Alpine has it (NO_HZ_FULL built in, but no nohz_full= on the
+  # command line, so it acts as NO_HZ_IDLE). Nothing in vk8s reads HZ:
+  # userspace sees USER_HZ (100), and Kubernetes' periods are seconds.
+  cfg --disable HZ_100 --disable HZ_300 --disable HZ_1000 --enable HZ_250
   # reproducibility and build time. SECURITY_LOCKDOWN_LSM selects
   # MODULE_SIG (security/lockdown/Kconfig), so it goes too: without
   # signed modules, lockdown does not stop an unsigned module anyway.
@@ -83,7 +90,8 @@ if [ "${1:-}" = --build ]; then
   # PAGE_SIZE_16KB, and arch/Kconfig derives PAGE_SHIFT from it.
   for want in CONFIG_ARM64_16K_PAGES=y '# CONFIG_ARM64_4K_PAGES is not set' CONFIG_PAGE_SIZE_16KB=y \
       CONFIG_PAGE_SHIFT=14 CONFIG_ARM64_VA_BITS=48 CONFIG_PGTABLE_LEVELS=4 CONFIG_VIRTIO_BALLOON=m \
-      CONFIG_PAGE_REPORTING=y CONFIG_VIRTIO_MMIO=m CONFIG_VIRTIO_BLK=m CONFIG_EXT4_FS=m \
+      CONFIG_PAGE_REPORTING=y CONFIG_HZ_250=y '# CONFIG_HZ_1000 is not set' CONFIG_HZ=250 CONFIG_NO_HZ_COMMON=y \
+      CONFIG_VIRTIO_MMIO=m CONFIG_VIRTIO_BLK=m CONFIG_EXT4_FS=m \
       "CONFIG_LOCALVERSION=\"$LOCALVERSION_STR\""; do
     grep -qxF "$want" "$w/build/.config" && continue
     opt=${want#\# }; opt=${opt%%[= ]*}

@@ -993,3 +993,10 @@ def L.cli.tls_degraded.v2.none_on(a, m, w, s, k):
       {==}
     case False{}:
       {==}
+
+def L.cli.power_flags():
+  {==}
+def L.cli.power_flags.kept():
+  {==}
+def L.cli.power_flags.no_cmdline():
+  {==}
