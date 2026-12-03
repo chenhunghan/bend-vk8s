@@ -440,3 +440,112 @@ def Sysop.listed.go(s: String) -> Bool:
 
 def Sysop.listed(name: String) -> Bool:
   Sysop.listed.go(name)
+
+# --- The console: what PID 1 (host/init.bend) prints there itself, and
+# what it passes through of a program's output. A VM's console is its
+# console.log on the host, kept across boots, so it gets no secret.
+
+# A bootstrap token's character: [a-z0-9] (kubeadm's
+# BootstrapTokenPattern, k8s.io/cluster-bootstrap/token/api/types.go:
+# ^([a-z0-9]{6})\.([a-z0-9]{16})$).
+def Sysop.tok_char(c: Char) -> Bool:
+  match c:
+    case Chr{+u}:
+      (U32.is_ge(u, 97) && U32.is_le(u, 122)) || (U32.is_ge(u, 48) && U32.is_le(u, 57))
+
+# The first n characters of s are token characters.
+def Sysop.tok_run(n: Nat, s: String) -> Bool:
+  match n s:
+    case 0n _:
+      True{}
+    case 1n+p SNil{}:
+      False{}
+    case 1n+p SCon{c, t}:
+      Sysop.tok_char(c) && Sysop.tok_run(p, t)
+
+# s starts with no token character: it is empty, or another character
+# comes first.
+def Sysop.tok_end(s: String) -> Bool:
+  match s:
+    case SNil{}:
+      True{}
+    case SCon{c, t}:
+      Bool.not(Sysop.tok_char(c))
+
+def Sysop.dot_first(s: String) -> Bool:
+  match s:
+    case SNil{}:
+      False{}
+    case SCon{c, t}:
+      Char.is_eq(c, '.')
+
+# s starts with a whole bootstrap token: 6 token characters, a dot, 16
+# token characters, and no token character after them.
+def Sysop.token_at(+s: String) -> Bool:
+  Sysop.tok_run(6n, s) && Sysop.dot_first(String.drop(s, 6n)) && Sysop.tok_run(16n, String.drop(s, 7n))
+    && Sysop.tok_end(String.drop(s, 23n))
+
+# hit: a token starts here (and no token character comes before it).
+# Each step takes at least one character, so n = the length is enough.
+def Sysop.redact.go(n: Nat, hit: Bool, +s: String) -> String:
+  match n:
+    case 0n:
+      s
+    case 1n+p:
+      match hit:
+        case True{}:
+          String.take(s, 7n) ++ "<redacted>" ++ Sysop.redact.go(p, False{}, String.drop(s, 23n))
+        case False{}:
+          match s:
+            case SNil{}:
+              SNil{}
+            case SCon{+c, +t}:
+              SCon{c, Sysop.redact.go(p, Bool.not(Sysop.tok_char(c)) && Sysop.token_at(t), t)}
+
+# A text with the secret of every bootstrap token in it replaced: "id.
+# secret" becomes "id.<redacted>". kubeadm prints its token
+# ("[bootstrap-token] Using token: %s",
+# cmd/kubeadm/app/cmd/phases/init/bootstraptoken.go); the id is public
+# (the Secret's name), the secret is not. A token is a whole word: no
+# token character just before or after it.
+def Sysop.redact(+s: String) -> String:
+  Sysop.redact.go(String.length(s), Sysop.token_at(s), s)
+
+# The programs whose output PID 1 captures and passes through redacted:
+# kubeadm (its bootstrap-token phase prints the token).
+def Sysop.captured(+prog: String) -> Bool:
+  String.eq(prog, "kubeadm") || String.ends_with(prog, "/kubeadm")
+
+# The file a captured program writes its output to: in /run, a tmpfs
+# in every guest (P.Plan.system, a node container's mounts), so the
+# token never reaches a disk. Native mode uses the name in its data dir.
+def Sysop.capture_name() -> String:
+  "vk8s-init.out"
+
+def Sysop.capture_file() -> String:
+  "/run/" ++ Sysop.capture_name()
+
+# s right-aligned in n columns (a longer s stays whole).
+def Sysop.pad(+n: Nat, +s: String) -> String:
+  String.repeat(" ", Nat.sub(n, String.length(s))) ++ s
+
+# The prefix of each line PID 1 prints: the time in tenths of a second,
+# as the kernel's printk prints its own ("[%5lu.%06lu] ",
+# kernel/printk/printk.c print_time) with one decimal.
+def Sysop.stamp(+t: U32) -> String:
+  "[" ++ Sysop.pad(5n, U32.show((t / 10 : U32))) ++ "." ++ U32.show((t % 10 : U32)) ++ "] "
+
+def Sysop.since.go(boot: Bool, +start: U32, +now: U32) -> U32:
+  match boot:
+    case True{}:
+      now
+    case False{}:
+      (now - start : U32)
+
+# The time of a line (tenths of a second): since the kernel booted for a
+# VM's PID 1 (pid 1, started in the first 30 s of the boot), else since
+# this process started (native mode, a node container's PID 1, which
+# starts long after its host booted). start and now are the boot clock
+# (CLOCK_BOOTTIME) when the process started and now.
+def Sysop.since(+pid: U32, +start: U32, +now: U32) -> U32:
+  Sysop.since.go(U32.is_eq(pid, 1) && U32.is_lt(start, 300), start, now)

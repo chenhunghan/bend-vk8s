@@ -993,3 +993,6 @@ def L.cli.tls_degraded.v2.none_on(a, m, w, s, k):
       {==}
     case False{}:
       {==}
+
+def L.cli.boot_mark():
+  {==}

@@ -113,3 +113,21 @@ def L.sysop.trim_line():
 
 def L.sysop.listed():
   {==}
+
+def L.sysop.redact_using_token():
+  {==}
+
+def L.sysop.redact_every_token():
+  {==}
+
+def L.sysop.redact_other():
+  {==}
+
+def L.sysop.captured():
+  {==}
+
+def L.sysop.stamp():
+  {==}
+
+def L.sysop.since():
+  {==}

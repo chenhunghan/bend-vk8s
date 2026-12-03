@@ -2690,3 +2690,10 @@ def Cli.restore_stale(open: Bool, store: List<&2, String>, +guest: String, ws: L
 # log.Infof("Removing node %s from vCluster %s", node.Name, vClusterName)).
 def Cli.removing_node(+node: String, +name: String) -> String:
   "Removing node " ++ node ++ " from vCluster " ++ name
+
+# The line the host appends to a VM's console log before each boot
+# (create, start, upgrade, restore, node add): the release of the guest
+# assets it boots (their dir's name, e.g. v1.36.6-69181a9a) and the time
+# (Go's time.RFC3339, UTC), so each boot can be found and timed.
+def Cli.boot_mark(+assets: String, +now: U32) -> String:
+  "=== vk8s " ++ Cli.basename(assets) ++ ": boot at " ++ TM.Time.rfc3339(now) ++ " ===\n"
