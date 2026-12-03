@@ -20,7 +20,8 @@
 #     socket or link), and the host's own socket stays
 #
 # usage: tests/node_extras.sh
-# Environment: VK8S (default out/vk8s), VK8S_ASSETS (a local guest build),
+# Environment: VK8S (default out/vk8s), VK8S_ASSETS (a local guest build;
+# the live upgrade section is skipped with one, see there),
 # NAME (default nx-<pid>), BUSYBOX (a static Linux busybox for this arch,
 # default out/build/busybox). Needs kubectl, python3 and zig (the test's
 # socket client is built for Linux). Its files stay under out/nx and are
@@ -347,30 +348,37 @@ for i in $(seq 60); do k get serviceaccount default >/dev/null 2>&1 && break; sl
 round upgraded
 
 echo "== create --upgrade without a restart"
-python3 "$work/server.py" "$app2" "$work/server2.log" &
-srv2=$!
-for i in $(seq 50); do [ -S "$sock2" ] && break; sleep 0.1; done
-pid0=$(cat "$dir/vmm.pid" 2>/dev/null)
-"$vk8s" create "$name" --upgrade --connect=false --idle-sleep 0 --host-socket "$gsock=$sock2" 2>&1 | tee "$work/live.log"
-t "a socket change applied without a restart" grep -q "without a restart" "$work/live.log"
-t "it names the socket that left" grep -qF -- "- host socket $gsock -> $sock" "$work/live.log"
-t "it names the new socket" grep -qF -- "+ host socket $gsock -> $sock2" "$work/live.log"
-t "the VM kept running" bash -c "[ '$(cat "$dir/vmm.pid" 2>/dev/null)' = '$pid0' ] && kill -0 '$pid0'"
-t "cluster.env records the new socket" grep -qx "HOST_SOCKET_0=$gsock=$sock2" "$dir/cluster.env"
-t "the vsock link points at the new socket" test "$(readlink "$dir/vsock_100")" = "$sock2"
-t "the setup script did not run for a socket change" test "$(wc -l < "$rw/boots" | tr -d ' ')" = 2
-pod "s-live" "$uid:$gid" "$root/bin/sockc /sock/x.sock line live"
-t "live: the socket pod finished" done_pod "s-live"
-t "live: the reply comes back" has "s-live" "echo: live"
-t "live: the connection went to the new host socket" grep -qx open "$work/server2.log"
-"$vk8s" create "$name" --upgrade --connect=false --idle-sleep 0 --node-setup "$root/setup.sh" 2>&1 | tee "$work/live2.log"
-t "a new run of the setup applied without a restart" grep -q "ran the node setup script again" "$work/live2.log"
-t "the VM still runs" bash -c "[ '$(cat "$dir/vmm.pid" 2>/dev/null)' = '$pid0' ] && kill -0 '$pid0'"
-t "the setup script ran again live" test "$(wc -l < "$rw/boots" | tr -d ' ')" = 3
-t "its exit code is 0" grep -qx 0 "$dir/share/node-setup.exit"
-"$vk8s" create "$name" --upgrade --connect=false --idle-sleep 0 --cpus 3 --host-socket "$gsock=$sock" 2>&1 | tee "$work/live3.log"
-t "new CPUs restart the VMs and say why" grep -q "Restarting the VMs: CPUs" "$work/live3.log"
-t "the restart booted a new VM" bash -c "[ '$(cat "$dir/vmm.pid" 2>/dev/null)' != '$pid0' ]"
+# A local build (VK8S_ASSETS) always restarts the VMs: one build cannot be
+# told from another (law upgrade.local_assets). This section needs assets
+# that vk8s fetched or found as a release (VK8S_ASSETS unset).
+if [ -n "${VK8S_ASSETS:-}" ]; then
+  echo "SKIP the live upgrade needs release assets (VK8S_ASSETS is a local build, which always restarts)"
+else
+  python3 "$work/server.py" "$app2" "$work/server2.log" &
+  srv2=$!
+  for i in $(seq 50); do [ -S "$sock2" ] && break; sleep 0.1; done
+  pid0=$(cat "$dir/vmm.pid" 2>/dev/null)
+  "$vk8s" create "$name" --upgrade --connect=false --idle-sleep 0 --host-socket "$gsock=$sock2" 2>&1 | tee "$work/live.log"
+  t "a socket change applied without a restart" grep -q "without a restart" "$work/live.log"
+  t "it names the socket that left" grep -qF -- "- host socket $gsock -> $sock" "$work/live.log"
+  t "it names the new socket" grep -qF -- "+ host socket $gsock -> $sock2" "$work/live.log"
+  t "the VM kept running" bash -c "[ '$(cat "$dir/vmm.pid" 2>/dev/null)' = '$pid0' ] && kill -0 '$pid0'"
+  t "cluster.env records the new socket" grep -qx "HOST_SOCKET_0=$gsock=$sock2" "$dir/cluster.env"
+  t "the vsock link points at the new socket" test "$(readlink "$dir/vsock_100")" = "$sock2"
+  t "the setup script did not run for a socket change" test "$(wc -l < "$rw/boots" | tr -d ' ')" = 2
+  pod "s-live" "$uid:$gid" "$root/bin/sockc /sock/x.sock line live"
+  t "live: the socket pod finished" done_pod "s-live"
+  t "live: the reply comes back" has "s-live" "echo: live"
+  t "live: the connection went to the new host socket" grep -qx open "$work/server2.log"
+  "$vk8s" create "$name" --upgrade --connect=false --idle-sleep 0 --node-setup "$root/setup.sh" 2>&1 | tee "$work/live2.log"
+  t "a new run of the setup applied without a restart" grep -q "ran the node setup script again" "$work/live2.log"
+  t "the VM still runs" bash -c "[ '$(cat "$dir/vmm.pid" 2>/dev/null)' = '$pid0' ] && kill -0 '$pid0'"
+  t "the setup script ran again live" test "$(wc -l < "$rw/boots" | tr -d ' ')" = 3
+  t "its exit code is 0" grep -qx 0 "$dir/share/node-setup.exit"
+  "$vk8s" create "$name" --upgrade --connect=false --idle-sleep 0 --cpus 3 --host-socket "$gsock=$sock" 2>&1 | tee "$work/live3.log"
+  t "new CPUs restart the VMs and say why" grep -q "Restarting the VMs: CPUs" "$work/live3.log"
+  t "the restart booted a new VM" bash -c "[ '$(cat "$dir/vmm.pid" 2>/dev/null)' != '$pid0' ]"
+fi
 
 echo "== delete"
 pid=$(cat "$dir/vmm.pid" 2>/dev/null)

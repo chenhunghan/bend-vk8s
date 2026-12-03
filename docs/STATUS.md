@@ -584,10 +584,19 @@ Smoke-tested on this Mac, 2026-11-07, with a 2-node cluster:
   script does not exit 0. A failed or unanswered VM restarts the VMs
   as before. Laws upgrade.* (13, proven; laws/done/upgrade), extras.
   live_request, arg_paths, live_steps, live_steps.none, supervise.
-  without, args_of (all `# Proposed:`); tests/upgrade.bend (53). Not yet
-  run on a VM: tests/node_extras.sh (a manual Mac run) now has a live
-  section (a socket swap, a new setup run, then a CPU change that
-  restarts); no envtest covers the request channel.
+  without, args_of (all `# Proposed:`); tests/upgrade.bend (53). No envtest covers the request channel.
+  - Run on the Mac (2026-12-03, main d341753, Apple M5 Pro):
+    tests/node_extras.sh 123 PASS, 0 FAIL. The live section passed: a
+    host socket swap applied without a restart (same VMM pid, the
+    vsock link and cluster.env on the new socket, a pod's connection
+    reached the new server, the setup script did not run); a new run
+    of the setup applied live (it ran, exit 0); a CPU change restarted
+    and said "Restarting the VMs: CPUs 2 -> 3". With VK8S_ASSETS the
+    live section cannot pass, since a local build always restarts (law
+    upgrade.local_assets): the run used a binary whose manifest named
+    the local build as release v1.36.6-mactest (its files cloned into
+    ~/.vk8s/assets/v1.36.6-mactest), and the test now skips the
+    section with one line when VK8S_ASSETS is set.
 - [x] `node load-image NAME NODE --archive FILE` (tar or tar.gz) through
   the request channel. Image names are restricted to [a-z0-9.-] (law).
   `--image` needs Docker, so vk8s explains and points to `--archive`.
@@ -1202,6 +1211,19 @@ Smoke-tested on this Mac, 2026-11-07, with a 2-node cluster:
       B within 10 % of A.
     - Expected: arch_timer near 250/s per busy vCPU (B), fewer total
       interrupts and IDLEW, readyz p99 unchanged.
+  - Measured on the Mac (2026-12-03, Apple M5 Pro): an idle 1-node
+    cluster of 4 vCPUs, 3 min after create, 30 s of /proc/interrupts
+    from a hostPID pod; A = release v1.36.6-229e3489, B = main d341753
+    (local build: Alpine's 1000 Hz kernel, so only the slack and
+    power_efficient), alternated A B A B, two other clusters running:
+    - arch_timer 2,049 / 2,145 (A) -> 1,437 / 1,796 (B), -16 to -30 %;
+      all interrupts 3,187 / 3,310 -> 2,527 / 3,133; context switches
+      4,203 / 4,282 -> 3,262 / 3,886; call-function IPIs about 1,100
+      both.
+    - The VMM's CPU did not drop: 13.0 / 15.2 % (A), 13.0 / 19.4 % (B),
+      within the noise of the other clusters.
+    - B's /proc/1/timerslack_ns 1000000 (A 50000) and
+      workqueue.power_efficient=1 on its command line.
   - Release: this changes the guest assets (scripts/guest, host/init.bend,
     src/guest) and the kernel command line, so the release that ships
     it needs the Kubernetes-facing gates of docs/RELEASE.md: certified
@@ -2267,7 +2289,11 @@ first); native P1 items are being fixed in #52.
     tests/layers_serve.sh runs a filler with a 300 ms first round and a
     500 ms period; tests/layers_unpack.sh checks the gc lock of
     `vk8s layers gc`. Host only: no guest asset changes, so a release
-    with it can skip the Kubernetes-facing gates.
+    with it can skip the Kubernetes-facing gates. On the Mac
+    (2026-12-03): main's filler replaced the release's (running since
+    2026-11-27) under two running clusters; its first round took and
+    let go of ~/.vk8s/layer-locks/gc 61 s after start, logged nothing
+    (it removed nothing), and the clusters' asks kept answering.
   - Unpack limits: the gzip/zstd output is capped at 50 times the
     compressed layer and at 64 GiB (Unz.file's max_mib, Fill.unz.mib),
     and a layer has at most 2,000,000 tar entries (Fill.max_ents); past
@@ -4040,4 +4066,10 @@ Kubernetes).
     and host/effs/sys.c). By docs/RELEASE.md, the next release therefore
     needs a new asset build and the Kubernetes-facing gates: certified
     conformance in both modes, the soak and a new 24-hour uptime run.
-  - Not run here: a VM boot (no KVM or macOS in this session).
+  - On the Mac (2026-12-03, main d341753): each control-plane boot
+    appends its marker (create, an upgrade's reboot, three markers kept
+    in one console.log), init lines carry `[   0.1] vk8s-init: ...`,
+    and both boots print `Using token: <id>.<redacted>`; no
+    [a-z0-9]{6}.[a-z0-9]{16} string in any console.log. A worker's
+    console.log holds only its last boot: create --upgrade removes
+    nodes/ and the workers join afresh (Vk8s.upgrade.try).
