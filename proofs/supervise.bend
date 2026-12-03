@@ -127,3 +127,9 @@ def L.supervise.running_alive():
 
 def L.supervise.pids_named():
   {==}
+
+def L.supervise.without():
+  {==}
+
+def L.supervise.args_of():
+  {==}

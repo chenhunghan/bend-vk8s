@@ -1000,3 +1000,5 @@ def L.cli.power_flags.kept():
   {==}
 def L.cli.power_flags.no_cmdline():
   {==}
+def L.cli.boot_mark():
+  {==}

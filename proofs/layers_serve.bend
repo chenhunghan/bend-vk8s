@@ -215,3 +215,33 @@ def L.layers_serve.diff_line_once():
 
 def L.layers_serve.diff_line_read():
   {==}
+
+def L.layers_serve.gc.first():
+  {==}
+
+def L.layers_serve.gc.every():
+  {==}
+
+def L.layers_serve.gc.lock(r):
+  {==}
+
+def L.layers_serve.gc.quiet():
+  {==}
+
+def L.layers_serve.gc.loud_removed(s, k, b):
+  {==}
+
+def L.layers_serve.gc.loud_skipped(k, b):
+  {==}
+
+def L.layers_serve.gc.loud_tmp(b):
+  {==}
+
+def L.layers_serve.gc.loud_blobs():
+  {==}
+
+def L.layers_serve.gc.line():
+  {==}
+
+def L.layers_serve.gc.busy():
+  {==}

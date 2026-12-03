@@ -47,6 +47,11 @@
 # - the log says each gzip layer's diffID was hashed while it was
 #   decompressed (Srv.diff.line: its tar is read once, by the unpack),
 #   and none by reading the tar.
+# - the filler's own gc (Ls.gc; first round and period shortened): a
+#   round skips with one line while another gc holds the gc lock, and
+#   the filler answers meanwhile; a round removes an unused layer and
+#   logs gc's counts line, skips a layer whose lock a fill holds, logs
+#   nothing when it removes nothing, and lets the gc lock go.
 #
 # Needs bend, clang, python3, openssl, sha256sum (or shasum), and the
 # ports STUB_PORT and LAYERS_SERVE_PORT (default 32123) free. Prints PASS/FAIL lines;
@@ -462,6 +467,41 @@ check "the cache asked the registry, then the filler did ($(grep -c manifests "$
   test "$(grep -c "/manifests/sha256:3333" "$tmp/reg.log")" = 3
 check "the filler logs that it went to the registry" \
   grep -q '^vk8s layers: the manifest sha256:3333.*: from the registry (the image cache answered HTTP 404)$' "$tmp/serve.log"
+
+echo "== the filler's own gc"
+# A second filler on its own store, whose gc runs 300 ms after its start
+# and then every 500 ms (Ls.main.gc; a minute and an hour by default).
+# Layer A has an unreadable record and no holder (gc removes it); layer
+# B's lock is held as a fill would. The gc lock is held at first, as by
+# a `vk8s layers gc`.
+groot="$tmp/gcroot"
+gport=$((port + 1))
+ha=$(printf 'a%.0s' $(seq 64)); hb=$(printf 'b%.0s' $(seq 64))
+mkdir -p "$groot/layers" "$groot/layer-refs" "$groot/layer-locks"
+for h in "$ha" "$hb"; do printf 'x' >"$groot/layers/$h.sqfs"; printf 'x' >"$groot/layer-refs/$h"; done
+printf '%s\n' "$(date +%s)" >"$groot/layer-locks/gc"
+"$tmp/secho" serve "$groot" "$gport" amd64 300 500 >"$tmp/gc.log" 2>&1 &
+pids+=($!)
+gc_skipped() { grep -qx "vk8s layers serve: gc skipped this round: another gc holds $groot/layer-locks/gc" "$tmp/gc.log"; }
+check "a round skips while another gc holds the gc lock" within 10 gc_skipped
+check "a skipped round removes nothing" test -f "$groot/layers/$ha.sqfs" -a -f "$groot/layer-refs/$ha"
+gask() { timeout 10 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1" || exit 1; printf "hello\n" >&3; IFS= read -r l <&3; printf "%s\n" "$l"' _ "$gport"; }
+check "the filler answers while its gc runs" test "$(gask)" = "no not a valid ask"
+printf '%s\n' "$(date +%s)" >"$groot/layer-locks/$hb"
+rm "$groot/layer-locks/gc"
+gc_line="vk8s layers serve: gc removed 1 layers (1 skipped: a fill holds them), 0 tmp entries and 0 blob cache files"
+gc_removed() { grep -qx "$gc_line" "$tmp/gc.log"; }
+check "the next round removes the unused layer and logs gc's line" within 10 gc_removed
+check "the unused layer and its record are gone" test ! -e "$groot/layers/$ha.sqfs" -a ! -e "$groot/layer-refs/$ha"
+check "the layer a fill holds stays" test -f "$groot/layers/$hb.sqfs" -a -f "$groot/layer-refs/$hb"
+rm "$groot/layer-locks/$hb"
+gc_b() { test ! -e "$groot/layers/$hb.sqfs"; }
+check "once the fill lets it go, a round removes it" within 10 gc_b
+sleep 2 # four rounds more, with nothing to remove
+cat "$tmp/gc.log"
+check "rounds that remove nothing log nothing" test "$(grep -c 'gc removed' "$tmp/gc.log")" = 2
+check "a round logs no line per layer" test "$(grep -c 'removed sha256:' "$tmp/gc.log")" = 0
+check "each round lets the gc lock go" test ! -e "$groot/layer-locks/gc"
 
 echo "== the image cache's log"
 cat "$tmp/mirror.log"

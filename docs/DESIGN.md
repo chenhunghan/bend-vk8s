@@ -26,7 +26,7 @@ Where vind starts containers, `vk8s` boots bend-vmm VMs:
 | `docker pause/unpause` | control socket `pause` / `resume` |
 | snapshot (pause, volume export, tar.gz with metadata.json first) | pause, copy-on-write clone of the control plane's data disk, resume; tar.gz with metadata.json, cluster.env and data.img (holes kept) |
 | `docker stop` | control socket `powerdown`: PID 1 stops the daemons one at a time, last started first, unmounts and powers off; `quit` after 60 s |
-| `create --upgrade` (recreate the container, keep volumes) | stop the VMs, keep the data disk, boot on the current assets |
+| `create --upgrade` (recreate the container, keep volumes) | stop the VMs, keep the data disk, boot on the current assets; a change of only the host sockets or a new run of the setup script goes to the running VMs through PID 1's request channel instead (vk8s only, src/cli/upgrade.bend) |
 | registry proxy (host Docker's image store) | `vk8s cache`: a host process (`vk8s cache serve`, host/cache/mirror.bend) of pull-through, pull-only OCI mirrors on 127.0.0.1:15001-15004, every VM node's containerd mirror (10.0.2.2:1500x) |
 | docker network for extra nodes | bend-vmm `--lan DIR,ip=…` (one LAN per cluster: control plane 10.10.0.2, worker i 10.10.0.(2+i)) |
 
@@ -165,6 +165,16 @@ its own spawn effect (`host/effs/proc.c`), reaps every exited child
 (`src/guest/supervise.bend`, proven; vcluster standalone relies on systemd's
 Restart=always, RestartSec=5s). Daemon logs go to the host share
 (`~/.vk8s/clusters/<name>/share/logs/`).
+
+The console log (`console.log` in the cluster's folder, and in
+`nodes/<n>/` for each worker VM) keeps every boot. Before each boot, the
+host appends one marker line, such as `=== vk8s v1.36.6-69181a9a: boot at
+2026-12-03T07:26:04Z ===` (`Cli.boot_mark`). Each line that PID 1 prints
+starts with the seconds since boot, like the kernel's lines
+(`[   12.3] vk8s-init: ...`, `Sysop.stamp`). PID 1 writes kubeadm's
+output to a file on /run, then prints it with the secret part of every
+bootstrap token replaced (`abcdef.<redacted>`, `Sysop.redact`, proven).
+The console therefore shows that output only after kubeadm exits.
 
 The power button (bend-vmm's `powerdown`, sent by `vk8s delete`) makes PID 1
 stop the daemons one at a time, last started first (`Sup.stop_order`,

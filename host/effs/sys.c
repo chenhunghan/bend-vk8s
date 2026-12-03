@@ -7,6 +7,8 @@
 #include <string.h>
 #include <stdlib.h>
 #include <errno.h>
+#include <time.h>
+#include <unistd.h>
 
 // Proc.signal(pid, sig): kill(2); pid 4294967295 is -1 (every process but
 // PID 1). Returns 0 or the errno.
@@ -62,9 +64,36 @@ Term sys_setenv_run(Env e, Term* f, IoWork* w) {
   return (Term)code;
 }
 
+// The boot clock in tenths of a second: CLOCK_BOOTTIME (CLOCK_MONOTONIC
+// where there is none, as on macOS).
+static u32 sys_tenths(void) {
+  struct timespec ts;
+#ifdef CLOCK_BOOTTIME
+  if (clock_gettime(CLOCK_BOOTTIME, &ts) != 0) return 0;
+#else
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+#endif
+  return (u32)((u64)ts.tv_sec * 10 + (u64)ts.tv_nsec / 100000000);
+}
+
+static u32 sys_start_tenths = 0;
+
+// Sys.clock(): (pid, (start, now)): this process's pid and the boot
+// clock when it started and now (tenths of a second). Which of the two
+// a line counts from is SO.Sysop.since's decision.
+#ifdef CID(Sys.clock)
+Term sys_clock_run(Env e, Term* f, IoWork* w) {
+  return io_tup(e, (Term)(u32)getpid(), io_tup(e, (Term)sys_start_tenths, (Term)sys_tenths()));
+}
+#endif
+
 static void __attribute__((constructor)) sys_use(void) {
+  sys_start_tenths = sys_tenths();
   io_eff(CID(Proc.signal), proc_signal_run);
   io_eff(CID(Sys.term), sys_term_run);
   io_eff(CID(Sys.pending), sys_pending_run);
   io_eff(CID(Sys.setenv), sys_setenv_run);
+#ifdef CID(Sys.clock)
+  io_eff(CID(Sys.clock), sys_clock_run);
+#endif
 }

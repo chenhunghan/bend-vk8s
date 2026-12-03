@@ -1262,3 +1262,12 @@ law cli.power_flags.kept:
     == ["--cmdline", "console=ttyS0 workqueue.power_efficient=0"] : +List<String>}
 law cli.power_flags.no_cmdline:
   {C.Cli.power_flags(["--restore", "/d/snap"]) == ["--restore", "/d/snap"] : +List<String>}
+# Proposed: the line the host appends to a VM's console log before each
+# boot (vk8s design: console.log keeps every boot, so each one starts
+# with a marker that says when, on which assets). The time is Go's
+# time.RFC3339 in UTC; 1796282764 is 2026-12-03T07:26:04Z (Go's
+# time.Unix(1796282764, 0).UTC()); the version is the name of the
+# assets dir (POSIX basename).
+law cli.boot_mark:
+  {[C.Cli.boot_mark("/home/u/.vk8s/assets/v1.36.6-69181a9a", 1796282764), C.Cli.boot_mark("/src/out/", 0)]
+   == ["=== vk8s v1.36.6-69181a9a: boot at 2026-12-03T07:26:04Z ===\n", "=== vk8s out: boot at 1970-01-01T00:00:00Z ===\n"] : List<&2, String>}

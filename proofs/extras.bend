@@ -121,3 +121,15 @@ def L.extras.apply.no_script():
 
 def L.extras.apply.none(steps):
   {==}
+
+def L.extras.live_request():
+  {==}
+
+def L.extras.arg_paths():
+  {==}
+
+def L.extras.live_steps():
+  {==}
+
+def L.extras.live_steps.none(e, old):
+  {==}

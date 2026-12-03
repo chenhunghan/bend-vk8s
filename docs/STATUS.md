@@ -565,6 +565,29 @@ Smoke-tested on this Mac, 2026-11-07, with a 2-node cluster:
   --upgrade" and "recreating it...". It stops the VMs gracefully, keeps the
   data disk and port, and applies new settings. Tested going from 1 to 2
   workers and 2 to 3 GiB in 39 s; the data survived.
+- [ ] create --upgrade without a restart (vk8s only: vcluster has no
+  equivalent; its create --upgrade always recreates the control plane,
+  and it has no host sockets or setup script). src/cli/upgrade.bend
+  decides from cluster.env and the upgrade's settings: Live when every
+  VM runs and only the host sockets change or `--node-setup` is given
+  again; Reboot with the first reason otherwise (assets, recorded as
+  cluster.env `ASSETS` at every boot and unknown for a `VK8S_ASSETS`
+  build; Kubernetes; LAN wire; port; CPUs; memory; store; workers;
+  gVisor; idle limit; mounts; a first host socket, as the VMs have no
+  vsock device; a first or removed setup script, as containerd imports
+  conf.d only when it booted with one; nothing to apply). The live path
+  writes cluster.env, relinks `vsock_<port>` and rewrites `node-extras`
+  in each VM dir, then sends `node-extras [sockets] [setup]` on the
+  request channel; PID 1 (host/init.bend Init.extras_live) stops the
+  host-sockets daemon for good, removes its old socket files, runs
+  boot's socket steps and setup step, and answers failed when the
+  script does not exit 0. A failed or unanswered VM restarts the VMs
+  as before. Laws upgrade.* (13, proven; laws/done/upgrade), extras.
+  live_request, arg_paths, live_steps, live_steps.none, supervise.
+  without, args_of (all `# Proposed:`); tests/upgrade.bend (53). Not yet
+  run on a VM: tests/node_extras.sh (a manual Mac run) now has a live
+  section (a socket swap, a new setup run, then a CPU change that
+  restarts); no envtest covers the request channel.
 - [x] `node load-image NAME NODE --archive FILE` (tar or tar.gz) through
   the request channel. Image names are restricted to [a-z0-9.-] (law).
   `--image` needs Docker, so vk8s explains and points to `--archive`.
@@ -2225,6 +2248,26 @@ first); native P1 items are being fixed in #52.
     automatic fill can remove each blob it published from ~/.vk8s/oci
     (Fill.blob.drop.v2); `vk8s layers fill` keeps it. Not yet run on a
     Mac or in CI on this branch: tests/layers_unpack.sh has the cases.
+  - Automatic gc (feat/layers-serve-gc, 2026-12-03): `vk8s layers
+    serve` runs the gc of `vk8s layers gc` by itself, a minute after it
+    starts and then once an hour (Srv.gc.first_ms.v9,
+    Srv.gc.every_ms.v9; host/layers/serve.bend Ls.gc), in a computation
+    of its own, so it never blocks an ask. One gc runs at a time: the
+    filler's round and `vk8s layers gc` both try
+    ~/.vk8s/layer-locks/gc once (Srv.gc.lock.v9; an hour-old lock is
+    taken over). When another gc holds it, the round is skipped with one
+    line ("gc skipped this round: another gc holds ..."), and
+    `vk8s layers gc` fails with a message to retry. A layer whose lock
+    a fill holds is skipped as before (F5) and the next round tries it
+    again. A round logs gc's counts line ("gc removed N layers ...",
+    Srv.gc.line.v9) only when it removed or skipped something
+    (Srv.gc.loud.v9), and no line per layer, so the serve log does not
+    grow every hour; a failure is logged and serving goes on. Laws
+    layers_serve.gc.* (proposed); tests/layers_serve_gc.bend;
+    tests/layers_serve.sh runs a filler with a 300 ms first round and a
+    500 ms period; tests/layers_unpack.sh checks the gc lock of
+    `vk8s layers gc`. Host only: no guest asset changes, so a release
+    with it can skip the Kubernetes-facing gates.
   - Unpack limits: the gzip/zstd output is capped at 50 times the
     compressed layer and at 64 GiB (Unz.file's max_mib, Fill.unz.mib),
     and a layer has at most 2,000,000 tar entries (Fill.max_ents); past
@@ -3970,3 +4013,31 @@ Kubernetes).
     from trixie's index, its signature checked by gpgv; the other
     packages keep their versions), both files are in the guest-inputs
     mirror, and README says which folders a setup script can write.
+
+## 13. Console log across boots
+
+- [x] 2026-12-03: one console log holds every boot, and no bootstrap
+  token secret appears in it.
+  - Before each VM boot (create, start, upgrade, restore, node add, and
+    the worker VMs under nodes/*), the host appends one marker line to
+    that VM's console.log: `=== vk8s <assets version>: boot at <UTC> ===`
+    (`Cli.boot_mark`, law cli.boot_mark). The node host VM and the
+    image cache VM do not get one; they are shared and not part of a
+    cluster.
+  - vk8s-init puts the seconds since boot in front of each line it
+    prints itself, as `[   12.3] vk8s-init: ...`. In a VM, it counts
+    from the kernel's boot. As a container's or a native node's PID 1,
+    it counts from its own start (`Sysop.since`). The text after the
+    prefix did not change.
+  - vk8s-init sends kubeadm's output to a file on /run (the data folder
+    in native mode), then prints it with each token's secret replaced:
+    `Using token: abcdef.<redacted>` (`Sysop.redact`; laws
+    sysop.redact_*). That output now appears when kubeadm exits, not as
+    it runs.
+  - Evidence: tests/sysop.bend and tests/cli.bend (FAIL before, PASS
+    after); `bend PROOF.bend`; `scripts/check.sh`.
+  - Release: this changes the guest assets (host/init.bend, src/guest
+    and host/effs/sys.c). By docs/RELEASE.md, the next release therefore
+    needs a new asset build and the Kubernetes-facing gates: certified
+    conformance in both modes, the soak and a new 24-hour uptime run.
+  - Not run here: a VM boot (no KVM or macOS in this session).

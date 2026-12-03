@@ -275,3 +275,10 @@ def main() -> IO(Unit):
     T.check("only the kernel command line decides: a path that names the parameter does not",
       String.eq(String.join(C.Cli.power_flags(["--share", "/x/workqueue.power_efficient=0", "--cmdline", "console=ttyAMA0"]), "|"),
         "--share|/x/workqueue.power_efficient=0|--cmdline|console=ttyAMA0 workqueue.power_efficient=1"))
+    # The line the host appends to a VM's console log before each boot:
+    # the guest assets' release (the name of their dir) and the time, as
+    # Go's time.RFC3339 in UTC.
+    T.check("boot mark: a release's assets",
+      String.eq(C.Cli.boot_mark("/home/u/.vk8s/assets/v1.36.6-69181a9a", 1796282764), "=== vk8s v1.36.6-69181a9a: boot at 2026-12-03T07:26:04Z ===\n"))
+    T.check("boot mark: a local build dir with a trailing slash",
+      String.eq(C.Cli.boot_mark("/src/out/", 0), "=== vk8s out: boot at 1970-01-01T00:00:00Z ===\n"))

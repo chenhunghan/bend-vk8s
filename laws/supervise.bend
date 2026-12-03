@@ -75,3 +75,16 @@ law supervise.running_alive:
 law supervise.pids_named:
   {S.Sup.pids_named([S.Svc{"etcd", "/e", [], "/l", 3, 0, 0n}, S.Svc{"kubelet", "/k", [], "/l", 0, 1, 0n},
      S.Svc{"kube-apiserver", "/a", [], "/l", 7, 0, 0n}, S.Svc{"containerd", "/c", [], "/l", 9, 0, 0n}], ["kubelet", "kube-apiserver", "etcd"]) == [3, 7] : List<&2, U32>}
+
+# Proposed: a live change of the host sockets (src/cli/upgrade.bend; vk8s
+# design) stops the host-sockets daemon for good: it leaves the list, so
+# no restart is due, and its arguments name its old sockets.
+law supervise.without:
+  {S.Sup.without([S.Svc{"containerd", "/c", [], "/l", 3, 0, 0n}, S.Svc{"host-sockets", "/h", [], "/l", 0, 1, 5000n},
+     S.Svc{"kubelet", "/k", [], "/l", 5, 0, 0n}], "host-sockets")
+   == [S.Svc{"containerd", "/c", [], "/l", 3, 0, 0n}, S.Svc{"kubelet", "/k", [], "/l", 5, 0, 0n}] : +List<S.Svc>}
+
+law supervise.args_of:
+  {[S.Sup.args_of([S.Svc{"containerd", "/c", ["x"], "/l", 3, 0, 0n}, S.Svc{"host-sockets", "/h", ["host-sockets", "/a", "100"], "/l", 4, 0, 0n}], "host-sockets"),
+    S.Sup.args_of([S.Svc{"containerd", "/c", ["x"], "/l", 3, 0, 0n}], "host-sockets")]
+   == [["host-sockets", "/a", "100"], []] : List<&2, +List<String>>}
