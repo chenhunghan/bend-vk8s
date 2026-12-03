@@ -2597,26 +2597,23 @@ def Plan.is_proc_mount(st: Step) -> Bool:
     case _:
       False{}
 
-def Plan.with_slack.put(hit: Bool, +st: Step, +rest: +List<Step>) -> +List<Step>:
-  match hit:
-    case True{}:
-      Con{st, Con{Plan.slack_step(), rest}}
-    case False{}:
-      Con{st, rest}
-
-def Plan.with_slack.go(steps: +List<Step>) -> +List<Step>:
-  match steps:
-    case Nil{}:
+# after: the step before steps mounted /proc. The slack goes right there,
+# and the rest of the plan is returned as it is, unwalked.
+def Plan.with_slack.go(steps: +List<Step>, after: Bool) -> +List<Step>:
+  match steps after:
+    case _ True{}:
+      Con{Plan.slack_step(), steps}
+    case Nil{} False{}:
       Nil{}
-    case Con{+st, rest}:
-      Plan.with_slack.put(Plan.is_proc_mount(st), st, Plan.with_slack.go(rest))
+    case Con{+st, rest} False{}:
+      Con{st, Plan.with_slack.go(rest, Plan.is_proc_mount(st))}
 
 # A VM boot plan whose PID 1 sets the slack (on), or as it is (off: a
 # container node, whose processes inherit the node host's slack).
 def Plan.with_slack(on: Bool, steps: +List<Step>) -> +List<Step>:
   match on:
     case True{}:
-      Plan.with_slack.go(steps)
+      Plan.with_slack.go(steps, False{})
     case False{}:
       steps
 
