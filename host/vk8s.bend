@@ -1560,6 +1560,53 @@ def Vk8s.share_values(+dir: String, +nd: String) -> IO(Bool):
   do IO<Bool>:
     has : Bool <- Vk8s.can_open(dir ++ "/vcluster.yaml", "r")
     Vk8s.share_values.go(has, dir, nd)
+def Vk8s.file.close(p: File & Result<&1, &1, U32 & String, Unit>) -> IO(Bool):
+  match p:
+    case (f, Done{u}):
+      do IO<Bool>:
+        File.close(f)
+        return True{}
+    case (f, Fail{e}):
+      do IO<Bool>:
+        File.close(f)
+        return False{}
+
+def Vk8s.file.go(r: Result<&1, &1, U32 & String, File>, +text: String) -> IO(Bool):
+  match r:
+    case Fail{e}:
+      IO.pure(Bool, False{})
+    case Done{f}:
+      do IO<Bool>:
+        p : File & Result<&1, &1, U32 & String, Unit> <- File.write(f, text)
+        Vk8s.file.close(p)
+
+# Write ("w") or append ("a") text through Base's File effects.
+def Vk8s.file_put(+path: String, +mode: String, +text: String) -> IO(Bool):
+  do IO<Bool>:
+    r : Result<&1, &1, U32 & String, File> <- File.open(path, mode)
+    Vk8s.file.go(r, text)
+
+# The wall clock in seconds since 1970 (bend-vmm's V.Fs.now, no date
+# process).
+def Vk8s.epoch.of(t: U64.U64) -> U32:
+  match t:
+    case U64.U64{h, l}:
+      l
+
+def Vk8s.epoch() -> IO(U32):
+  IO.bind(U64.U64, U32, V.Fs.now(), t => IO.pure(U32, Vk8s.epoch.of(t)))
+
+# Append one boot marker line to a VM's console log before it boots, so
+# each boot in the appended log can be found and timed. bend-vmm opens
+# the log with O_APPEND, so the line stays ahead of the boot's output.
+# A failure here does not stop the boot.
+def Vk8s.boot_mark(+vmdir: String, +assets: String) -> IO(Unit):
+  do IO<Unit>:
+    +now : U32 <- Vk8s.epoch()
+    _ : Bool <- Vk8s.file_put(vmdir ++ "/console.log", "a", C.Cli.boot_mark(assets, now))
+    _ : U32 <- V.Fs.chmod(vmdir ++ "/console.log", 384)
+    return Unit{}
+
 # Start worker VMs i..i+n-1 (vcluster private nodes; vind's extra node
 # containers), each joining with the control plane's token.
 def Vk8s.workers(ws: List<&2, U32>, +self: String, +dir: String, +assets: String, +name: String, +token: String, +gvisor: Bool) -> IO(Unit):
@@ -1581,6 +1628,7 @@ def Vk8s.workers(ws: List<&2, U32>, +self: String, +dir: String, +assets: String
         +sc : String <- Vk8s.getenv("VK8S_WAIT_SCALE", "")
         +flags0 : +List<String> <- Vk8s.role_flags(assets, ndir ++ "/data.img", "worker", C.Cli.arch_flags(arch, C.Cli.scale_flags(sc, C.Cli.worker_flags(dir, ndir, assets, node, i, token, 2, 2048))), gvisor, False{})
         +flags : +List<String> <- Vk8s.extras.flags(dir, ndir, flags0)
+        Vk8s.boot_mark(ndir, assets)
         started : Bool <- Vk8s.sh_ok("cd " ++ Vk8s.q(ndir) ++ " && { nohup " ++ Vk8s.q(self) ++ " vmm"
           ++ P.Plan.sh_words(flags) ++ " </dev/null >vmm.log 2>&1 & } && echo $! > vmm.pid")
         Vk8s.unless(started, Vk8s.die("could not start " ++ node))
@@ -1953,32 +2001,6 @@ def Vk8s.join_token_if(none: Bool, +dir: String) -> IO(String):
 # the cluster after the limit with no connection, and resumes it on the
 # next one. Its pid is idle.pid and its log idle.log in the cluster dir.
 
-def Vk8s.file.close(p: File & Result<&1, &1, U32 & String, Unit>) -> IO(Bool):
-  match p:
-    case (f, Done{u}):
-      do IO<Bool>:
-        File.close(f)
-        return True{}
-    case (f, Fail{e}):
-      do IO<Bool>:
-        File.close(f)
-        return False{}
-
-def Vk8s.file.go(r: Result<&1, &1, U32 & String, File>, +text: String) -> IO(Bool):
-  match r:
-    case Fail{e}:
-      IO.pure(Bool, False{})
-    case Done{f}:
-      do IO<Bool>:
-        p : File & Result<&1, &1, U32 & String, Unit> <- File.write(f, text)
-        Vk8s.file.close(p)
-
-# Write ("w") or append ("a") text through Base's File effects.
-def Vk8s.file_put(+path: String, +mode: String, +text: String) -> IO(Bool):
-  do IO<Bool>:
-    r : Result<&1, &1, U32 & String, File> <- File.open(path, mode)
-    Vk8s.file.go(r, text)
-
 def Vk8s.idle.setting(m: Maybe<&2, U32>) -> IO(U32):
   match m:
     case Some{+v}:
@@ -2140,6 +2162,7 @@ def Vk8s.boot_ws(+name: String, +guest: String, +dir: String, +assets: String, +
     +flags1 : +List<String> <- Vk8s.role_flags(assets, dir ++ "/data.img", C.Cli.cp_role(extra), C.Cli.arch_flags(arch, C.Cli.scale_flags(sc, C.Cli.vmm_flags_x(dir, assets, guest, port, cpus, mem, etcd, extra))), gv, etcd)
     +flags0 : +List<String> <- Vk8s.extras.flags(dir, dir, flags1)
     +flags : +List<String> = Vk8s.idle.flags(U32.is_eq(limit, 0), flags0, classic, port)
+    Vk8s.boot_mark(dir, assets)
     started : Bool <- Vk8s.sh_ok("cd " ++ Vk8s.q(dir) ++ " && rm -f share/kubeconfig.yaml share/join-token && { nohup " ++ Vk8s.q(self) ++ " vmm"
       ++ P.Plan.sh_words(flags) ++ " </dev/null >vmm.log 2>&1 & } && echo $! > vmm.pid")
     Vk8s.unless(started, Vk8s.die("could not start the VM"))
@@ -2162,16 +2185,6 @@ def Vk8s.line(ls: List<&2, String>, n: Nat) -> String:
       l
     case Con{l, t} 1n+p:
       Vk8s.line(t, p)
-
-# The wall clock in seconds since 1970 (bend-vmm's V.Fs.now, no date
-# process).
-def Vk8s.epoch.of(t: U64.U64) -> U32:
-  match t:
-    case U64.U64{h, l}:
-      l
-
-def Vk8s.epoch() -> IO(U32):
-  IO.bind(U64.U64, U32, V.Fs.now(), t => IO.pure(U32, Vk8s.epoch.of(t)))
 
 # --- Host ports: vcluster's RandomPort (pkg/util/clihelper/clihelper.go
 # RandomPort, checkPort), through Bend's TCP and file effects instead of
