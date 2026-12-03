@@ -1111,6 +1111,101 @@ Smoke-tested on this Mac, 2026-11-07, with a 2-node cluster:
   holds 563-613 MB of its 2 GiB (a 1 GiB worker 527 MB, so a smaller
   default saves ~40 MB and halves pod capacity), an idle control plane
   ~1.1-1.2 GB, and 2 vCPUs idle at 1.5-2.4% host CPU (1 vCPU 1.5-1.7%).
+- [ ] Guest timer and IPI wakeups (2026-12-03). On macOS
+  Hypervisor.framework handles guest WFI, the vtimer and the GIC, so each
+  guest interrupt wakes a host vCPU thread (about 34 us each).
+  - Before, on a Mac: 4 vCPUs, one node, a light controller workload,
+    load average about 1.2, guest CPU about 0.15 cores (kubelet stats);
+    20 s of /proc/stat and /sys/kernel/irq in the guest:
+    - arch_timer (irq 11, hwirq 27): 4,220/s, about 1,055 per vCPU. The
+      1000 Hz tick runs nearly all the time (CONFIG_HZ_1000=y from
+      Alpine's virt config, no nohz_full=, no cpuidle driver).
+    - IPI hwirq 1 (call function): 3,157/s; IPI hwirq 0 (reschedule):
+      128/s.
+    - All guest interrupts 8,623/s, context switches 12,121/s; softirqs
+      TIMER 180/s, SCHED 699/s, RCU 716/s, NET_RX 531/s.
+    - Host: the VMM process at 13-18 % of a core, top IDLEW
+      5,000-8,000/s, MMIO exits 3,400/s.
+  - Changed:
+    - scripts/guest/kernel.sh: CONFIG_HZ_250 instead of 1000, and the
+      script stops unless the final config has CONFIG_HZ=250 and
+      CONFIG_NO_HZ_COMMON=y. Tickless idle stays as Alpine has it:
+      NO_HZ_FULL is built in, and no nohz_full= is set, so it acts as
+      NO_HZ_IDLE. Only kernel.sh builds get 250 Hz
+      (`VK8S_KERNEL=16k scripts/guest/build.sh`). The default build still
+      takes Alpine's prebuilt linux-virt, which stays at 1000 Hz. Making
+      our kernel the default is a separate decision (footprint M5).
+    - PID 1 writes 1000000 (1 ms) to /proc/self/timerslack_ns right
+      after /proc mounts, before any service. Every child inherits
+      it, so the kernel can fire their sleeps and timeouts together
+      (Plan.with_slack, on every VM role and the node host; laws
+      plan.slack_step, plan.with_slack.*). Container nodes inherit the
+      node host's.
+    - Every VM's kernel command line gets workqueue.power_efficient=1
+      (Cli.power_flags in Vk8s.vmm; laws cli.power_flags*). Both
+      kernels leave CONFIG_WQ_POWER_EFFICIENT_DEFAULT unset (no default,
+      so n), so per-CPU workqueues marked power-efficient used to run
+      on the vCPU that queued them.
+    - Nothing in vk8s depends on HZ: src/, host/ and tests/ read no
+      jiffies. The CPU gauge (Plan.gauge) and tests/netpol_e2e.sh use
+      /proc/stat's USER_HZ (100 on arm64 whatever CONFIG_HZ is), and
+      Kubernetes' periods and timeouts are seconds.
+  - The call-function IPIs (hwirq 1), best candidates. Not changed:
+    - Remote wakeups (most likely). On arm64 a wakeup that the
+      scheduler queues on another CPU's wake list (ttwu_queue_wakelist)
+      sends IPI_CALL_FUNC (hwirq 1), not IPI_RESCHEDULE. It does so when
+      the target vCPU is idle, and arm64 idles in WFI, so no polling
+      skips the IPI. bend-vmm gives the guest no cache topology, so
+      each vCPU is its own LLC and no two vCPUs share cache. Then
+      every cross-vCPU wakeup goes through the wake list. 3,157/s next
+      to 12,121 context switches/s and only 128 reschedule IPIs/s fits
+      this. The IPI is what wakes the idle vCPU, so turning
+      TTWU_QUEUE off would only move it to hwirq 0. Fewer vCPUs, or
+      fewer cross-vCPU wakeups in Go programs, cut it.
+    - nohz idle balancing: a busy CPU's tick kicks an idle CPU with
+      smp_call_function_single_async (hwirq 1). It is rate-limited to
+      tens per second, and a 250 Hz tick checks less often.
+    - kick_all_cpus_sync: arm64's flush_icache_range calls it on every
+      BPF JIT (BPF_JIT_ALWAYS_ON: seccomp filters, runc's cgroup device
+      programs) and module load. It costs one IPI per other vCPU per
+      container or exec start, not a steady rate.
+    - synchronize_rcu_expedited: rtnl and netns changes during pod
+      churn, and iptables or ipset updates. It comes in bursts.
+    - Ruled out: membarrier (Go and glibc do not call it), irq_work
+      (arm64 has its own IPI, hwirq 5), KFENCE (no
+      KFENCE_STATIC_KEYS, so a timer, not static key patching), cpufreq
+      and cpuidle (no driver binds in the guest), free page reporting
+      (a delayed work every 2 s), 16 KiB pages (arm64 flushes TLBs by
+      broadcast TLBI, not IPIs).
+    - To confirm on the Mac, in the guest:
+      `cd /sys/kernel/tracing && echo 1 > events/ipi/ipi_send_cpu/enable
+      && echo 1 > events/ipi/ipi_send_cpumask/enable && sleep 5 && echo
+      0 > events/ipi/enable && grep -o 'callsite=[^ ]*' trace | sort |
+      uniq -c | sort -rn | head`. The callsite names the sender
+      (ttwu_queue_wakelist through __smp_call_single_queue,
+      kick_ilb, kick_all_cpus_sync, rcu_exp_*).
+  - Mac A/B, after CI builds the assets (the kernel16k artifact,
+    `VK8S_KERNEL=16k VK8S_KERNEL_DIR=<it> scripts/guest/build.sh`): the
+    same cluster shape and workload on the old assets (A) and the new
+    ones (B), 5 min after Ready, each measure twice:
+    - Host: `top -l 7 -s 10 -pid <VMM pid> -stats pid,cpu,idlew`; drop
+      the first sample.
+    - Guest, 20 s apart: the `intr` total of /proc/stat and
+      `/sys/kernel/irq/11/per_cpu_count` (the arch_timer), and
+      /proc/interrupts' IPI rows. Check `cat /proc/self/timerslack_ns`
+      in a pod's shell (1000000), `grep -o 'workqueue[^ ]*'
+      /proc/cmdline`, and `zcat /proc/config.gz | grep '^CONFIG_HZ='`
+      or the build's config file.
+    - The VMM: `printf 'status json\n' | nc -U <cluster dir>/ctl.sock`
+      twice, 20 s apart; the MMIO exit counter's change per second.
+    - API latency: 300 times `kubectl get --raw /readyz`, timed; p99 of
+      B within 10 % of A.
+    - Expected: arch_timer near 250/s per busy vCPU (B), fewer total
+      interrupts and IDLEW, readyz p99 unchanged.
+  - Release: this changes the guest assets (scripts/guest, host/init.bend,
+    src/guest) and the kernel command line, so the release that ships
+    it needs the Kubernetes-facing gates of docs/RELEASE.md: certified
+    conformance in both modes, the soak, and a new 24-hour uptime run.
 
 ## 8. Linux hosts and native mode
 

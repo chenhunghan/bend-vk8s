@@ -119,6 +119,40 @@ def T.last(ss: +List<P.Step>) -> P.Step:
     case Con{s, t}:
       T.last(t)
 
+# The step right after the first /proc mount, as path=text when it is a
+# Write ("" otherwise).
+def T.write_word(st: P.Step) -> String:
+  match st:
+    case P.Write{+path, +text}:
+      path ++ "=" ++ text
+    case _:
+      ""
+
+def T.is_proc(st: P.Step) -> Bool:
+  match st:
+    case P.Mount{t, s, d, o}:
+      String.eq(t, "proc")
+    case _:
+      False{}
+
+def T.after_proc.go(hit: Bool, rest: +List<P.Step>, more: String) -> String:
+  match hit:
+    case True{}:
+      match rest:
+        case Con{+st, t}:
+          T.write_word(st)
+        case Nil{}:
+          ""
+    case False{}:
+      more
+
+def T.after_proc(ss: +List<P.Step>) -> String:
+  match ss:
+    case Nil{}:
+      ""
+    case Con{+st, +t}:
+      T.after_proc.go(T.is_proc(st), t, T.after_proc(t))
+
 def main() -> IO(Unit):
   do IO<Unit>:
     T.check("add_sans on the real kubeadm config puts the SAN first",
@@ -269,3 +303,12 @@ def main() -> IO(Unit):
         P.Plan.containerd_layers.v2(P.Plan.containerd_config.v2())))
     T.check("container mode never turns the store on",
       Bool.not(P.Plan.layers_on(True{}, "", "1") || P.Plan.layers_on(True{}, "worker", "1")))
+    T.check("PID 1 sets its timer slack to 1 ms right after /proc mounts",
+      String.eq(T.after_proc(P.Plan.with_slack(True{}, P.Plan.system())), "/proc/self/timerslack_ns=1000000"))
+    T.check("the timer slack comes before every service: control plane, worker, cache",
+      P.Plan.slack_first(P.Plan.with_slack(True{}, P.Plan.boot(P.Plan.default_cfg("demo", 6443, False{}))))
+      && P.Plan.slack_first(P.Plan.with_slack(True{}, P.Plan.worker(P.WCfg{"demo-worker-1", "10.10.0.3", "abcdef.0123456789abcdef"})))
+      && P.Plan.slack_first(P.Plan.with_slack(True{}, P.Plan.cache())))
+    T.check("without with_slack no plan sets the timer slack",
+      Bool.not(P.Plan.slack_first(P.Plan.boot(P.Plan.default_cfg("demo", 6443, False{}))))
+      && Bool.not(P.Plan.slack_first(P.Plan.with_slack(False{}, P.Plan.system()))))

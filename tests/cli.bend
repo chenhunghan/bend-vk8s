@@ -264,6 +264,17 @@ def main() -> IO(Unit):
       String.eq(String.join(C.Cli.restore_stale(True{}, ["d1", "d1-worker-1"], "d1", []), " "), "d1-worker-1"))
     T.check("a VM restore removes only its own worker Nodes that it does not boot",
       String.eq(String.join(C.Cli.restore_stale(False{}, ["d1", "d1-worker-1", "d1-worker-2", "d1-worker-3", "joined"], "d1", [1, 3]), " "), "d1-worker-2"))
+    T.check("every VM's kernel command line asks for power-efficient workqueues, the balloon flags stay last",
+      String.eq(String.join(C.Cli.power_flags(["--mem", "2048", "--cmdline", "console=ttyAMA0 quiet panic=5 VK8S_NAME=demo", "--balloon", "auto"]), "|"),
+        "--mem|2048|--cmdline|console=ttyAMA0 quiet panic=5 VK8S_NAME=demo workqueue.power_efficient=1|--balloon|auto"))
+    T.check("a command line that sets workqueue.power_efficient already keeps its own",
+      String.eq(String.join(C.Cli.power_flags(["--cmdline", "console=ttyS0 workqueue.power_efficient=0 VK8S_ARCH=amd64"]), "|"),
+        "--cmdline|console=ttyS0 workqueue.power_efficient=0 VK8S_ARCH=amd64"))
+    T.check("flags without a kernel command line pass unchanged",
+      String.eq(String.join(C.Cli.power_flags(["--restore", "/d/snap", "--control", "/d/ctl.sock"]), "|"), "--restore|/d/snap|--control|/d/ctl.sock"))
+    T.check("only the kernel command line decides: a path that names the parameter does not",
+      String.eq(String.join(C.Cli.power_flags(["--share", "/x/workqueue.power_efficient=0", "--cmdline", "console=ttyAMA0"]), "|"),
+        "--share|/x/workqueue.power_efficient=0|--cmdline|console=ttyAMA0 workqueue.power_efficient=1"))
     # The line the host appends to a VM's console log before each boot:
     # the guest assets' release (the name of their dir) and the time, as
     # Go's time.RFC3339 in UTC.

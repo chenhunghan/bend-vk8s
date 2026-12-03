@@ -1404,10 +1404,12 @@ def Init.boot() -> IO(Unit):
     # started: "snapshotter not loaded: bend", kvm-smoke 2026-11-25)
     +rplan : +List<P.Step> = P.Plan.with_rshared(Bool.not(container), P.Plan.with_layers.v5(layers, container,
       P.Plan.with_sets(sets, P.Plan.boot_restore(CH.Container.cfg(container, ip, P.Plan.default_cfg(name, port, etcd)), True{}))))
-    +plan : +List<P.Step> =P.Plan.with_rshared(Bool.not(container), P.Plan.with_layers.v5(layers, container, CH.Container.adapt(container, CH.Container.select(container, String.eq(role, "worker"),
+    # the timer slack (P.Plan.with_slack) right after /proc, before any
+    # service, so every process PID 1 starts inherits it
+    +plan : +List<P.Step> = P.Plan.with_slack(Bool.not(container), P.Plan.with_rshared(Bool.not(container), P.Plan.with_layers.v5(layers, container, CH.Container.adapt(container, CH.Container.select(container, String.eq(role, "worker"),
       CH.Container.cfg(container, ip, P.Plan.default_cfg(name, port, etcd)), P.WCfg{name, ip, token},
       P.Plan.with_sets(sets, Init.plan(String.eq(role, "worker"), String.eq(role, "cache"), classic,
-        name, port, etcd, ip, token, Init.env_or(rn, "vcluster-" ++ name), svc, Init.env_or(rx, "")))))))
+        name, port, etcd, ip, token, Init.env_or(rn, "vcluster-" ++ name), svc, Init.env_or(rx, ""))))))))
     +cp : Bool = Bool.not(classic) && Bool.not(String.eq(role, "worker")) && Bool.not(String.eq(role, "cache"))
     Init.say(Init.gvisor_note(gv))
     +st : St <- Init.boot_plan(VL.Values.split(plan), classic, cp, CH.Container.cfg(container, ip, Init.plan.cfg(classic, name, port, etcd, svc)), gv, rplan)
@@ -1725,7 +1727,7 @@ def Nhi.boot.tail(ok: Bool) -> IO(Bool):
 def Nhi.boot(+arch: String, +sets: String) -> IO(Unit):
   do IO<Unit>:
     Init.say("node host: starting")
-    +st : St <- Init.steps(HN.Nh.boot_head(Init.sans(sets)), St{True{}, []})
+    +st : St <- Init.steps(P.Plan.with_slack(True{}, HN.Nh.boot_head(Init.sans(sets))), St{True{}, []})
     rl : Result<&1, &1, U32 & String, String> <- IO.get_env("VK8S_LAYERS")
     +lay : Bool <- Nhi.layers(St.ok(st) && String.eq(Init.env_or(rl, ""), "1"))
     ok : Bool <- Nhi.boot.tail(St.ok(st))

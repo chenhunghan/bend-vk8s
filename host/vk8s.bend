@@ -6732,12 +6732,14 @@ def Vk8s.delete.any(+name: String, ctx: Bool) -> IO(Unit):
 # `vk8s vmm`: a VM on a cluster's LAN starts only when the cluster
 # records this binary's LAN wire version. This also stops a VM that a
 # guest reset starts again from a newer vk8s binary on the same path.
+# Every VM's kernel command line gets workqueue.power_efficient=1 here
+# (C.Cli.power_flags), so each role and each command that boots one has it.
 @unsafe def Vk8s.vmm(+flags: +List<String>) -> IO(Unit):
   do IO<Unit>:
     +env : String <- Vk8s.slurp(LW.LanWire.env_path(flags))
     +msg : String = LW.LanWire.vmm_check(env)
     Vk8s.unless(String.is_empty(msg), Vk8s.die(msg))
-    V.Vmm.run(["vk8s", "vmm"], Vk8s.lin(flags))
+    V.Vmm.run(["vk8s", "vmm"], Vk8s.lin(C.Cli.power_flags(flags)))
 
 @unsafe def Vk8s.run.go(c: C.Cmd, conn: Bool) -> IO(Unit):
   match c:

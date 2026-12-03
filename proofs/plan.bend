@@ -719,3 +719,12 @@ def L.plan.with_gvisor.off_config():
   {==}
 def L.plan.uses_bin.kine():
   {==}
+
+def L.plan.slack_step():
+  {==}
+def L.plan.with_slack.off(ss):
+  {==}
+def L.plan.with_slack.on():
+  {==}
+def L.plan.with_slack.first():
+  {==}
