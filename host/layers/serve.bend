@@ -62,9 +62,13 @@ import ./fill.bend as LF
 # The main loop counts the connections (Srv.open_max.v2) and answers "no"
 # at once past the cap. It takes one event at a time from one channel
 # (Ls.loop); an acceptor of its own hands it the connections.
+#
+# A third computation runs the store's gc a minute after the start and
+# then hourly (Ls.gc, below).
 
+# gc_first and gc_every: the automatic gc's timing, in ms (Ls.gc).
 type LsCfg is Data:
-  LsCfg{root: String, arch: String, port: U32}
+  LsCfg{root: String, arch: String, port: U32, gc_first: U32, gc_every: U32}
 
 # What the main loop tells an ask: its turn, then (for SJoin) the end of
 # the fill it waits for, with that fill's error.
@@ -97,18 +101,28 @@ def Ls.say(+s: String) -> IO(Unit):
 
 def LsCfg.root(c: LsCfg) -> String:
   match c:
-    case LsCfg{r, a, p}:
+    case LsCfg{r, a, p, f, e}:
       r
 
 def LsCfg.arch(c: LsCfg) -> String:
   match c:
-    case LsCfg{r, a, p}:
+    case LsCfg{r, a, p, f, e}:
       a
 
 def LsCfg.port(c: LsCfg) -> U32:
   match c:
-    case LsCfg{r, a, p}:
+    case LsCfg{r, a, p, f, e}:
       p
+
+def LsCfg.gc_first(c: LsCfg) -> U32:
+  match c:
+    case LsCfg{r, a, p, f, e}:
+      f
+
+def LsCfg.gc_every(c: LsCfg) -> U32:
+  match c:
+    case LsCfg{r, a, p, f, e}:
+      e
 
 def Ls.chain(a: A.Ask) -> String:
   match a:
@@ -622,6 +636,57 @@ def Ls.acceptor(n: Nat, l: Listener, +inbox: Chan(LsEv)) -> IO(Unit):
         r : Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit> <- TCP.try_accept(l, 1000)
         Ls.acceptor.got(r, inbox, l2 => Ls.acceptor(p, l2, inbox))
 
+# Automatic gc
+# ------------
+#
+# A computation of its own runs the store's gc (LF.Lf.gc.tally.v9, the
+# code of `vk8s layers gc`) first_ms after the start, then every every_ms
+# (SV.Srv.gc.first_ms.v9, SV.Srv.gc.every_ms.v9). A round tries the gc
+# lock once and never waits: when another gc holds it, the round is
+# skipped with one line. Each layer's own lock is tried once as well, so
+# a layer a fill holds is skipped this round, and a fill never waits for
+# gc. The round is quiet (no line per layer) and logs its counts only
+# when SV.Srv.gc.loud.v9 says so. A failure is logged; serving goes on.
+
+def Ls.gc.loud(loud: Bool, g: SV.GcCount) -> IO(Unit):
+  match loud:
+    case True{}:
+      Ls.say(SV.Srv.gc.line.v9(g))
+    case False{}:
+      IO.pure(Unit, Unit{})
+
+def Ls.gc.said(r: U.Lu.R(Maybe<&2, SV.GcCount>), +root: String) -> IO(Unit):
+  match r:
+    case Fail{e}:
+      Ls.say("gc failed: " ++ e)
+    case Done{None{}}:
+      Ls.say(SV.Srv.gc.busy.v9(SV.Srv.gc.lock.v9(root)))
+    case Done{Some{+g}}:
+      Ls.gc.loud(SV.Srv.gc.loud.v9(g), g)
+
+# One round of gc of the store at root.
+def Ls.gc.round(+root: String) -> IO(Unit):
+  do IO<Unit>:
+    +now : U32 <- LF.Lf.now()
+    r : U.Lu.R(Maybe<&2, SV.GcCount>) <- LF.Lf.gc.locked(SV.GcCount, root, now, LF.Lf.gc.tally.v9(root, now, False{}))
+    Ls.gc.said(r, root)
+
+# A round, then the next ones every ms.
+def Ls.gc.loop(n: Nat, +root: String, +every: U32) -> IO(Unit):
+  match n:
+    case 0n:
+      IO.pure(Unit, Unit{})
+    case 1n+p:
+      do IO<Unit>:
+        Ls.gc.round(root)
+        IO.sleep(every)
+        Ls.gc.loop(p, root, every)
+
+def Ls.gc(+root: String, +first: U32, +every: U32) -> IO(Unit):
+  do IO<Unit>:
+    IO.sleep(first)
+    Ls.gc.loop(Ls.forever(), root, every)
+
 def Ls.listening(r: Result<&1, &1, U32 & String, Listener>, +c: LsCfg) -> IO(Unit):
   match r:
     case Fail{(code, msg)}:
@@ -632,6 +697,7 @@ def Ls.listening(r: Result<&1, &1, U32 & String, Listener>, +c: LsCfg) -> IO(Uni
           ++ U32.show(SV.Srv.cap.v2()) ++ " images at once)")
         +inbox : Chan(LsEv) <- Chan.new(LsEv, 1024)
         IO.spawn(Unit, Ls.acceptor(Ls.forever(), l, inbox))
+        IO.spawn(Unit, Ls.gc(LsCfg.root(c), LsCfg.gc_first(c), LsCfg.gc_every(c)))
         Ls.loop(Ls.forever(), c, inbox, LsSt{SV.Srv.start.v2(), [], 0})
 
 def Ls.based(r: U.Lu.R(Unit), +c: LsCfg) -> IO(Unit):
@@ -652,9 +718,14 @@ def Ls.arch(known: Bool, +c: LsCfg) -> IO(Unit):
         r : U.Lu.R(Unit) <- U.Lu.base.v2(LsCfg.root(c))
         Ls.based(r, c)
 
+# The filler for the store at root, for linux/arch, on 127.0.0.1:port,
+# with its gc first after first ms, then every every ms.
+def Ls.main.gc(+root: String, +arch: String, +port: U32, +first: U32, +every: U32) -> IO(Unit):
+  Ls.arch(String.eq(arch, "arm64") || String.eq(arch, "amd64"), LsCfg{root, arch, port, first, every})
+
 # The filler for the store at root, for linux/arch, on 127.0.0.1:port.
 def Ls.main(+root: String, +arch: String, +port: U32) -> IO(Unit):
-  Ls.arch(String.eq(arch, "arm64") || String.eq(arch, "amd64"), LsCfg{root, arch, port})
+  Ls.main.gc(root, arch, port, SV.Srv.gc.first_ms.v9(), SV.Srv.gc.every_ms.v9())
 
 def Serve.main.sub(ok: Bool, +arch: String, +root: String) -> IO(Unit):
   match ok:

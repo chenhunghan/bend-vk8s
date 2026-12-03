@@ -448,7 +448,10 @@ Two hidden commands work on the store by hand:
   (`host/layers/fill.bend:1101-1104`).
 - `vk8s layers gc` removes layers that no node holds and that no fill
   used for 72 h (`src/layers/store.bend:44-45`). It keeps every layer a
-  node of any cluster holds, including a stopped one.
+  node of any cluster holds, including a stopped one. You rarely need
+  it: `vk8s layers serve` runs the same gc a minute after it starts and
+  then once an hour. One gc runs at a time (`~/.vk8s/layer-locks/gc`),
+  and a round that removes nothing writes nothing to its log.
 
 Each layer has its own lock in `~/.vk8s/layer-locks`. A fill and a gc
 can run at the same time, and two fills of one layer publish it once

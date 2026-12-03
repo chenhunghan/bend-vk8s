@@ -2153,6 +2153,26 @@ first); native P1 items are being fixed in #52.
     automatic fill can remove each blob it published from ~/.vk8s/oci
     (Fill.blob.drop.v2); `vk8s layers fill` keeps it. Not yet run on a
     Mac or in CI on this branch: tests/layers_unpack.sh has the cases.
+  - Automatic gc (feat/layers-serve-gc, 2026-12-03): `vk8s layers
+    serve` runs the gc of `vk8s layers gc` by itself, a minute after it
+    starts and then once an hour (Srv.gc.first_ms.v9,
+    Srv.gc.every_ms.v9; host/layers/serve.bend Ls.gc), in a computation
+    of its own, so it never blocks an ask. One gc runs at a time: the
+    filler's round and `vk8s layers gc` both try
+    ~/.vk8s/layer-locks/gc once (Srv.gc.lock.v9; an hour-old lock is
+    taken over). When another gc holds it, the round is skipped with one
+    line ("gc skipped this round: another gc holds ..."), and
+    `vk8s layers gc` fails with a message to retry. A layer whose lock
+    a fill holds is skipped as before (F5) and the next round tries it
+    again. A round logs gc's counts line ("gc removed N layers ...",
+    Srv.gc.line.v9) only when it removed or skipped something
+    (Srv.gc.loud.v9), and no line per layer, so the serve log does not
+    grow every hour; a failure is logged and serving goes on. Laws
+    layers_serve.gc.* (proposed); tests/layers_serve_gc.bend;
+    tests/layers_serve.sh runs a filler with a 300 ms first round and a
+    500 ms period; tests/layers_unpack.sh checks the gc lock of
+    `vk8s layers gc`. Host only: no guest asset changes, so a release
+    with it can skip the Kubernetes-facing gates.
   - Unpack limits: the gzip/zstd output is capped at 50 times the
     compressed layer and at 64 GiB (Unz.file's max_mib, Fill.unz.mib),
     and a layer has at most 2,000,000 tar entries (Fill.max_ents); past
