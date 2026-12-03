@@ -80,8 +80,23 @@ def Sys.setenv(name: String, value: String) -> IO(U32):
 type St is Data:
   St{ok: Bool, svcs: +List<S.Svc>}
 
+# (pid, (start, now)): this process's pid and the boot clock when it
+# started and now, in tenths of a second (CLOCK_BOOTTIME).
+def Sys.clock() -> IO(U32 & (U32 & U32)):
+  import "./effs/sys.c"
+  import "./effs/sys.js"
+
+def Init.stamp(c: U32 & (U32 & U32)) -> String:
+  match c:
+    case (pid, (start, now)):
+      SO.Sysop.stamp(SO.Sysop.since(pid, start, now))
+
+# A line of PID 1's own, after the seconds since boot (SO.Sysop.stamp):
+# "[   12.3] vk8s-init: ...". The text after the prefix is unchanged.
 def Init.say(+s: String) -> IO(Unit):
-  IO.print("vk8s-init: " ++ s)
+  do IO<Unit>:
+    c : U32 & (U32 & U32) <- Sys.clock()
+    IO.print(Init.stamp(c) ++ "vk8s-init: " ++ s)
 
 # An environment variable's value, or "" when it is unset.
 def Init.env_str(r: Result<&1, &1, U32 & String, String>) -> String:
@@ -219,19 +234,82 @@ def Init.report(ok: Bool, +what: String) -> IO(Unit):
     case False{}:
       Init.say("FAILED: " ++ what)
 
+def Init.read.close(p: File & Result<&1, &1, U32 & String, String>) -> IO(String):
+  match p:
+    case (f, Done{s}):
+      do IO<String>:
+        File.close(f)
+        return s
+    case (f, Fail{e}):
+      do IO<String>:
+        File.close(f)
+        return ""
+
+def Init.read.go(r: Result<&1, &1, U32 & String, File>) -> IO(String):
+  match r:
+    case Fail{e}:
+      IO.pure(String, "")
+    case Done{f}:
+      do IO<String>:
+        p : File & Result<&1, &1, U32 & String, String> <- File.read(f, 1048576)
+        Init.read.close(p)
+
+def Init.read(+path: String) -> IO(String):
+  do IO<String>:
+    r : Result<&1, &1, U32 & String, File> <- File.open(path, "r")
+    Init.read.go(r)
+
+# A program whose output PID 1 captures (SO.Sysop.captured: kubeadm,
+# which prints its bootstrap token) writes it to the file out, which PID
+# 1 passes on to its own output once the program has exited, with every
+# token's secret redacted (SO.Sysop.redact), then removes. Any other
+# program writes to the console itself ("").
+def Init.out.log(cap: Bool, +out: String) -> String:
+  match cap:
+    case True{}:
+      out
+    case False{}:
+      ""
+
+# A capture file left by an earlier run goes first (the log is opened
+# for appending).
+def Init.out.clear(cap: Bool, +out: String) -> IO(Unit):
+  match cap:
+    case True{}:
+      do IO<Unit>:
+        _ : Bool <- GS.Gs.unlinks([out])
+        return Unit{}
+    case False{}:
+      IO.pure(Unit, Unit{})
+
+def Init.out.pass(cap: Bool, +out: String) -> IO(Unit):
+  match cap:
+    case True{}:
+      do IO<Unit>:
+        +text : String <- Init.read(out)
+        _ : Bool <- GS.Gs.unlinks([out])
+        IO.write(SO.Sysop.redact(text))
+    case False{}:
+      IO.pure(Unit, Unit{})
+
 # Run a program to completion (console output; at most 10 minutes, times
 # VK8S_WAIT_SCALE).
-def Init.run(+prog: String, +args: +List<String>, s: St) -> IO(St):
+def Init.run.out(+cap: Bool, +out: String, +prog: String, +args: +List<String>, s: St) -> IO(St):
   match s:
     case St{ok, svcs}:
       do IO<St>:
-        r : Result<&1, &1, U32 & String, U32> <- Proc.start(prog, Init.lin(args), "")
+        Init.out.clear(cap, out)
+        r : Result<&1, &1, U32 & String, U32> <- Proc.start(prog, Init.lin(args), Init.out.log(cap, out))
         +pid : U32 <- Init.start_pid(r)
         e : Result<&1, &1, U32 & String, String> <- IO.get_env("VK8S_WAIT_SCALE")
         f : Fed <- Init.wait(CLI.Cli.wait_tries(Init.wait_fuel(U32.is_eq(pid, 0)), Init.env_str(e)), pid, svcs)
         +st : St = Init.fed_st(Bool.and(ok, Bool.not(U32.is_eq(pid, 0))), f)
+        Init.out.pass(cap, out)
         Init.report(St.ok(st), prog ++ P.Plan.sh_words(args))
         return st
+
+def Init.run(+prog: String, +args: +List<String>, s: St) -> IO(St):
+  Init.run.out(SO.Sysop.captured(prog), SO.Sysop.capture_file(), prog, args, s)
 
 def Init.signal_all(pids: List<&2, U32>, +sig: U32) -> IO(Unit):
   match pids:
@@ -417,31 +495,6 @@ def Init.write(+path: String, +text: String, s: St) -> IO(St):
     +ok : Bool <- Init.write.go(r, text)
     Init.report(ok, "write " ++ path)
     return St.with_ok(s1, ok)
-
-def Init.read.close(p: File & Result<&1, &1, U32 & String, String>) -> IO(String):
-  match p:
-    case (f, Done{s}):
-      do IO<String>:
-        File.close(f)
-        return s
-    case (f, Fail{e}):
-      do IO<String>:
-        File.close(f)
-        return ""
-
-def Init.read.go(r: Result<&1, &1, U32 & String, File>) -> IO(String):
-  match r:
-    case Fail{e}:
-      IO.pure(String, "")
-    case Done{f}:
-      do IO<String>:
-        p : File & Result<&1, &1, U32 & String, String> <- File.read(f, 1048576)
-        Init.read.close(p)
-
-def Init.read(+path: String) -> IO(String):
-  do IO<String>:
-    r : Result<&1, &1, U32 & String, File> <- File.open(path, "r")
-    Init.read.go(r)
 
 def Init.insmod(empty: Bool, +m: String, s: St) -> IO(St):
   match empty:
@@ -1749,18 +1802,25 @@ def NInit.reap_orphan(kill: List<&2, U32>, svcs: +List<S.Svc>) -> IO(+List<S.Svc
 # Init.run for a host: a command that has not exited when the wait ends
 # (10 minutes times VK8S_WAIT_SCALE, or a SIGTERM or SIGINT) is killed
 # and reaped, not forgotten.
-def NInit.run_cmd(+prog: String, +args: +List<String>, s: St) -> IO(St):
+# A captured program's output (Init.run.out) goes through out, a file in
+# the data dir.
+def NInit.run_cmd.out(+cap: Bool, +out: String, +prog: String, +args: +List<String>, s: St) -> IO(St):
   match s:
     case St{ok, svcs}:
       do IO<St>:
-        r : Result<&1, &1, U32 & String, U32> <- Proc.start(prog, Init.lin(args), "")
+        Init.out.clear(cap, out)
+        r : Result<&1, &1, U32 & String, U32> <- Proc.start(prog, Init.lin(args), Init.out.log(cap, out))
         +pid : U32 <- Init.start_pid(r)
         e : Result<&1, &1, U32 & String, String> <- IO.get_env("VK8S_WAIT_SCALE")
         +f : Fed <- NInit.wait(CLI.Cli.wait_tries(Init.wait_fuel(U32.is_eq(pid, 0)), Init.env_str(e)), pid, svcs)
         +s2 : +List<S.Svc> <- NInit.reap_orphan(N.Native.orphan(Fed.status(f), pid), Fed.svcs(f))
         +st : St = Init.fed_st(Bool.and(ok, Bool.not(U32.is_eq(pid, 0))), Fed{Fed.status(f), s2})
+        Init.out.pass(cap, out)
         Init.report(St.ok(st), prog ++ P.Plan.sh_words(args))
         return st
+
+def NInit.run_cmd(+prog: String, +args: +List<String>, s: St) -> IO(St):
+  NInit.run_cmd.out(False{}, "", prog, args, s)
 
 def NInit.mkdir(+env: N.Env, +dir: String, s: St) -> IO(St):
   NInit.run_cmd(N.Native.busybox(env), ["mkdir", "-p", dir], s)
@@ -1792,7 +1852,7 @@ def NInit.step(+env: N.Env, step: P.Step, +s: St) -> IO(St):
     case P.Run{+prog, +args}:
       do IO<St>:
         Init.say("run " ++ prog ++ P.Plan.sh_words(args))
-        NInit.run_cmd(prog, args, s)
+        NInit.run_cmd.out(SO.Sysop.captured(prog), N.Native.data(env) ++ "/" ++ SO.Sysop.capture_name(), prog, args, s)
     case P.Daemon{+name, +prog, +args}:
       do IO<St>:
         +s1 : St <- NInit.mkdir(env, N.Native.logs(env), s)
