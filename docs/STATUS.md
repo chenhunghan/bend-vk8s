@@ -3875,3 +3875,31 @@ Kubernetes).
     from trixie's index, its signature checked by gpgv; the other
     packages keep their versions), both files are in the guest-inputs
     mirror, and README says which folders a setup script can write.
+
+## 13. Console log across boots
+
+- [x] 2026-12-03: one console log holds every boot, and no bootstrap
+  token secret appears in it.
+  - Before each VM boot (create, start, upgrade, restore, node add, and
+    the worker VMs under nodes/*), the host appends one marker line to
+    that VM's console.log: `=== vk8s <assets version>: boot at <UTC> ===`
+    (`Cli.boot_mark`, law cli.boot_mark). The node host VM and the
+    image cache VM do not get one; they are shared and not part of a
+    cluster.
+  - vk8s-init puts the seconds since boot in front of each line it
+    prints itself, as `[   12.3] vk8s-init: ...`. In a VM, it counts
+    from the kernel's boot. As a container's or a native node's PID 1,
+    it counts from its own start (`Sysop.since`). The text after the
+    prefix did not change.
+  - vk8s-init sends kubeadm's output to a file on /run (the data folder
+    in native mode), then prints it with each token's secret replaced:
+    `Using token: abcdef.<redacted>` (`Sysop.redact`; laws
+    sysop.redact_*). That output now appears when kubeadm exits, not as
+    it runs.
+  - Evidence: tests/sysop.bend and tests/cli.bend (FAIL before, PASS
+    after); `bend PROOF.bend`; `scripts/check.sh`.
+  - Release: this changes the guest assets (host/init.bend, src/guest
+    and host/effs/sys.c). By docs/RELEASE.md, the next release therefore
+    needs a new asset build and the Kubernetes-facing gates: certified
+    conformance in both modes, the soak and a new 24-hour uptime run.
+  - Not run here: a VM boot (no KVM or macOS in this session).

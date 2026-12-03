@@ -166,6 +166,16 @@ its own spawn effect (`host/effs/proc.c`), reaps every exited child
 Restart=always, RestartSec=5s). Daemon logs go to the host share
 (`~/.vk8s/clusters/<name>/share/logs/`).
 
+The console log (`console.log` in the cluster's folder, and in
+`nodes/<n>/` for each worker VM) keeps every boot. Before each boot, the
+host appends one marker line, such as `=== vk8s v1.36.6-69181a9a: boot at
+2026-12-03T07:26:04Z ===` (`Cli.boot_mark`). Each line that PID 1 prints
+starts with the seconds since boot, like the kernel's lines
+(`[   12.3] vk8s-init: ...`, `Sysop.stamp`). PID 1 writes kubeadm's
+output to a file on /run, then prints it with the secret part of every
+bootstrap token replaced (`abcdef.<redacted>`, `Sysop.redact`, proven).
+The console therefore shows that output only after kubeadm exits.
+
 The power button (bend-vmm's `powerdown`, sent by `vk8s delete`) makes PID 1
 stop the daemons one at a time, last started first (`Sup.stop_order`,
 proven), giving each up to 10 s. Then it ends every other process, unmounts
