@@ -565,6 +565,29 @@ Smoke-tested on this Mac, 2026-11-07, with a 2-node cluster:
   --upgrade" and "recreating it...". It stops the VMs gracefully, keeps the
   data disk and port, and applies new settings. Tested going from 1 to 2
   workers and 2 to 3 GiB in 39 s; the data survived.
+- [ ] create --upgrade without a restart (vk8s only: vcluster has no
+  equivalent; its create --upgrade always recreates the control plane,
+  and it has no host sockets or setup script). src/cli/upgrade.bend
+  decides from cluster.env and the upgrade's settings: Live when every
+  VM runs and only the host sockets change or `--node-setup` is given
+  again; Reboot with the first reason otherwise (assets, recorded as
+  cluster.env `ASSETS` at every boot and unknown for a `VK8S_ASSETS`
+  build; Kubernetes; LAN wire; port; CPUs; memory; store; workers;
+  gVisor; idle limit; mounts; a first host socket, as the VMs have no
+  vsock device; a first or removed setup script, as containerd imports
+  conf.d only when it booted with one; nothing to apply). The live path
+  writes cluster.env, relinks `vsock_<port>` and rewrites `node-extras`
+  in each VM dir, then sends `node-extras [sockets] [setup]` on the
+  request channel; PID 1 (host/init.bend Init.extras_live) stops the
+  host-sockets daemon for good, removes its old socket files, runs
+  boot's socket steps and setup step, and answers failed when the
+  script does not exit 0. A failed or unanswered VM restarts the VMs
+  as before. Laws upgrade.* (13, proven; laws/done/upgrade), extras.
+  live_request, arg_paths, live_steps, live_steps.none, supervise.
+  without, args_of (all `# Proposed:`); tests/upgrade.bend (53). Not yet
+  run on a VM: tests/node_extras.sh (a manual Mac run) now has a live
+  section (a socket swap, a new setup run, then a CPU change that
+  restarts); no envtest covers the request channel.
 - [x] `node load-image NAME NODE --archive FILE` (tar or tar.gz) through
   the request channel. Image names are restricted to [a-z0-9.-] (law).
   `--image` needs Docker, so vk8s explains and points to `--archive`.

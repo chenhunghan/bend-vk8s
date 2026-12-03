@@ -306,3 +306,58 @@ def Extras.apply.go(none: Bool, +e: Extras, steps: +List<P.Step>) -> +List<P.Ste
 # node without any keeps its plan as it is.
 def Extras.apply(+e: Extras, steps: +List<P.Step>) -> +List<P.Step>:
   Extras.apply.go(Extras.is_none(e), e, steps)
+
+# --- A live change (vk8s create --upgrade without a restart)
+
+# The host's request "ID node-extras [sockets] [setup]" (src/cli/
+# upgrade.bend Upgrade.action): PID 1 reads node-extras again, then with
+# "sockets" stops the host-sockets daemon and starts it with the new
+# list, and with "setup" runs the setup script again as boot runs it.
+def Extras.live_action() -> String:
+  "node-extras"
+
+def Extras.live_has(ws: +List<String>, +w: String) -> Bool:
+  match ws:
+    case Nil{}:
+      False{}
+    case Con{+x, t}:
+      String.eq(x, w) || Extras.live_has(t, w)
+
+def Extras.live_socks(ws: +List<String>) -> Bool:
+  Extras.live_has(ws, "sockets")
+
+def Extras.live_setup(ws: +List<String>) -> Bool:
+  Extras.live_has(ws, "setup")
+
+def Extras.arg_paths.go(args: +List<String>) -> +List<String>:
+  match args:
+    case Con{+p, Con{port, t}}:
+      Con{p, Extras.arg_paths.go(t)}
+    case _:
+      Nil{}
+
+# The socket paths of a host-sockets daemon's arguments (the mode, then
+# PATH PORT for each socket; Extras.sock_args).
+def Extras.arg_paths(args: +List<String>) -> +List<String>:
+  Extras.arg_paths.go(List.drop(&2, String, args, 1n))
+
+def Extras.live_sock_steps(socks: Bool, +e: Extras, +old: +List<String>) -> +List<P.Step>:
+  match socks:
+    case True{}:
+      Con{P.Plan.bb(Con{"rm", Con{"-f", old}}), Extras.sock_steps(Extras.socks(e))}
+    case False{}:
+      Nil{}
+
+def Extras.live_setup_steps(setup: Bool, +e: Extras) -> +List<P.Step>:
+  match setup:
+    case True{}:
+      Extras.setup_steps(Extras.setup(e))
+    case False{}:
+      Nil{}
+
+# The steps of a live change, once the old daemon is stopped: its socket
+# files (old) go, the sockets' steps of boot (Extras.sock_steps) start
+# the daemon with the new list, and the setup step of boot
+# (Extras.setup_steps) runs the script.
+def Extras.live_steps(+e: Extras, socks: Bool, setup: Bool, +old: +List<String>) -> +List<P.Step>:
+  List.append(&2, P.Step, Extras.live_sock_steps(socks, e, old), Extras.live_setup_steps(setup, e))

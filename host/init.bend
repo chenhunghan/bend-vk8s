@@ -785,13 +785,56 @@ def Init.request.act(auto: Bool, classic: Bool, +action: String, +c: P.Cfg, +out
         +steps : +List<P.Step> = NP.Netpol.restarts(P.Plan.request_mode.v2(classic, action, c, out))
         Init.steps(steps, St{Bool.not(List.is_empty(&2, P.Step, steps)), svcs})
 
+def Init.extras_live.stop(socks: Bool, +svcs: +List<S.Svc>) -> IO(+List<S.Svc>):
+  match socks:
+    case True{}:
+      do IO<+List<S.Svc>>:
+        +s2 : +List<S.Svc> <- Init.stop_each(S.Sup.pids_named(svcs, [GX.Extras.proxy_mode()]), svcs)
+        return S.Sup.without(s2, GX.Extras.proxy_mode())
+    case False{}:
+      IO.pure(+List<S.Svc>, svcs)
+
+def Init.extras_live.setup(setup: Bool, +has: Bool, st: St) -> IO(St):
+  match setup:
+    case True{}:
+      do IO<St>:
+        code : String <- Init.read(GX.Extras.exit_file())
+        return St.with_ok(st, has && String.eq(String.trim(code), "0"))
+    case False{}:
+      IO.pure(St, st)
+
+# vk8s create --upgrade without a restart (src/cli/upgrade.bend): read
+# node-extras again; with "sockets" stop the host-sockets daemon for
+# good and start it with the new list, as boot does; with "setup" run
+# the setup script as boot does, which succeeds when it exits 0.
+def Init.extras_live(+ws: +List<String>, +svcs: +List<S.Svc>) -> IO(St):
+  do IO<St>:
+    +socks : Bool = GX.Extras.live_socks(ws)
+    +setup : Bool = GX.Extras.live_setup(ws)
+    +text : String <- Init.read(GX.Extras.path())
+    +e : GX.Extras = GX.Extras.parse(text)
+    +has : Bool = Bool.not(String.is_empty(GX.Extras.setup(e)))
+    +old : +List<String> = GX.Extras.arg_paths(S.Sup.args_of(svcs, GX.Extras.proxy_mode()))
+    +s1 : +List<S.Svc> <- Init.extras_live.stop(socks, svcs)
+    +st : St <- Init.steps(GX.Extras.live_steps(e, socks, setup, old), St{True{}, s1})
+    Init.extras_live.setup(setup, has, st)
+
+def Init.request.pick(live: Bool, ws: +List<String>, auto: Bool, classic: Bool, +action: String, +c: P.Cfg, +out: String,
+  +svcs: +List<S.Svc>) -> IO(St):
+  match live:
+    case True{}:
+      Init.extras_live(ws, svcs)
+    case False{}:
+      Init.request.act(auto, classic, action, c, out, svcs)
+
 def Init.request.run(ws: List<&2, String>, classic: Bool, +c: P.Cfg, +svcs: +List<S.Svc>) -> IO(+List<S.Svc>):
   match ws:
     case Con{+id, Con{+action, t}}:
       do IO<+List<S.Svc>>:
         Init.say("host request " ++ id ++ ": " ++ action)
         +dir : String = P.Plan.requests_dir()
-        +st : St <- Init.request.act(String.eq(action, "certs-auto"), classic, action, c, dir ++ "/" ++ id ++ ".out", svcs)
+        +st : St <- Init.request.pick(String.eq(action, GX.Extras.live_action()), t, String.eq(action, "certs-auto"), classic, action, c,
+          dir ++ "/" ++ id ++ ".out", svcs)
         +s2 : St <- Init.write(dir ++ "/response", id ++ Init.request.answer(St.ok(st)), st)
         return St.svcs(s2)
     case _:
