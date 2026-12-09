@@ -265,6 +265,8 @@ registries for docker.io, registry.k8s.io, ghcr.io and quay.io on
 127.0.0.1:15001-15004. Every cluster's containerd pulls through it and
 falls back to the upstream when it does not answer. `VK8S_CACHE=off`
 skips it. It uses a few MiB of memory (the VM it replaced took 1 GiB).
+`VK8S_CACHE_PORT` moves it to other ports (see "A second instance on one
+host").
 
 - There is no size cap. You decide when to free space.
 - A cached blob expires 72 hours (3 days) after its last use; every pull
@@ -411,7 +413,7 @@ The store fills itself while nodes pull:
   (`host/snapshotter.bend:42-47`).
 - **The filler.** `vk8s layers serve` answers the asks. It listens on
   `127.0.0.1:32000` (`src/layers/ask.bend:330-331`); a node reaches it as
-  `10.0.2.2:32000`. It fetches the image by its manifest digest from the
+  `10.0.2.2:32000` (`VK8S_LAYERS_PORT` moves it). It fetches the image by its manifest digest from the
   image cache, checks every digest, and publishes the layers. So it
   fills only public images that the image cache can read. A private
   image gets a "no", and the node unpacks it. It talks to the image
@@ -456,6 +458,29 @@ Two hidden commands work on the store by hand:
 Each layer has its own lock in `~/.vk8s/layer-locks`. A fill and a gc
 can run at the same time, and two fills of one layer publish it once
 (`host/layers/fill.bend:57-65`).
+
+## A second instance on one host
+
+The image cache (127.0.0.1:15001-15004), the layer filler (32000) and
+the node host's API forwards (16401-16416) are one set per home. A second
+vk8s home (another `HOME`) beside an installed vk8s takes its own ports:
+
+- `VK8S_CACHE_PORT`: the first of the cache's four ports (default 15001).
+- `VK8S_LAYERS_PORT`: the filler's port (default 32000).
+- `VK8S_NODEHOST_PORT`: the node host's base; cluster k is on base + k,
+  k in 1..16 (default 16400).
+
+A value other than the default must lie in 32001..32767 with its whole
+block, and the blocks must not overlap; vk8s refuses other values. With
+no setting nothing changes. The first command with other ports writes
+them to `~/.vk8s/ports`; later commands read that file and refuse a
+setting that names other ports. `~/.vk8s/reserved-ports` (one port per
+line, optional) lists API ports vk8s does not hand out.
+`scripts/isolated.sh [--home DIR] CMD...` runs CMD as such an instance
+(`~/vk8s-rc`, ports 32100/32110/32200, the candidate `out/vk8s`), and
+`tests/isolation.sh` checks that it leaves the other instance alone
+(docs/ref/isolated-instances.md). Linux native clusters stay one set per
+host.
 
 ## Classic mode
 
