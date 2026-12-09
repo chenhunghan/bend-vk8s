@@ -5,20 +5,20 @@ import ./assets.bend as A
 # build runs, as published on the GitHub release named by the version.
 
 def ManifestAmd64.version() -> String:
-  "v1.36.6-37a70144"
+  "v1.36.6-fe20fbe1"
 
 # (archive name, SHA-256 of the archive)
 def ManifestAmd64.files() -> List<&2, A.AssetFile>:
-  [A.AssetFile{"Image.tgz", "3594cc8980cfa09f15a993ba25ab04d341bb14dff1a0a6d5153a6d9ed4f8994c"},
-   A.AssetFile{"vk8s.cpio.tgz", "8ab29b5fee56f3f3d188b06c53e2f70919fe22512f9cd949930ca47c59c231d4"},
-   A.AssetFile{"base.img.tgz", "35af4f6ded599eb5e03b0ea6a65926e36af733f378fbcc49dba1f0586ce4a995"},
-   A.AssetFile{"data.img.tgz", "0db84e35906d92974d2e90cc5163ecbcf0cf2cd7579193d713680ef86ccfaf9d"}]
+  [A.AssetFile{"Image.tgz", "5bda071694e8a16bf66dca52a449d758aef992fc62643d8ab61abde345ca7642"},
+   A.AssetFile{"vk8s.cpio.tgz", "c6bc500128101c70fa2d48ff5a3f5bbe573071b424042ff5cbc2764e64773c02"},
+   A.AssetFile{"base.img.tgz", "46a5298b555595bf46a9a8cdcb5394067d7eb9ba97388877d6a38c511aa1c36d"},
+   A.AssetFile{"data.img.tgz", "af953c09c8aeb834574a2a38149a7ae18e2f28c0d63b0b1f04ded0732a215378"}]
 
 # (set, archive name, SHA-256 of the archive): the role sets
 # (docs/ref/footprint-decisions.md D1).
 def ManifestAmd64.sets() -> List<&2, A.SetFile>:
-  [A.SetFile{"node", A.AssetFile{"node.img.tgz", "78700cbb4ee9ee4e606c9d8ae4346b212260b82dc00b8695f0bb939fa500ce48"}},
-   A.SetFile{"gvisor", A.AssetFile{"gvisor.img.tgz", "4a7c9377fd9ba69deb2bdc217164593b1090ca9b89a248131b8868972beed85a"}},
-   A.SetFile{"control-plane", A.AssetFile{"control-plane.img.tgz", "5d7697ecb8da0c9450a00d4c148999df77a622937e9ce446c8b1e49e4630de37"}},
-   A.SetFile{"etcd", A.AssetFile{"etcd.img.tgz", "556a91bb31673b7a0617eb3ccca159d4d4f9b9a109aabf45dcddfeae8c26abae"}},
-   A.SetFile{"classic", A.AssetFile{"classic.img.tgz", "0f1d3e4550bc675dd694e4006b93fc15270224da18a7fe29376ead957032f896"}}]
+  [A.SetFile{"node", A.AssetFile{"node.img.tgz", "60384f6bb649584f0af08c988e113ccb4b2cf02f2efe5d6fbf576843b823e0c2"}},
+   A.SetFile{"gvisor", A.AssetFile{"gvisor.img.tgz", "99286043f68cfb65d6d841026d638507f1a7de150365ecb72a476d6eb477e602"}},
+   A.SetFile{"control-plane", A.AssetFile{"control-plane.img.tgz", "0a6e6d10a7a43cc5b5a8371b08cac3f449613a7f6c683b3378e7415ca865f0fb"}},
+   A.SetFile{"etcd", A.AssetFile{"etcd.img.tgz", "874bc1fce4d4ec00604d38281685b828660d70a4597332e0d526a964581e598c"}},
+   A.SetFile{"classic", A.AssetFile{"classic.img.tgz", "3c9601b6cd1830b7ac7422e386a593446dc3067951ea25d6da362a542701f413"}}]
