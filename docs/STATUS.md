@@ -1699,9 +1699,24 @@ Smoke-tested on this Mac, 2026-11-07, with a 2-node cluster:
     step (layers runner) waits for a push with workflow rights. The cache is a host process now, so it listens on
     the home's ports itself; `Cli.cache_forwards_at` (the design's
     forward to a cache VM) has its law but no caller.
-  - Open: `scripts/isolated.sh tests/isolation.sh` with `ISO_A=real` on
-    the Mac beside the installed vk8s, then step 3 (the release gates
-    through the harness). Linux native nodes stay one per host.
+  - The kvm-regression step landed (7d3e4ab): 47 PASS on KVM. On the
+    Mac beside the installed vk8s, `ISO_A=real`: 41 PASS (759b7d6 read
+    only the lines A's logs gained and picked an image no filler log
+    names).
+  - Incident, 2026-12-09 15:33: during step 3 the load guard
+    (scripts/bench/guard.sh watch) was started beside scripts/isolated.sh
+    instead of inside it, so it kept the real HOME. Load passed 16 for
+    three checks during a certified run, and the guard's cleanup ran
+    `vk8s delete` on every cluster of the installed vk8s (three running,
+    three stopped); their disks are gone. Fix: the guard deletes only
+    clusters created while it watched, only in a home with
+    `.vk8s/ports`, and deletes none when its first list fails; its load
+    limit is twice the CPU count. tests/guard.sh (stub vk8s, in CI's
+    check job) fails 6 checks on the old guard and passes on the new.
+    RELEASE.md and the design say everything that can delete runs
+    inside the harness.
+  - Open: step 3 (the release gates through the harness). Linux native
+    nodes stay one per host.
 
 - [ ] Linux release gates (opened 2026-11-27; a note for the next
   session). Release v1.36.6-229e3489 / v1.36.6-37a70144 ran certified
