@@ -43,9 +43,6 @@ case $vk8s in /*) ;; *) vk8s=$repo/$vk8s ;; esac
 [ -x "$vk8s" ] || { echo "FAIL no vk8s binary at $vk8s (set VK8S_BIN)"; exit 1; }
 kubectl=${KUBECTL:-kubectl}
 command -v "$kubectl" >/dev/null 2>&1 || { echo "FAIL no kubectl ($kubectl)"; exit 1; }
-image=${ISO_IMAGE:-docker.io/library/alpine:3.20}
-# the image's repository path, as the filler's log names it (REGISTRY/PATH@DIGEST)
-repo_path=${image#*/}; repo_path=${repo_path%%[:@]*}
 probe_image=docker.io/library/busybox:1.36
 work=$(mktemp -d "${TMPDIR:-/tmp}/vk8s-iso.XXXXXX")
 nodehost_path=false
@@ -59,6 +56,20 @@ else
   B=$work/b b_temp=true
   bc=${VK8S_CACHE_PORT:-32100} bl=${VK8S_LAYERS_PORT:-32110} bn=${VK8S_NODEHOST_PORT:-32200}
 fi
+# The pulled image: ISO_IMAGE, else the first of a few small images B's
+# filler has never asked for (B's home outlives a run under
+# scripts/isolated.sh, so a second run needs another image).
+# repo_path is the repository path, as the filler's log names it (REGISTRY/PATH@DIGEST).
+rpath() { local p=${1#*/}; echo "${p%%[:@]*}"; }
+image=${ISO_IMAGE:-}
+if [ -z "$image" ]; then
+  for i in docker.io/library/alpine:3.20 docker.io/library/memcached:1.6-alpine docker.io/library/redis:7-alpine \
+    docker.io/library/nginx:1.27-alpine docker.io/library/httpd:2.4-alpine docker.io/library/caddy:2-alpine; do
+    grep -qs -- "$(rpath "$i")" "$B/.vk8s/layers-serve.log" || { image=$i; break; }
+  done
+  image=${image:-docker.io/library/alpine:3.20}
+fi
+repo_path=$(rpath "$image")
 # through scripts/isolated.sh, A is the real home unless ISO_A says otherwise
 iso_a=${ISO_A-}
 [ -z "${ISO_A+set}" ] && [ -n "${VK8S_ISOLATED_FROM:-}" ] && iso_a=real
@@ -203,8 +214,11 @@ a_fill_was=false; listens 32000 && a_fill_was=true
 $a_temp && { t "A's cache answers on 15002" $a_cache_was; t "A's filler listens on 32000" $a_fill_was; }
 b_cache_log=$B/.vk8s/cache/serve.log b_fill_log=$B/.vk8s/layers-serve.log
 named() { grep -qs -- "$repo_path" "$@"; }
-if named "$a_fill_log" "$b_fill_log"; then
-  fail "$image is in neither home's store yet (a filler log names $repo_path; set ISO_IMAGE to another image)"
+# B must not have the image yet, so its pull goes through B's filler; A may
+# have pulled it before (its history is its own): A's check below reads only
+# the lines A's logs gain during the test
+if named "$b_fill_log"; then
+  fail "$image is not in B's store yet (B's filler log names $repo_path; set ISO_IMAGE to another image)"
 fi
 
 echo "== B"
@@ -253,7 +267,10 @@ t "B's cache log gained lines with the pull" test "$b_cache_d" -gt 0
 a_cache_d=$(( $(lines "$a_cache_log") - a_cache_n )) a_fill_d=$(( $(lines "$a_fill_log") - a_fill_n ))
 t "A's cache log gained no line (+$a_cache_d)" test "$a_cache_d" = 0
 t "A's filler log gained no line (+$a_fill_d)" test "$a_fill_d" = 0
-t "no line of A's logs names $repo_path" sh -c "! grep -qs -- '$repo_path' '$a_cache_log' '$a_fill_log'"
+# only the lines A's logs gained since the test began
+a_new() { [ -f "$1" ] && tail -n +"$(( $2 + 1 ))" "$1"; }
+a_gained_none() { ! { a_new "$a_cache_log" "$a_cache_n"; a_new "$a_fill_log" "$a_fill_n"; } | grep -q -- "$repo_path"; }
+t "no line A's logs gained names $repo_path" a_gained_none
 [ "$a_cache_d" = 0 ] || tail -n "$a_cache_d" "$a_cache_log" | sed 's/^/   A cache: /'
 [ "$a_fill_d" = 0 ] || tail -n "$a_fill_d" "$a_fill_log" | sed 's/^/   A filler: /'
 
