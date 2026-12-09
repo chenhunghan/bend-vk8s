@@ -1675,6 +1675,16 @@ Smoke-tested on this Mac, 2026-11-07, with a 2-node cluster:
   run 43850997387, pinned): `systemctl is-system-running` = running,
   aarch64, 4 vCPUs, 3.9 GB, cgroup v2, the repo at /repo, ssh on 2222.
 
+- [ ] Isolated instances (opened 2026-12-09). The image cache
+  (127.0.0.1:15001-15004), the layer filler (32000) and the node host
+  (16401-16416) are one per host, so a release candidate tested beside an
+  installed vk8s shares its daemons, and its filler writes into the
+  installed home. Design: docs/ref/isolated-instances.md (per-home ports
+  in 32001..32767, `~/.vk8s/ports`, `reserved-ports`, the harness
+  scripts/isolated.sh and the e2e test tests/isolation.sh). The next
+  release's gates on the Mac run through the harness, after
+  tests/isolation.sh passes beside the installed vk8s.
+
 - [ ] Linux release gates (opened 2026-11-27; a note for the next
   session). Release v1.36.6-229e3489 / v1.36.6-37a70144 ran certified
   conformance, the soak and the 24-hour uptime run on the Mac only. On

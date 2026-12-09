@@ -115,6 +115,11 @@ A pin bump of any of these files:
   the commit the run was built from and why the later ones do not count.
   The run goes on the release candidate where it can; started earlier,
   it holds only under that rule.
+- On a host where someone else runs an installed vk8s, every macOS gate
+  above runs as a separate instance through `scripts/isolated.sh` (its
+  own home and its own cache, filler and node host ports;
+  docs/ref/isolated-instances.md), and `tests/isolation.sh` passes
+  there first.
 - linux-arm64: the arm64 KVM smoke passes on the emulated KVM host
   (workflow `emulated-kvm`, scripts/smoke-emulated-kvm.sh; GitHub's arm64
   runners have no /dev/kvm, so it runs under QEMU TCG with EL2).
