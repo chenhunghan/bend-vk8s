@@ -119,7 +119,12 @@ A pin bump of any of these files:
   above runs as a separate instance through `scripts/isolated.sh` (its
   own home and its own cache, filler and node host ports;
   docs/ref/isolated-instances.md), and `tests/isolation.sh` passes
-  there first.
+  there first. Everything the gate starts runs inside it, the load guard
+  included: `scripts/isolated.sh scripts/bench/guard.sh watch PID`. A
+  guard started beside it, under the real HOME, deleted every cluster of
+  the installed vk8s on 2026-12-09; the guard now deletes only clusters
+  created during the run, in a home with `.vk8s/ports`
+  (tests/guard.sh).
 - linux-arm64: the arm64 KVM smoke passes on the emulated KVM host
   (workflow `emulated-kvm`, scripts/smoke-emulated-kvm.sh; GitHub's arm64
   runners have no /dev/kvm, so it runs under QEMU TCG with EL2).

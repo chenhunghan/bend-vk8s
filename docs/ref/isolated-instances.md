@@ -135,6 +135,14 @@ instance:
 - Never sends anything to the real home: no `delete`, `cache stop`,
   `layers gc` or pkill there; every pkill in a test it runs matches the
   candidate's path.
+- Everything that can delete runs inside it, not beside it: cleanup
+  traps, teardown and the load guard (`scripts/isolated.sh
+  scripts/bench/guard.sh watch PID`). A process started beside it keeps
+  the real HOME, so its `vk8s delete` acts on the real home. On
+  2026-12-09 the guard, started that way, deleted every cluster of the
+  installed vk8s when load passed its limit. The guard now deletes only
+  clusters created while it watched, and only in a home with
+  `.vk8s/ports` (tests/guard.sh checks both, with a stub vk8s).
 
 Every release gate on the Mac runs through it: `scripts/regression.sh`,
 `scripts/conformance.sh`, `scripts/soak.sh 10 20`, `scripts/uptime.sh
