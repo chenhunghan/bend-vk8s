@@ -294,3 +294,27 @@ def L.nodehost.loops():
 
 def L.nodehost.after():
   {==}
+
+def L.nh.port_at.default(k):
+  {==}
+
+def L.nh.port_at.default_uses():
+  {==}
+
+def L.nh.port_at.default_flags():
+  {==}
+
+def L.nh.port_at.default_rules():
+  {==}
+
+def L.nh.port_at.default_down():
+  {==}
+
+def L.nh.port_at.forwards():
+  {==}
+
+def L.nh.port_at.dnat():
+  {==}
+
+def L.nh.layers_env_v2.default():
+  {==}

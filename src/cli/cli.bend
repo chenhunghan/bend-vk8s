@@ -2,6 +2,7 @@ import Base
 import ./duration.bend as D
 import ./table.bend as T
 import ../guest/plan.bend as P
+import ./ports.bend as PT
 import bend-kube-runtime@0.12.0.0/src/time.bend as TM
 
 # The vk8s command line, as data (vcluster's `vcluster ... --driver docker`
@@ -1350,6 +1351,20 @@ def Cli.cache_forwards(ms: +List<P.Mirror>) -> String:
     case Con{P.Mirror{r, u, +port}, rest}:
       "127.0.0.1:" ++ U32.show(port) ++ ":" ++ U32.show(port) ++ "," ++ Cli.cache_forwards(rest)
 
+def Cli.cache_forwards_at.go(hs: +List<P.Mirror>, gs: +List<P.Mirror>) -> String:
+  match hs gs:
+    case Con{+h, Nil{}} Con{+g, rest}:
+      "127.0.0.1:" ++ U32.show(P.Plan.mirror_port(h)) ++ ":" ++ U32.show(P.Plan.mirror_port(g))
+    case Con{+h, ht} Con{+g, gt}:
+      "127.0.0.1:" ++ U32.show(P.Plan.mirror_port(h)) ++ ":" ++ U32.show(P.Plan.mirror_port(g)) ++ "," ++ Cli.cache_forwards_at.go(ht, gt)
+    case _ _:
+      ""
+
+# The cache VM's forwards with the host side at base (VK8S_CACHE_PORT):
+# host port base+i to the VM's own 15001+i, where its registries listen.
+def Cli.cache_forwards_at(+base: U32) -> String:
+  Cli.cache_forwards_at.go(P.Plan.mirrors_at(base), P.Plan.mirrors())
+
 # bend-vmm flags for the image cache VM (~/.vk8s/cache): NAT only, each
 # registry's port forwarded from the host's loopback, where every cluster's
 # containerd reaches it as 10.0.2.2. 1 GiB: the kernel unpacks the whole
@@ -1437,6 +1452,14 @@ def Cli.cache_state(running: Bool) -> String:
   match running:
     case True{}:
       "running on 127.0.0.1:15001-15004"
+    case False{}:
+      "stopped"
+
+# Cli.cache_state for the cache at base (VK8S_CACHE_PORT).
+def Cli.cache_state.at(running: Bool, +base: U32) -> String:
+  match running:
+    case True{}:
+      "running on " ++ PT.Ports.cache_span(base)
     case False{}:
       "stopped"
 
@@ -2037,6 +2060,51 @@ def Cli.cmdline_of(xs: +List<String>) -> String:
 
 def Cli.power_flags(+flags: +List<String>) -> +List<String>:
   Cli.power_flags.go(String.contains(" " ++ Cli.cmdline_of(flags), " workqueue.power_efficient="), flags)
+
+def Cli.port_word(dflt: Bool, +name: String, +v: U32) -> String:
+  match dflt:
+    case True{}:
+      ""
+    case False{}:
+      " " ++ name ++ "=" ++ U32.show(v)
+
+# The kernel command line words that give a guest its home's ports
+# (docs/ref/isolated-instances.md): one per non-default setting, so the
+# default ports add nothing and every default VM boots as before.
+def Cli.port_words(p: PT.Ports) -> String:
+  match p:
+    case PT.Ports{+c, +l, +n}:
+      Cli.port_word(U32.is_eq(c, PT.Ports.cache_default()), PT.Ports.cache_env(), c)
+        ++ Cli.port_word(U32.is_eq(l, PT.Ports.layers_default()), PT.Ports.layers_env(), l)
+        ++ Cli.port_word(U32.is_eq(n, PT.Ports.nodehost_default()), PT.Ports.nodehost_env(), n)
+
+def Cli.port_var(dflt: Bool, +name: String, +v: U32) -> +List<String>:
+  match dflt:
+    case True{}:
+      []
+    case False{}:
+      [name ++ "=" ++ U32.show(v)]
+
+# A container node's PID 1 environment for its home's ports: the cache's
+# and the filler's settings, when not the defaults (as Cli.port_words).
+def Cli.port_env(p: PT.Ports) -> +List<String>:
+  match p:
+    case PT.Ports{+c, +l, n}:
+      List.append(&2, String, Cli.port_var(U32.is_eq(c, PT.Ports.cache_default()), PT.Ports.cache_env(), c),
+        Cli.port_var(U32.is_eq(l, PT.Ports.layers_default()), PT.Ports.layers_env(), l))
+
+def Cli.port_flags.go(none: Bool, +words: String, flags: +List<String>) -> +List<String>:
+  match none:
+    case True{}:
+      flags
+    case False{}:
+      Cli.cmdline_add(flags, words)
+
+# A VM's bend-vmm flags with Cli.port_words on its kernel command line;
+# the flags as they are for the default ports.
+def Cli.port_flags(p: PT.Ports, flags: +List<String>) -> +List<String>:
+  +w = Cli.port_words(p)
+  Cli.port_flags.go(String.is_empty(w), w, flags)
 
 # A VM's flags with the scale s (VK8S_WAIT_SCALE) on its kernel command
 # line, so the guest waits as much longer as the host does.

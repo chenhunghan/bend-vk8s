@@ -1436,3 +1436,27 @@ law plan.with_slack.first:
     P.Plan.slack_first(P.Plan.with_slack(True{}, P.Plan.cache())),
     P.Plan.slack_first(P.Plan.boot(P.Plan.default_cfg("demo", 6443, False{})))]
    == [True{}, True{}, True{}, False{}] : List<&2, Bool>}
+
+# Proposed: a home's cache ports (VK8S_CACHE_PORT;
+# docs/ref/isolated-instances.md). Mirror i of base b is on b + i; the
+# default base is today's mirrors, so the default hosts.toml files are
+# byte for byte today's.
+law plan.mirrors_at.default:
+  {P.Plan.mirrors_at(15001) == P.Plan.mirrors() : List<&2, P.Mirror>}
+law plan.mirrors_at.shift:
+  for +b: U32
+  {P.Plan.mirror_ports(P.Plan.mirrors_at(b)) == [b, (b + 1 : U32), (b + 2 : U32), (b + 3 : U32)] : List<&2, U32>}
+# Proposed: PID 1 rewrites each hosts.toml for its VK8S_CACHE_PORT; any
+# plan is kept as it is at the default.
+law plan.with_cache_port.default:
+  for steps: List<&2, P.Step>
+  {P.Plan.with_cache_port(15001, steps) == steps : List<&2, P.Step>}
+law plan.with_cache_port.hosts:
+  {P.Plan.with_cache_port(32100, [P.Write{"/etc/hosts", "127.0.0.1 localhost\n"}, P.Log{"x"},
+      P.Write{"/etc/containerd/certs.d/docker.io/hosts.toml", "old"}, P.Write{"/etc/containerd/certs.d/quay.io/hosts.toml", "old"}])
+   == [P.Write{"/etc/hosts", "127.0.0.1 localhost\n"}, P.Log{"x"},
+      P.Write{"/etc/containerd/certs.d/docker.io/hosts.toml", "server = \"https://registry-1.docker.io\"\n\n[host.\"http://10.0.2.2:32100\"]\n  capabilities = [\"pull\"]\n"},
+      P.Write{"/etc/containerd/certs.d/quay.io/hosts.toml", "server = \"https://quay.io\"\n\n[host.\"http://10.0.2.2:32103\"]\n  capabilities = [\"pull\"]\n"}]
+   : List<&2, P.Step>}
+law plan.with_cache_port.runtime:
+  {P.Plan.with_cache_port(32100, P.Plan.mirror_steps(P.Plan.mirrors())) == P.Plan.mirror_steps(P.Plan.mirrors_at(32100)) : List<&2, P.Step>}

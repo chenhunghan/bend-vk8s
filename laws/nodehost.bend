@@ -4,6 +4,8 @@ import ../src/guest/plan.bend as P
 import ../src/guest/container.bend as C
 import ../src/cli/ctr.bend as R
 import ../src/layers/ask.bend as LA
+import ../src/cli/ports.bend as PT
+import ../src/cli/cli.bend as CL
 
 # Spec for src/cli/nodehost.bend: container mode on macOS, the shared
 # bend-vmm node-host VM (docs/ref/explore-linux-hosts.md Phase 6 C4, D11 a).
@@ -622,3 +624,30 @@ law nodehost.after:
   {[ N.Nh.after("a", [], 0, 7), N.Nh.after("a", ["/run/netns/vk8s-a-0", "/x"], 2, 0) ] ==
     [ "node host: after a: no mount and 0 rules of it left, 7 loop devices in use",
       "node host: after a: mounts /run/netns/vk8s-a-0 /x and 2 rules of it left, 0 loop devices in use" ] : +List<String>}
+
+# Proposed: the node host's base (VK8S_NODEHOST_PORT;
+# docs/ref/isolated-instances.md). Slot k is base + k; the default base
+# is Nh.port, its forwards, flags, rules and cluster.env.
+law nh.port_at.default:
+  for +k: U32
+  {N.Nh.port_at(16400, k) == N.Nh.port(k) : U32}
+law nh.port_at.default_uses:
+  {[N.Nh.forwards_at(16400), N.Nh.env.at(16400, "demo", 3, False{}, 2, "t")] == [N.Nh.forwards(), N.Nh.env("demo", 3, False{}, 2, "t")] : List<&2, String>}
+law nh.port_at.default_flags:
+  {N.Nh.flags.at("/h/.vk8s/nodehost", "/a", 8192, 4, 16400) == N.Nh.flags("/h/.vk8s/nodehost", "/a", 8192, 4) : List<&2, String>}
+law nh.port_at.default_rules:
+  {[N.Nh.rules.v3(16400, "demo", 3), N.Nh.unrules.v3(16400, "demo", 3)] == [N.Nh.rules.v2("demo", 3), N.Nh.unrules.v2("demo", 3)] : List<&2, List<&2, List<&2, String>>>}
+law nh.port_at.default_down:
+  {N.Nh.down.v2(16400, "ip", "iptables", "demo", 3) == N.Nh.down("ip", "iptables", "demo", 3) : List<&2, P.Step>}
+law nh.port_at.forwards:
+  {N.Nh.forwards_at(32200) ==
+    "127.0.0.1:32201:32201,127.0.0.1:32202:32202,127.0.0.1:32203:32203,127.0.0.1:32204:32204,"
+    ++ "127.0.0.1:32205:32205,127.0.0.1:32206:32206,127.0.0.1:32207:32207,127.0.0.1:32208:32208,"
+    ++ "127.0.0.1:32209:32209,127.0.0.1:32210:32210,127.0.0.1:32211:32211,127.0.0.1:32212:32212,"
+    ++ "127.0.0.1:32213:32213,127.0.0.1:32214:32214,127.0.0.1:32215:32215,127.0.0.1:32216:32216" : String}
+law nh.port_at.dnat:
+  {N.Nh.dnat.at(32200, "demo", 3) == ["-t", "nat", "-A", "PREROUTING", "-i", "eth0", "-p", "tcp", "--dport", "32203", "-m", "comment", "--comment",
+    R.Ctr.tag("demo"), "-j", "DNAT", "--to-destination", R.Ctr.node_ip(3, 0) ++ ":6443"] : List<&2, String>}
+# Default ports add nothing to a node's environment.
+law nh.layers_env_v2.default:
+  {N.Nh.layers_env.v2(True{}, CL.Cli.port_env(PT.Ports.default()), ["A=1"]) == N.Nh.layers_env(True{}, ["A=1"]) : List<&2, String>}

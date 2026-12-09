@@ -4,6 +4,7 @@ import ../guest/container.bend as C
 import ./ctr.bend as R
 import ./cli.bend as CL
 import ../layers/ask.bend as LA
+import ./ports.bend as PT
 
 # Container mode on macOS (docs/GOAL.md section 8; docs/ref/
 # explore-linux-hosts.md Phase 6 C4 and D11 a), pure: every name, port,
@@ -59,6 +60,11 @@ def Nh.max() -> U32:
 def Nh.port(+k: U32) -> U32:
   (16400 + k : U32)
 
+# Cluster k's API port for the node host's base (the home's
+# VK8S_NODEHOST_PORT; docs/ref/isolated-instances.md): Nh.port at 16400.
+def Nh.port_at(+base: U32, +k: U32) -> U32:
+  (base + k : U32)
+
 def Nh.slot.go(n: Nat, +k: U32, +used: List<&2, U32>) -> U32:
   match n:
     case 0n:
@@ -84,6 +90,20 @@ def Nh.forwards.go(n: Nat, +k: U32) -> String:
 # bend-vmm's --forward value: every slot's port.
 def Nh.forwards() -> String:
   Nh.forward(1) ++ Nh.forwards.go(15n, 2)
+
+def Nh.forward_at(+base: U32, +k: U32) -> String:
+  "127.0.0.1:" ++ U32.show(Nh.port_at(base, k)) ++ ":" ++ U32.show(Nh.port_at(base, k))
+
+def Nh.forwards_at.go(n: Nat, +base: U32, +k: U32) -> String:
+  match n:
+    case 0n:
+      ""
+    case 1n+p:
+      "," ++ Nh.forward_at(base, k) ++ Nh.forwards_at.go(p, base, (k + 1 : U32))
+
+# Nh.forwards for the node host's base: every slot's port, base+1..base+16.
+def Nh.forwards_at(+base: U32) -> String:
+  Nh.forward_at(base, 1) ++ Nh.forwards_at.go(15n, base, 2)
 
 # The node host's memory (MiB) and vCPUs: every node of every container
 # cluster shares them; bend-vmm's balloon gives free pages back. Sized
@@ -114,6 +134,21 @@ def Nh.flags(+dir: String, +assets: String, +mem: U32, +cpus: U32) -> +List<Stri
     "--mem", U32.show(mem),
     "--cpus", U32.show(cpus),
     "--forward", Nh.forwards(),
+    "--control", dir ++ "/ctl.sock",
+    "--cmdline", "console=ttyAMA0 quiet panic=5 VK8S_ROLE=node-host VK8S_NAME=vk8s-nodehost" ],
+    CL.Cli.balloon_flags())
+
+# Nh.flags with the forwards at the node host's base (Nh.forwards_at).
+def Nh.flags.at(+dir: String, +assets: String, +mem: U32, +cpus: U32, +base: U32) -> +List<String>:
+  List.append(&2, String,
+  [ "--kernel", assets ++ "/Image",
+    "--initrd", assets ++ "/vk8s.cpio",
+    "--disk", assets ++ "/assets.img:ro:nocache," ++ dir ++ "/data.img",
+    "--share", dir ++ "/share,quota=" ++ CL.Cli.share_quota(),
+    "--console-log", dir ++ "/console.log,max=64M,keep=2",
+    "--mem", U32.show(mem),
+    "--cpus", U32.show(cpus),
+    "--forward", Nh.forwards_at(base),
     "--control", dir ++ "/ctl.sock",
     "--cmdline", "console=ttyAMA0 quiet panic=5 VK8S_ROLE=node-host VK8S_NAME=vk8s-nodehost" ],
     CL.Cli.balloon_flags())
@@ -438,6 +473,17 @@ def Nh.rules.v2(+name: String, +k: U32) -> +List<+List<String>>:
 def Nh.unrules.v2(+name: String, +k: U32) -> +List<+List<String>>:
   Nh.undo(Nh.rules.v2(name, k))
 
+# Nh.dnat, Nh.rules.v2 and Nh.unrules.v2 for the node host's base.
+def Nh.dnat.at(+base: U32, +name: String, +k: U32) -> +List<String>:
+  ["-t", "nat", "-A", "PREROUTING", "-i", "eth0", "-p", "tcp", "--dport", U32.show(Nh.port_at(base, k)), "-m", "comment", "--comment",
+    R.Ctr.tag(name), "-j", "DNAT", "--to-destination", R.Ctr.node_ip(k, 0) ++ ":6443"]
+
+def Nh.rules.v3(+base: U32, +name: String, +k: U32) -> +List<+List<String>>:
+  List.append(&2, List<&2, String>, Con{Nh.dnat.at(base, name, k), R.Ctr.rules(name, k)}, R.Ctr.isolate(name, k))
+
+def Nh.unrules.v3(+base: U32, +name: String, +k: U32) -> +List<+List<String>>:
+  Nh.undo(Nh.rules.v3(base, name, k))
+
 def Nh.cgroups(ds: +List<String>) -> +List<P.Step>:
   match ds:
     case Nil{}:
@@ -534,6 +580,14 @@ def Nh.down(+ip: String, +iptables: String, +name: String, +k: U32) -> +List<P.S
       P.Plan.bb(["rm", "-rf", Nh.vm_dir(name, 0), P.Plan.host_dir() ++ "/clusters/" ++ name]),
       P.Log{"vk8s: node host: cluster " ++ name ++ " removed"} ])
 
+# Nh.down for the node host's base (Nh.unrules.v3).
+def Nh.down.v2(+base: U32, +ip: String, +iptables: String, +name: String, +k: U32) -> +List<P.Step>:
+  List.append(&2, P.Step, Nh.runs(iptables, Nh.unrules.v3(base, name, k)),
+    [ P.Run{ip, R.Ctr.ip_bridge_del(k)},
+      P.Plan.bb(["find", "/sys/fs/cgroup/vk8s/" ++ name, "-depth", "-type", "d", "-delete"]),
+      P.Plan.bb(["rm", "-rf", Nh.vm_dir(name, 0), P.Plan.host_dir() ++ "/clusters/" ++ name]),
+      P.Log{"vk8s: node host: cluster " ++ name ++ " removed"} ])
+
 # down, once every node is killed and removed: their veth pairs deleted
 # by name (R.Ctr.ip_veths_del; a pair that went with its namespace
 # already fails, which is fine).
@@ -622,6 +676,13 @@ def Nh.env(+name: String, +k: U32, +etcd: Bool, +nodes: U32, +now: String) -> St
   "NAME=" ++ name ++ "\nGUEST=" ++ name ++ "\nPORT=" ++ U32.show(Nh.port(k)) ++ "\nCPUS=0\nMEMORY=0\nSTORE=" ++ CL.Cli.store_name(etcd)
     ++ "\nNODES=" ++ U32.show(nodes) ++ "\nWORKERS=" ++ CL.Cli.workers_show(CL.Cli.workers_upto(nodes))
     ++ "\nKUBERNETES=v1.36.6\nBACKEND=container\nSLOT=" ++ U32.show(k) ++ "\nNODEHOST=1\nAPI=https://127.0.0.1:" ++ U32.show(Nh.port(k))
+    ++ "\nCREATED=" ++ String.trim(now) ++ "\n"
+
+# Nh.env for the node host's base: PORT and API name Nh.port_at.
+def Nh.env.at(+base: U32, +name: String, +k: U32, +etcd: Bool, +nodes: U32, +now: String) -> String:
+  "NAME=" ++ name ++ "\nGUEST=" ++ name ++ "\nPORT=" ++ U32.show(Nh.port_at(base, k)) ++ "\nCPUS=0\nMEMORY=0\nSTORE=" ++ CL.Cli.store_name(etcd)
+    ++ "\nNODES=" ++ U32.show(nodes) ++ "\nWORKERS=" ++ CL.Cli.workers_show(CL.Cli.workers_upto(nodes))
+    ++ "\nKUBERNETES=v1.36.6\nBACKEND=container\nSLOT=" ++ U32.show(k) ++ "\nNODEHOST=1\nAPI=https://127.0.0.1:" ++ U32.show(Nh.port_at(base, k))
     ++ "\nCREATED=" ++ String.trim(now) ++ "\n"
 
 def Nh.full_message() -> String:
@@ -906,6 +967,48 @@ def Nh.up.v2(t: Tools, +name: String, +k: U32, etcd: Bool, +arch: String, +on: B
 
 def Nh.join.v2(t: Tools, +name: String, +k: U32, +i: U32, +token: String, +arch: String, +on: Bool) -> +List<P.Step>:
   Nh.node.v2(t, name, k, i, arch, R.Ctr.env_worker(name, k, i, token), on)
+
+# PID 1's environment of a node on the store with the home's port
+# settings (pe: CL.Cli.port_env), so its snapshotter asks the home's filler.
+def Nh.layers_env.v2(on: Bool, pe: +List<String>, env: +List<String>) -> +List<String>:
+  match on:
+    case True{}:
+      List.append(&2, String, Nh.layers_env(True{}, env), pe)
+    case False{}:
+      env
+
+# Nh.node.v2 with the home's port settings (Nh.layers_env.v2).
+def Nh.node.v3(t: Tools, +name: String, +k: U32, +i: U32, +arch: String, env: +List<String>, +on: Bool, pe: +List<String>) -> +List<P.Step>:
+  match t:
+    case Tools{+ip, +cpio, +iptables, +runc}:
+      +nd = Nh.vm_dir(name, i)
+      +bundle = nd ++ "/bundle"
+      +rootfs = bundle ++ "/rootfs"
+      +share = Nh.vm_share(name, i)
+      List.append(&2, P.Step,
+        [ P.Plan.bb(["rm", "-rf", nd]),
+          P.Plan.bb(["mkdir", "-p", rootfs, nd ++ "/data", share]),
+          P.Run{cpio, R.Ctr.unpack(Nh.cpio(), rootfs)},
+          P.Write{rootfs ++ "/etc/resolv.conf", R.Ctr.resolv("", "nameserver 10.0.2.3\n")},
+          P.Write{bundle ++ "/config.json", R.Ctr.json.v2(C.Spec{name, R.Ctr.node(name, i), rootfs, nd ++ "/data", share, Nh.assets(),
+            Nh.layers_env.v2(on, pe, R.Ctr.arch_env(arch, env))}, R.Ctr.netns_path(name, i), on, Nh.layers_store())} ],
+      List.append(&2, P.Step, Nh.runs(ip, R.Ctr.ip_node(name, k, i)),
+        [P.Spawn{R.Ctr.id(name, i), runc, R.Ctr.runc_run(bundle, R.Ctr.id(name, i))}]))
+
+# Nh.up.v2 and Nh.join.v2 for a home's ports p: the DNAT rule on the
+# node host's base (Nh.rules.v3) and the nodes' port settings.
+def Nh.up.v3(t: Tools, +name: String, +k: U32, etcd: Bool, +arch: String, +on: Bool, p: PT.Ports) -> +List<P.Step>:
+  match t:
+    case Tools{+ip, +cpio, +iptables, +runc}:
+      +pp = p
+      List.append(&2, P.Step, [P.Log{"vk8s: node host: cluster " ++ name ++ " on " ++ R.Ctr.bridge(k)}],
+      List.append(&2, P.Step, Nh.runs(ip, R.Ctr.ip_bridge(k)),
+      List.append(&2, P.Step, Nh.runs(iptables, Nh.rules.v3(PT.Ports.nodehost(pp), name, k)),
+      List.append(&2, P.Step, Nh.cgroups(R.Ctr.cgroup_dirs(name)),
+        Nh.node.v3(Tools{ip, cpio, iptables, runc}, name, k, 0, arch, R.Ctr.env_cp(name, k, 6443, etcd), on, CL.Cli.port_env(pp))))))
+
+def Nh.join.v3(t: Tools, +name: String, +k: U32, +i: U32, +token: String, +arch: String, +on: Bool, p: PT.Ports) -> +List<P.Step>:
+  Nh.node.v3(t, name, k, i, arch, R.Ctr.env_worker(name, k, i, token), on, CL.Cli.port_env(p))
 
 # A request with the store: Nh.parse's Op and whether its nodes use the
 # store.

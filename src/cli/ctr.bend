@@ -740,6 +740,15 @@ def Ctr.layers_env(on: Bool, +k: U32, env: +List<String>) -> +List<String>:
     case False{}:
       env
 
+# Ctr.layers_env with the home's port settings (CL.Cli.port_env) for a
+# node on the store, so its snapshotter asks the home's filler.
+def Ctr.layers_env.v2(on: Bool, +k: U32, pe: +List<String>, env: +List<String>) -> +List<String>:
+  match on:
+    case True{}:
+      List.append(&2, String, Ctr.layers_env(True{}, k, env), pe)
+    case False{}:
+      env
+
 # A node's config.json, with the store's mounts when on.
 def Ctr.config.v2(s: C.Spec, +netns: String, on: Bool, store: String) -> J.Json:
   match s:
@@ -774,6 +783,23 @@ def Ctr.layers_rules(on: Bool, +cluster: String, +k: U32) -> +List<+List<String>
       +tag = Ctr.tag(cluster)
       +br = Ctr.bridge(k)
       +port = U32.show(Ctr.filler_port())
+      Ctr.ipts([
+        ["-t", "nat", "-A", "PREROUTING", "-i", br, "-d", Ctr.gateway(k) ++ "/32", "-p", "tcp", "--dport", port,
+          "-m", "comment", "--comment", tag, "-j", "DNAT", "--to-destination", "127.0.0.1:" ++ port],
+        ["-t", "filter", "-I", "INPUT", "-i", br, "-d", "127.0.0.0/8", "-m", "conntrack", "!", "--ctstate", "DNAT",
+          "-m", "comment", "--comment", tag, "-j", "DROP"],
+        ["-t", "filter", "-I", "INPUT", "-i", br, "-d", "127.0.0.1/32", "-p", "tcp", "--dport", port,
+          "-m", "conntrack", "--ctstate", "DNAT", "-m", "comment", "--comment", tag, "-j", "ACCEPT"] ])
+    case False{}:
+      []
+
+# Ctr.layers_rules for the filler on port fp (the home's VK8S_LAYERS_PORT).
+def Ctr.layers_rules.at(on: Bool, +cluster: String, +k: U32, +fp: U32) -> +List<+List<String>>:
+  match on:
+    case True{}:
+      +tag = Ctr.tag(cluster)
+      +br = Ctr.bridge(k)
+      +port = U32.show(fp)
       Ctr.ipts([
         ["-t", "nat", "-A", "PREROUTING", "-i", br, "-d", Ctr.gateway(k) ++ "/32", "-p", "tcp", "--dport", port,
           "-m", "comment", "--comment", tag, "-j", "DNAT", "--to-destination", "127.0.0.1:" ++ port],

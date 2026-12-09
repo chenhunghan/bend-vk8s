@@ -728,3 +728,18 @@ def L.plan.with_slack.on():
   {==}
 def L.plan.with_slack.first():
   {==}
+
+def L.plan.mirrors_at.default():
+  {==}
+
+def L.plan.mirrors_at.shift(b):
+  {==}
+
+def L.plan.with_cache_port.default(steps):
+  {==}
+
+def L.plan.with_cache_port.hosts():
+  {==}
+
+def L.plan.with_cache_port.runtime():
+  {==}

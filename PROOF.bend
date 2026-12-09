@@ -71,3 +71,4 @@ import ./proofs/sysop.bend as Proofs_sysop
 import ./proofs/drain.bend as Proofs_drain
 import ./proofs/extras.bend as Proofs_extras
 import ./proofs/upgrade.bend as Proofs_upgrade
+import ./proofs/ports.bend as Proofs_ports

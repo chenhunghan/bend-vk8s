@@ -1,6 +1,7 @@
 import Base
 import ../src/cli/cli.bend as C
 import ../src/guest/plan.bend as P
+import ../src/cli/ports.bend as PT
 
 # Spec for src/cli/cli.bend: the vk8s command line (vcluster's
 # `vcluster ... --driver docker` verbs) and the cluster LAN's names.
@@ -1271,3 +1272,31 @@ law cli.power_flags.no_cmdline:
 law cli.boot_mark:
   {[C.Cli.boot_mark("/home/u/.vk8s/assets/v1.36.6-69181a9a", 1796282764), C.Cli.boot_mark("/src/out/", 0)]
    == ["=== vk8s v1.36.6-69181a9a: boot at 2026-12-03T07:26:04Z ===\n", "=== vk8s out: boot at 1970-01-01T00:00:00Z ===\n"] : List<&2, String>}
+
+# Proposed: a home's ports (docs/ref/isolated-instances.md). The cache
+# VM's forwards with the host side at base: host port base+i to the VM's
+# 15001+i; the default base is today's forwards.
+law cli.cache_forwards_at:
+  {[C.Cli.cache_forwards_at(32100), C.Cli.cache_forwards_at(15001)]
+   == ["127.0.0.1:32100:15001,127.0.0.1:32101:15002,127.0.0.1:32102:15003,127.0.0.1:32103:15004",
+       "127.0.0.1:15001:15001,127.0.0.1:15002:15002,127.0.0.1:15003:15003,127.0.0.1:15004:15004"] : List<&2, String>}
+# Proposed: the default ports add nothing to a command line, so every
+# default VM's flags stay byte for byte today's.
+law cli.port_words.none:
+  {C.Cli.port_words(PT.Ports.default()) == "" : String}
+law cli.port_flags.none:
+  for flags: List<&2, String>
+  {C.Cli.port_flags(PT.Ports.default(), flags) == flags : List<&2, String>}
+# A non-default setting adds its word to --cmdline.
+law cli.port_words:
+  {[C.Cli.port_words(PT.Ports{32100, 32110, 32200}), C.Cli.port_words(PT.Ports{15001, 32110, 16400})]
+   == [" VK8S_CACHE_PORT=32100 VK8S_LAYERS_PORT=32110 VK8S_NODEHOST_PORT=32200", " VK8S_LAYERS_PORT=32110"] : List<&2, String>}
+law cli.port_flags:
+  {C.Cli.port_flags(PT.Ports{15001, 32110, 16400}, ["--mem", "512", "--cmdline", "console=ttyAMA0 quiet"])
+   == ["--mem", "512", "--cmdline", "console=ttyAMA0 quiet VK8S_LAYERS_PORT=32110"] : List<&2, String>}
+law cli.port_env:
+  {[C.Cli.port_env(PT.Ports.default()), C.Cli.port_env(PT.Ports{32100, 32110, 32200})]
+   == [[], ["VK8S_CACHE_PORT=32100", "VK8S_LAYERS_PORT=32110"]] : List<&2, List<&2, String>>}
+law cli.cache_state.at:
+  {[C.Cli.cache_state.at(True{}, 15001), C.Cli.cache_state.at(True{}, 32100), C.Cli.cache_state.at(False{}, 32100)]
+   == [C.Cli.cache_state(True{}), "running on 127.0.0.1:32100-32103", "stopped"] : List<&2, String>}
