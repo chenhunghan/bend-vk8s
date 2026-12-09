@@ -153,6 +153,28 @@ def T.after_proc(ss: +List<P.Step>) -> String:
     case Con{+st, +t}:
       T.after_proc.go(T.is_proc(st), t, T.after_proc(t))
 
+# The text the steps write to path ("" when none does).
+def T.write_of.pick(hit: Bool, +t: String, more: String) -> String:
+  match hit:
+    case True{}:
+      t
+    case False{}:
+      more
+
+def T.write_of.step(st: P.Step, +path: String, more: String) -> String:
+  match st:
+    case P.Write{+p, +t}:
+      T.write_of.pick(String.eq(p, path), t, more)
+    case _:
+      more
+
+def T.write_of(ss: +List<P.Step>, +path: String) -> String:
+  match ss:
+    case Nil{}:
+      ""
+    case Con{+st, t}:
+      T.write_of.step(st, path, T.write_of(t, path))
+
 def main() -> IO(Unit):
   do IO<Unit>:
     T.check("add_sans on the real kubeadm config puts the SAN first",
@@ -312,3 +334,18 @@ def main() -> IO(Unit):
     T.check("without with_slack no plan sets the timer slack",
       Bool.not(P.Plan.slack_first(P.Plan.boot(P.Plan.default_cfg("demo", 6443, False{}))))
       && Bool.not(P.Plan.slack_first(P.Plan.with_slack(False{}, P.Plan.system()))))
+    # a home's cache ports (docs/ref/isolated-instances.md): the runtime
+    # plan's hosts.toml files name base + i, the default keeps today's
+    T.check("cache port 32100: docker.io's hosts.toml names 10.0.2.2:32100",
+      String.contains(T.write_of(P.Plan.with_cache_port(32100, P.Plan.runtime.v2()), "/etc/containerd/certs.d/docker.io/hosts.toml"),
+        "[host.\"http://10.0.2.2:32100\"]"))
+    T.check("cache port 32100: quay.io's hosts.toml names 10.0.2.2:32103",
+      String.contains(T.write_of(P.Plan.with_cache_port(32100, P.Plan.runtime.v2()), "/etc/containerd/certs.d/quay.io/hosts.toml"),
+        "[host.\"http://10.0.2.2:32103\"]"))
+    T.check("cache port 32100 rewrites no other step",
+      String.eq(T.write_of(P.Plan.with_cache_port(32100, P.Plan.runtime.v2()), "/etc/containerd/config.toml"),
+        T.write_of(P.Plan.runtime.v2(), "/etc/containerd/config.toml"))
+      && Nat.is_eq(List.length(&2, P.Step, P.Plan.with_cache_port(32100, P.Plan.runtime.v2())), List.length(&2, P.Step, P.Plan.runtime.v2())))
+    T.check("default cache port: hosts.toml is today's (10.0.2.2:15002 for registry.k8s.io)",
+      String.eq(T.write_of(P.Plan.with_cache_port(15001, P.Plan.runtime.v2()), "/etc/containerd/certs.d/registry.k8s.io/hosts.toml"),
+        "server = \"https://registry.k8s.io\"\n\n[host.\"http://10.0.2.2:15002\"]\n  capabilities = [\"pull\"]\n"))

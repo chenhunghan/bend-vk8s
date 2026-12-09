@@ -1544,6 +1544,14 @@ def Cli.cache_status.v2(running: Bool, +text: String, +store: String, +old_kib: 
     ++ Cli.cache_old.v2(old_kib, old)
     ++ Cli.cache_expiry.v2()
 
+# Cli.cache_status.v2 for the cache at base (VK8S_CACHE_PORT).
+def Cli.cache_status.v3(running: Bool, +text: String, +store: String, +old_kib: U32, +old: String, +base: U32) -> String:
+  "image cache: " ++ Cli.cache_state.at(running, base) ++ "\n"
+    ++ "  size per registry:\n" ++ Cli.cache_sizes(text)
+    ++ "  store on the host: " ++ store ++ "\n"
+    ++ Cli.cache_old.v2(old_kib, old)
+    ++ Cli.cache_expiry.v2()
+
 # What vk8s cache prune freed, v2: each pruned registry's size before
 # (before: its "KiB<TAB>registry" lines) and the sum, with the old cache
 # VM's disk when it went too (old_kib, else 0).

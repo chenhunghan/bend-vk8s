@@ -66,9 +66,11 @@ import ./fill.bend as LF
 # A third computation runs the store's gc a minute after the start and
 # then hourly (Ls.gc, below).
 
-# gc_first and gc_every: the automatic gc's timing, in ms (Ls.gc).
+# gc_first and gc_every: the automatic gc's timing, in ms (Ls.gc); cache:
+# the image cache's first port, which the fills pull through (the home's
+# VK8S_CACHE_PORT; 15001 by default).
 type LsCfg is Data:
-  LsCfg{root: String, arch: String, port: U32, gc_first: U32, gc_every: U32}
+  LsCfg{root: String, arch: String, port: U32, gc_first: U32, gc_every: U32, cache: U32}
 
 # What the main loop tells an ask: its turn, then (for SJoin) the end of
 # the fill it waits for, with that fill's error.
@@ -101,28 +103,33 @@ def Ls.say(+s: String) -> IO(Unit):
 
 def LsCfg.root(c: LsCfg) -> String:
   match c:
-    case LsCfg{r, a, p, f, e}:
+    case LsCfg{r, a, p, f, e, k}:
       r
 
 def LsCfg.arch(c: LsCfg) -> String:
   match c:
-    case LsCfg{r, a, p, f, e}:
+    case LsCfg{r, a, p, f, e, k}:
       a
 
 def LsCfg.port(c: LsCfg) -> U32:
   match c:
-    case LsCfg{r, a, p, f, e}:
+    case LsCfg{r, a, p, f, e, k}:
       p
 
 def LsCfg.gc_first(c: LsCfg) -> U32:
   match c:
-    case LsCfg{r, a, p, f, e}:
+    case LsCfg{r, a, p, f, e, k}:
       f
 
 def LsCfg.gc_every(c: LsCfg) -> U32:
   match c:
-    case LsCfg{r, a, p, f, e}:
+    case LsCfg{r, a, p, f, e, k}:
       e
+
+def LsCfg.cache(c: LsCfg) -> U32:
+  match c:
+    case LsCfg{r, a, p, f, e, k}:
+      k
 
 def Ls.chain(a: A.Ask) -> String:
   match a:
@@ -281,7 +288,7 @@ def Ls.fill(a: A.Ask, +c: LsCfg) -> IO(Maybe<&2, String>):
         +root : String = LsCfg.root(c)
         t0 : U32 & (U32 & U32) <- SY.Sys.wall()
         x : LF.Lf.R(U32 & SV.Phases) <- U.Lu.then(Unit, U32 & SV.Phases, U.Lu.base.v2(root),
-          u => LF.Lf.fill.port.v4(P.Pull.port(LF.Lf.mirrors(PL.Plan.mirrors()), r), r, p, m, LsCfg.arch(c), root, now, True{}))
+          u => LF.Lf.fill.port.v4(P.Pull.port(LF.Lf.mirrors(PL.Plan.mirrors_at(LsCfg.cache(c))), r), r, p, m, LsCfg.arch(c), root, now, True{}))
         t1 : U32 & (U32 & U32) <- SY.Sys.wall()
         Ls.filled(x, r ++ "/" ++ p ++ "@" ++ m, SV.Srv.ms.v2(t0, t1))
 
@@ -721,7 +728,11 @@ def Ls.arch(known: Bool, +c: LsCfg) -> IO(Unit):
 # The filler for the store at root, for linux/arch, on 127.0.0.1:port,
 # with its gc first after first ms, then every every ms.
 def Ls.main.gc(+root: String, +arch: String, +port: U32, +first: U32, +every: U32) -> IO(Unit):
-  Ls.arch(String.eq(arch, "arm64") || String.eq(arch, "amd64"), LsCfg{root, arch, port, first, every})
+  Ls.arch(String.eq(arch, "arm64") || String.eq(arch, "amd64"), LsCfg{root, arch, port, first, every, 15001})
+
+# Ls.main with the image cache at cache, cache+1, ... (PL.Plan.mirrors_at).
+def Ls.main.at(+root: String, +arch: String, +port: U32, +cache: U32) -> IO(Unit):
+  Ls.arch(String.eq(arch, "arm64") || String.eq(arch, "amd64"), LsCfg{root, arch, port, SV.Srv.gc.first_ms.v9(), SV.Srv.gc.every_ms.v9(), cache})
 
 # The filler for the store at root, for linux/arch, on 127.0.0.1:port.
 def Ls.main(+root: String, +arch: String, +port: U32) -> IO(Unit):
@@ -745,3 +756,22 @@ def Serve.main.args(+args: +List<String>, +arch: String, +root: String) -> IO(Un
 # host's asset arch (arm64 or amd64), the port Ask.port.v2.
 def Serve.main(+xs: +List<String>, +home: String, +arch: String) -> IO(Unit):
   Serve.main.args(List.drop(&2, String, xs, 2n), arch, home ++ "/.vk8s")
+
+def Serve.main.at.sub(ok: Bool, +arch: String, +root: String, +port: U32, +cache: U32) -> IO(Unit):
+  match ok:
+    case True{}:
+      Ls.main.at(root, arch, port, cache)
+    case False{}:
+      IO.die(Unit, 1, "vk8s layers: " ++ LF.Layers.usage())
+
+def Serve.main.at.args(+args: +List<String>, +arch: String, +root: String, +port: U32, +cache: U32) -> IO(Unit):
+  match args:
+    case Con{+sub, Nil{}}:
+      Serve.main.at.sub(String.eq(sub, "serve"), arch, root, port, cache)
+    case _:
+      IO.die(Unit, 1, "vk8s layers: " ++ LF.Layers.usage())
+
+# Serve.main on the home's ports: the filler on port (VK8S_LAYERS_PORT),
+# its fills through the image cache at cache (VK8S_CACHE_PORT).
+def Serve.main.at(+xs: +List<String>, +home: String, +arch: String, +port: U32, +cache: U32) -> IO(Unit):
+  Serve.main.at.args(List.drop(&2, String, xs, 2n), arch, home ++ "/.vk8s", port, cache)

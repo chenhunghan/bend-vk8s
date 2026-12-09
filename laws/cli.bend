@@ -1300,3 +1300,10 @@ law cli.port_env:
 law cli.cache_state.at:
   {[C.Cli.cache_state.at(True{}, 15001), C.Cli.cache_state.at(True{}, 32100), C.Cli.cache_state.at(False{}, 32100)]
    == [C.Cli.cache_state(True{}), "running on 127.0.0.1:32100-32103", "stopped"] : List<&2, String>}
+law cli.cache_status_v3.default:
+  for running: Bool
+  for +text: String
+  for +store: String
+  for +kib: U32
+  for +old: String
+  {C.Cli.cache_status.v3(running, text, store, kib, old, 15001) == C.Cli.cache_status.v2(running, text, store, kib, old) : String}

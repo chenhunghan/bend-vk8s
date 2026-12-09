@@ -41,6 +41,7 @@ import ../src/layers/pack.bend as KP
 import ../src/guest/netpol.bend as NP
 import ../src/cli/extras.bend as X
 import ../src/cli/upgrade.bend as UP
+import ../src/cli/ports.bend as PT
 import ./tls_server.bend as TS
 import bend-kube-runtime@0.12.0.0/src/config.bend as KR
 import bend-kube-runtime@0.12.0.0/src/client.bend as Cl
@@ -829,6 +830,51 @@ def Vk8s.kvm_missing(need: Bool) -> IO(List<&2, String>):
 def Vk8s.home() -> IO(String):
   Vk8s.getenv("HOME", "/tmp")
 
+# --- A home's ports (docs/ref/isolated-instances.md): VK8S_CACHE_PORT,
+# VK8S_LAYERS_PORT and VK8S_NODEHOST_PORT, pinned by ~/.vk8s/ports once a
+# command used non-default ones (PT.Ports.settle).
+
+def Vk8s.ports.path(+home: String) -> String:
+  home ++ "/.vk8s/" ++ PT.Ports.file_name()
+
+def Vk8s.ports.settled() -> IO(Result<&2, &2, String, PT.Ports>):
+  do IO<Result<&2, &2, String, PT.Ports>>:
+    +home : String <- Vk8s.home()
+    +path : String = Vk8s.ports.path(home)
+    have : Bool <- Vk8s.can_open(path, "r")
+    +text : String <- Vk8s.slurp(path)
+    +c : String <- Vk8s.getenv(PT.Ports.cache_env(), "")
+    +l : String <- Vk8s.getenv(PT.Ports.layers_env(), "")
+    +n : String <- Vk8s.getenv(PT.Ports.nodehost_env(), "")
+    return PT.Ports.settle(c, l, n, have, path, text)
+
+def Vk8s.ports.or_default(r: Result<&2, &2, String, PT.Ports>) -> PT.Ports:
+  match r:
+    case Done{p}:
+      p
+    case Fail{e}:
+      PT.Ports.default()
+
+# This home's ports (main refused a command whose settings disagree, so
+# a refusal here is not reached; it reads as the defaults).
+def Vk8s.ports() -> IO(PT.Ports):
+  IO.bind(Result<&2, &2, String, PT.Ports>, PT.Ports, Vk8s.ports.settled(), r => IO.pure(PT.Ports, Vk8s.ports.or_default(r)))
+
+def Vk8s.ports.cache() -> IO(U32):
+  IO.bind(PT.Ports, U32, Vk8s.ports(), p => IO.pure(U32, PT.Ports.cache(p)))
+
+def Vk8s.ports.layers() -> IO(U32):
+  IO.bind(PT.Ports, U32, Vk8s.ports(), p => IO.pure(U32, PT.Ports.layers(p)))
+
+def Vk8s.ports.nodehost() -> IO(U32):
+  IO.bind(PT.Ports, U32, Vk8s.ports(), p => IO.pure(U32, PT.Ports.nodehost(p)))
+
+# The reserved API ports of ~/.vk8s/reserved-ports ("" when none).
+def Vk8s.ports.reserved() -> IO(String):
+  do IO<String>:
+    +home : String <- Vk8s.home()
+    Vk8s.read_text(home ++ "/.vk8s/" ++ PT.Ports.reserved_name())
+
 def Vk8s.raw.out(r: Sh) -> String:
   match r:
     case Sh{ok, out}:
@@ -1275,9 +1321,10 @@ def Vk8s.kube.delete_all(ns: List<&2, String>, +dir: String, +a: KC.Api) -> IO(U
         Vk8s.kube.delete_all(t, dir, a)
 
 # The image cache runs when its registry.k8s.io mirror answers the OCI
-# ping (vk8s cache serve, host/cache/mirror.bend).
+# ping (vk8s cache serve, host/cache/mirror.bend), on the home's second
+# cache port (15002 by default).
 def Vk8s.cache_up() -> IO(Bool):
-  Vk8s.http.ok200(15002, "/v2/")
+  IO.bind(U32, Bool, Vk8s.ports.cache(), b => Vk8s.http.ok200((b + 1 : U32), "/v2/"))
 
 # A role's sets (docs/ref/footprint-decisions.md D1) that the assets dir
 # of the release pinned for this host's arch lacks are fetched into it,
@@ -1845,7 +1892,8 @@ def Vk8s.cache_start.go(up: Bool, +dir: String) -> IO(Bool):
       IO.pure(Bool, True{})
     case False{}:
       do IO<Bool>:
-        Vk8s.say("Starting the image cache (pull-through registries on 127.0.0.1:15001-15004; log " ++ dir ++ "/serve.log)...")
+        base : U32 <- Vk8s.ports.cache()
+        Vk8s.say("Starting the image cache (pull-through registries on " ++ PT.Ports.cache_span(base) ++ "; log " ++ dir ++ "/serve.log)...")
         Vk8s.cache_old.stop(dir)
         _ : Bool <- Vk8s.fs.mkdir(dir)
         _ : Bool <- Vk8s.fs.rm_f([dir ++ "/stop"])
@@ -1912,10 +1960,11 @@ def Vk8s.layers_serve.go(start: Bool, +root: String) -> IO(Unit):
       do IO<Unit>:
         +self : String <- Vk8s.self()
         +log : String = LV.Srv.log.v2(root)
-        Vk8s.say("Starting the layer filler (vk8s layers serve on 127.0.0.1:" ++ U32.show(LA.Ask.port.v2()) ++ "; log " ++ log ++ ")...")
+        +lp : U32 <- Vk8s.ports.layers()
+        Vk8s.say("Starting the layer filler (vk8s layers serve on 127.0.0.1:" ++ U32.show(lp) ++ "; log " ++ log ++ ")...")
         _ : Result<&1, &1, U32 & String, U32> <- I.Proc.start(self, Vk8s.argv(["layers", "serve"]), log)
-        up : Bool <- Vk8s.layers_serve.wait(40n, LA.Ask.port.v2())
-        Vk8s.unless(up, Vk8s.say("warning: the layer filler did not listen on 127.0.0.1:" ++ U32.show(LA.Ask.port.v2()) ++ " (see " ++ log
+        up : Bool <- Vk8s.layers_serve.wait(40n, lp)
+        Vk8s.unless(up, Vk8s.say("warning: the layer filler did not listen on 127.0.0.1:" ++ U32.show(lp) ++ " (see " ++ log
           ++ "); nodes unpack their layers themselves"))
 
 # Before a cluster boots, with the shared layer store on (the default;
@@ -1927,7 +1976,8 @@ def Vk8s.layers_serve.go(start: Bool, +root: String) -> IO(Unit):
 def Vk8s.layers_serve.ensure(+home: String) -> IO(Unit):
   do IO<Unit>:
     +lay : String <- Vk8s.getenv("VK8S_LAYERS", "")
-    taken : Bool <- Vk8s.layers_serve.probe(LA.Ask.port.v2())
+    lp : U32 <- Vk8s.ports.layers()
+    taken : Bool <- Vk8s.layers_serve.probe(lp)
     Vk8s.layers_serve.go(LV.Srv.spawn.v3(lay, taken), home ++ "/.vk8s")
 
 # Read a file the guest wrote on its share (untrusted, security review F4):
@@ -2275,11 +2325,13 @@ def Vk8s.port_recorded(+home: String, +self: String, +p: U32) -> IO(Bool):
 
 # A port is taken when another cluster records it, or when any host port
 # a cluster on it forwards (C.Cli.host_ports: the API port and the
-# derived konnectivity, kubelet and join ports) is in use (review F6).
+# derived konnectivity, kubelet and join ports) is in use (review F6),
+# or when ~/.vk8s/reserved-ports lists it (another home's API ports).
 def Vk8s.port_taken.v2(+home: String, +self: String, +p: U32) -> IO(Bool):
   do IO<Bool>:
     rec : Bool <- Vk8s.port_recorded(home, self, p)
-    Vk8s.or_retry(rec, Vk8s.any_busy(C.Cli.host_ports(p)))
+    +res : String <- Vk8s.ports.reserved()
+    Vk8s.or_retry(PT.Ports.taken(rec, res, p), Vk8s.any_busy(C.Cli.host_ports(p)))
 
 # The seed of try i: the OS's random number, or, when it gives none, the
 # clock spread by i (C.Cli.fallback_seed), said once (review F7).
@@ -2876,6 +2928,32 @@ def Vk8s.put_file(+path: String, data: String) -> IO(Bool):
     made : Bool <- Vk8s.fs.mkdir_p(d)
     +tmp : String <- Vk8s.put_file.tmp_if(made, d)
     Vk8s.put_file.go(String.is_empty(tmp), tmp, path, data)
+
+def Vk8s.ports.write(due: Bool, p: PT.Ports) -> IO(Unit):
+  match due:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
+      do IO<Unit>:
+        +home : String <- Vk8s.home()
+        +path : String = Vk8s.ports.path(home)
+        ok : Bool <- Vk8s.put_file(path, PT.Ports.file(p))
+        Vk8s.unless(ok, Vk8s.die("vk8s: could not write " ++ path))
+
+def Vk8s.ports.check.go(r: Result<&2, &2, String, PT.Ports>) -> IO(Unit):
+  match r:
+    case Fail{e}:
+      Vk8s.die("vk8s: " ++ e)
+    case Done{+p}:
+      do IO<Unit>:
+        +home : String <- Vk8s.home()
+        have : Bool <- Vk8s.can_open(Vk8s.ports.path(home), "r")
+        Vk8s.ports.write(PT.Ports.write_due(have, p), p)
+
+# Every command first: refuse port settings out of range or other than
+# the home's, and pin non-default ones in ~/.vk8s/ports.
+def Vk8s.ports.check() -> IO(Unit):
+  IO.bind(Result<&2, &2, String, PT.Ports>, Unit, Vk8s.ports.settled(), r => Vk8s.ports.check.go(r))
 
 # The kubeconfig vk8s writes to: the first entry of $KUBECONFIG, else
 # ~/.kube/config.
@@ -4121,7 +4199,8 @@ def Vk8s.cache.go(start: Bool, stop: Bool, +home: String, +dir: String) -> IO(Un
         +running : Bool <- Vk8s.cache_up()
         +text : String <- MR.Mir.usage(P.Plan.cache_registries(), Vk8s.cache_store(home))
         img : U32 <- Vk8s.cache_img_kib(dir)
-        IO.write(C.Cli.cache_status.v2(running, text, Vk8s.cache_store(home), img, dir ++ "/data.img"))
+        base : U32 <- Vk8s.ports.cache()
+        IO.write(C.Cli.cache_status.v3(running, text, Vk8s.cache_store(home), img, dir ++ "/data.img", base))
 
 def Vk8s.cache(+action: String) -> IO(Unit):
   do IO<Unit>:
@@ -5081,11 +5160,12 @@ def Vk8s.ctr.node(+runc: String, +name: String, +dir: String, +assets: String, +
     +data : String = nd ++ "/data"
     +share : String = nd ++ "/share"
     +arch : String <- Vk8s.arch()
+    +ports : PT.Ports <- Vk8s.ports()
     made : Bool <- Vk8s.run_ok("mkdir", ["-p", rootfs, data, share])
     unpacked : Bool <- Vk8s.and_then(made, Vk8s.run_ok("cpio", R.Ctr.unpack(assets ++ "/vk8s.cpio", rootfs)))
     dns : Bool <- Vk8s.and_then(unpacked, Vk8s.ctr.write(rootfs ++ "/etc/resolv.conf", resolv))
     conf : Bool <- Vk8s.and_then(dns, Vk8s.ctr.write(bundle ++ "/config.json",
-      R.Ctr.json.v2(CN.Spec{name, R.Ctr.node(name, i), rootfs, data, share, mnt, R.Ctr.layers_env(lon, k, R.Ctr.arch_env(arch, env))},
+      R.Ctr.json.v2(CN.Spec{name, R.Ctr.node(name, i), rootfs, data, share, mnt, R.Ctr.layers_env.v2(lon, k, C.Cli.port_env(ports), R.Ctr.arch_env(arch, env))},
         R.Ctr.netns_path(name, i), lon, store)))
     net : Bool <- Vk8s.and_then(conf, Vk8s.ctr.all("ip", R.Ctr.ip_node(name, k, i)))
     Vk8s.and_then(net, Vk8s.ctr.runc_run(runc, bundle, R.Ctr.id(name, i), nd ++ "/console.log"))
@@ -5274,8 +5354,9 @@ def Vk8s.nh.boot(+dir: String, +assets: String) -> IO(Bool):
     +cpuv : String <- Vk8s.getenv("VK8S_NODE_HOST_CPUS", "")
     +mem : U32 = C.Cli.num(U32.read(memv), HN.Nh.mem())
     +cpus : U32 = C.Cli.num(U32.read(cpuv), HN.Nh.cpus())
+    +base : U32 <- Vk8s.ports.nodehost()
     Vk8s.say("Starting the node host VM (" ++ U32.show(cpus) ++ " vCPUs, " ++ U32.show(mem) ++ " MiB; API ports 127.0.0.1:"
-      ++ U32.show(HN.Nh.port(1)) ++ "-" ++ U32.show(HN.Nh.port(HN.Nh.max())) ++ ")...")
+      ++ U32.show(HN.Nh.port_at(base, 1)) ++ "-" ++ U32.show(HN.Nh.port_at(base, HN.Nh.max())) ++ ")...")
     priv : Bool <- Vk8s.fs.private(dir, dir ++ "/share/requests")
     # the sets it boots with, which a create that asks for an optional set checks
     _ : Bool <- Vk8s.ctr.write(dir ++ "/" ++ HN.Nh.sets_file(), String.join(sets, ",") ++ "\n")
@@ -5289,7 +5370,7 @@ def Vk8s.nh.boot(+dir: String, +assets: String) -> IO(Bool):
     +lon : Bool = HN.Nh.layers_on(lay)
     +store : String = C.Cli.layers_dir(home ++ "/.vk8s")
     Vk8s.layers_dir.go(lon, store)
-    +flags : +List<String> = C.Cli.role_flags(True{}, C.Cli.arch_flags(arch, HN.Nh.flags.v2(lon, store, HN.Nh.flags(dir, assets, mem, cpus))), assets, dir ++ "/data.img", sets)
+    +flags : +List<String> = C.Cli.role_flags(True{}, C.Cli.arch_flags(arch, HN.Nh.flags.v2(lon, store, HN.Nh.flags.at(dir, assets, mem, cpus, base))), assets, dir ++ "/data.img", sets)
     r : Result<&1, &1, U32 & String, U32> <- I.Proc.start(self, Vk8s.argv(Con{"vmm", flags}), dir ++ "/vmm.log")
     +pid : U32 = Vk8s.ctr.started(r)
     _ : Bool <- Vk8s.ctr.write(dir ++ "/vmm.pid", U32.show(pid) ++ "\n")
@@ -5357,7 +5438,8 @@ def Vk8s.nh.layers(+home: String, +nh: String) -> IO(Bool):
     +lon : Bool = HN.Nh.layers_use(lay, mark)
     +note : String = HN.Nh.layers_say(lay, mark, C.Cli.layers_dir(home ++ "/.vk8s"))
     Vk8s.unless(String.is_empty(note), Vk8s.say(note))
-    taken : Bool <- Vk8s.layers_serve.probe(LA.Ask.port.v2())
+    lp : U32 <- Vk8s.ports.layers()
+    taken : Bool <- Vk8s.layers_serve.probe(lp)
     Vk8s.layers_serve.go(lon && Bool.not(taken), home ++ "/.vk8s")
     return lon
 
@@ -5387,7 +5469,8 @@ def Vk8s.nh.create(+name: String, +etcd: Bool, +nodes: U32) -> IO(Unit):
     used : String <- Vk8s.run_raw("grep", ["-rh", "--include=cluster.env", "^SLOT=", home ++ "/.vk8s/clusters"])
     +k : U32 = HN.Nh.slot(R.Ctr.slots(used))
     Vk8s.when(U32.is_eq(k, 0), Vk8s.die(HN.Nh.full_message()))
-    +port : U32 = HN.Nh.port(k)
+    +base : U32 <- Vk8s.ports.nodehost()
+    +port : U32 = HN.Nh.port_at(base, k)
     Vk8s.say("Creating vCluster " ++ name ++ " (containers in the node host VM, API on https://127.0.0.1:" ++ U32.show(port) ++ ")...")
     gvs : String <- Vk8s.getenv(C.Cli.gvisor.env_name(), "")
     +gv : Bool = C.Cli.gvisor.on(gvs, "")
@@ -5397,7 +5480,7 @@ def Vk8s.nh.create(+name: String, +etcd: Bool, +nodes: U32) -> IO(Unit):
     +want : +List<String> <- Vk8s.sets_ensure.v3(home, assets, A.Assets.extra_sets(gv, etcd, "standalone"))
     now : String <- Vk8s.fs.now()
     priv : Bool <- Vk8s.fs.private(dir, dir)
-    env : Bool <- Vk8s.and_then(priv, Vk8s.ctr.write(dir ++ "/cluster.env", HN.Nh.env(name, k, etcd, nodes, now) ++ C.Cli.gvisor.env_line(gv)))
+    env : Bool <- Vk8s.and_then(priv, Vk8s.ctr.write(dir ++ "/cluster.env", HN.Nh.env.at(base, name, k, etcd, nodes, now) ++ C.Cli.gvisor.env_line(gv)))
     pf : Bool <- Vk8s.and_then(env, Vk8s.ctr.write(dir ++ "/port", U32.show(port) ++ "\n"))
     Vk8s.unless(pf, Vk8s.die("could not set up " ++ dir))
     up : Bool <- Vk8s.nh.ensure(nh, assets)
@@ -5663,7 +5746,8 @@ def Vk8s.ctr.layers_prep(on: Bool, +home: String, +store: String) -> IO(Unit):
         +mods : List<&2, String> <- Vk8s.ctr.modules(R.Ctr.layers_modules())
         Vk8s.unless(List.is_empty(&2, String, mods), Vk8s.say("warning: could not load " ++ String.join(mods, ", ")
           ++ "; nodes unpack the layers the store cannot mount themselves"))
-        taken : Bool <- Vk8s.layers_serve.probe(LA.Ask.port.v2())
+        lp : U32 <- Vk8s.ports.layers()
+        taken : Bool <- Vk8s.layers_serve.probe(lp)
         Vk8s.layers_serve.go(Bool.not(taken), home ++ "/.vk8s")
 
 # The bridge's way to the filler (R.Ctr.route_localnet, R.Ctr.layers_rules),
@@ -5675,7 +5759,8 @@ def Vk8s.ctr.layers_net(on: Bool, +name: String, +k: U32) -> IO(Bool):
     case True{}:
       do IO<Bool>:
         rl : Bool <- Vk8s.ctr.write(R.Ctr.route_localnet(k), "1")
-        Vk8s.and_then(rl, Vk8s.ctr.all("iptables", R.Ctr.layers_rules(True{}, name, k)))
+        lp : U32 <- Vk8s.ports.layers()
+        Vk8s.and_then(rl, Vk8s.ctr.all("iptables", R.Ctr.layers_rules.at(True{}, name, k, lp)))
 
 # Create on this Linux host: the control plane's sets fetched (or found),
 # a slot reserved on the host, the cluster's directory, the assets mount,
@@ -6733,13 +6818,15 @@ def Vk8s.delete.any(+name: String, ctx: Bool) -> IO(Unit):
 # records this binary's LAN wire version. This also stops a VM that a
 # guest reset starts again from a newer vk8s binary on the same path.
 # Every VM's kernel command line gets workqueue.power_efficient=1 here
-# (C.Cli.power_flags), so each role and each command that boots one has it.
+# (C.Cli.power_flags), so each role and each command that boots one has it,
+# and the home's non-default ports (C.Cli.port_flags: none by default).
 @unsafe def Vk8s.vmm(+flags: +List<String>) -> IO(Unit):
   do IO<Unit>:
     +env : String <- Vk8s.slurp(LW.LanWire.env_path(flags))
     +msg : String = LW.LanWire.vmm_check(env)
     Vk8s.unless(String.is_empty(msg), Vk8s.die(msg))
-    V.Vmm.run(["vk8s", "vmm"], Vk8s.lin(C.Cli.power_flags(flags)))
+    +ports : PT.Ports <- Vk8s.ports()
+    V.Vmm.run(["vk8s", "vmm"], Vk8s.lin(C.Cli.port_flags(ports, C.Cli.power_flags(flags))))
 
 @unsafe def Vk8s.run.go(c: C.Cmd, conn: Bool) -> IO(Unit):
   match c:
@@ -6904,9 +6991,10 @@ def Vk8s.layers.go(serve: Bool, +xs: +List<String>, +home: String, +arch: String
     case True{}:
       do IO<Unit>:
         Vk8s.tls.warn(False{}, True{})
-        LS.Serve.main(xs, home, arch)
+        +ports : PT.Ports <- Vk8s.ports()
+        LS.Serve.main.at(xs, home, arch, PT.Ports.layers(ports), PT.Ports.cache(ports))
     case False{}:
-      LF.Layers.main(xs, home, arch)
+      IO.bind(U32, Unit, Vk8s.ports.cache(), base => LF.Layers.main.at(xs, home, arch, base))
 
 # argv[1] "layers" (hidden): `vk8s layers fill IMAGE`, `vk8s layers gc`
 # and `vk8s layers serve`, the host side of the shared read-only layer
@@ -6975,7 +7063,8 @@ def Vk8s.cache_serve() -> IO(Unit):
     +home : String <- Vk8s.home()
     Vk8s.tls.warn(True{}, False{})
     +arch : String <- Vk8s.arch()
-    MR.Mir.main.arch(Vk8s.cache_store(home), Vk8s.cache_dir(home) ++ "/stop", arch)
+    base : U32 <- Vk8s.ports.cache()
+    MR.Mir.main.arch.at(Vk8s.cache_store(home), Vk8s.cache_dir(home) ++ "/stop", arch, base)
 
 @unsafe def Vk8s.main.cache(serve: Bool, +xs: +List<String>) -> IO(Unit):
   match serve:
@@ -6996,6 +7085,7 @@ def Vk8s.cache_serve() -> IO(Unit):
       IP.IdleP.main(xs)
     case False{} False{} False{}:
       do IO<Unit>:
+        Vk8s.ports.check()
         +home : String <- Vk8s.home()
         Vk8s.tls.env(home)
         Vk8s.main.cache(I.Init.is_mode(xs, "cache") && String.eq(Maybe.default(&2, String, List.get(&2, String, xs, 2n), ""), "serve"), xs)

@@ -1023,3 +1023,10 @@ def L.cli.port_env():
 
 def L.cli.cache_state.at():
   {==}
+
+def L.cli.cache_status_v3.default(running, text, store, kib, old):
+  match running:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
