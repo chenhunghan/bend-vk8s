@@ -889,6 +889,27 @@ def Plan.mirrors() -> +List<Mirror>:
     Mirror{"ghcr.io", "https://ghcr.io", 15003},
     Mirror{"quay.io", "https://quay.io", 15004} ]
 
+# Plan.mirrors with the host side of the cache at base, base+1, ...: a
+# home's VK8S_CACHE_PORT (docs/ref/isolated-instances.md). Plan.mirrors is
+# Plan.mirrors_at(15001).
+def Plan.mirrors_at(+base: U32) -> +List<Mirror>:
+  [ Mirror{"docker.io", "https://registry-1.docker.io", base},
+    Mirror{"registry.k8s.io", "https://registry.k8s.io", (base + 1 : U32)},
+    Mirror{"ghcr.io", "https://ghcr.io", (base + 2 : U32)},
+    Mirror{"quay.io", "https://quay.io", (base + 3 : U32)} ]
+
+def Plan.mirror_port(m: Mirror) -> U32:
+  match m:
+    case Mirror{r, up, port}:
+      port
+
+def Plan.mirror_ports(ms: +List<Mirror>) -> +List<U32>:
+  match ms:
+    case Nil{}:
+      Nil{}
+    case Con{+m, rest}:
+      Con{Plan.mirror_port(m), Plan.mirror_ports(rest)}
+
 # containerd's hosts.toml for one registry: the cache first; containerd
 # falls back to the upstream server when the cache does not answer.
 def Plan.hosts_toml(m: Mirror) -> String:
@@ -916,6 +937,58 @@ def Plan.mirror_steps(ms: +List<Mirror>) -> +List<Step>:
       Nil{}
     case Con{+m, rest}:
       Con{Write{"/etc/containerd/certs.d/" ++ Plan.mirror_name(m) ++ "/hosts.toml", Plan.hosts_toml_pull(m)}, Plan.mirror_steps(rest)}
+
+def Plan.mirror_path(m: Mirror) -> String:
+  "/etc/containerd/certs.d/" ++ Plan.mirror_name(m) ++ "/hosts.toml"
+
+def Plan.cache_write.pick(hit: Bool, +p: String, m: Mirror, more: Maybe<&2, Step>) -> Maybe<&2, Step>:
+  match hit:
+    case True{}:
+      Some{Write{p, Plan.hosts_toml_pull(m)}}
+    case False{}:
+      more
+
+def Plan.cache_write.find(ms: +List<Mirror>, +p: String) -> Maybe<&2, Step>:
+  match ms:
+    case Nil{}:
+      None{}
+    case Con{+m, rest}:
+      Plan.cache_write.pick(String.eq(p, Plan.mirror_path(m)), p, m, Plan.cache_write.find(rest, p))
+
+# A mirror's hosts.toml step, rewritten for the cache at base (None: any
+# other step).
+def Plan.cache_write(+base: U32, st: Step) -> Maybe<&2, Step>:
+  match st:
+    case Write{+p, t}:
+      Plan.cache_write.find(Plan.mirrors_at(base), p)
+    case _:
+      None{}
+
+def Plan.cache_step.pick(m: Maybe<&2, Step>, st: Step) -> Step:
+  match m:
+    case None{}:
+      st
+    case Some{w}:
+      w
+
+def Plan.cache_steps(+base: U32, steps: +List<Step>) -> +List<Step>:
+  match steps:
+    case Nil{}:
+      Nil{}
+    case Con{+st, rest}:
+      Con{Plan.cache_step.pick(Plan.cache_write(base, st), st), Plan.cache_steps(base, rest)}
+
+def Plan.with_cache_port.go(dflt: Bool, +base: U32, steps: +List<Step>) -> +List<Step>:
+  match dflt:
+    case True{}:
+      steps
+    case False{}:
+      Plan.cache_steps(base, steps)
+
+# A boot plan whose hosts.toml files name the cache at base (PID 1's
+# VK8S_CACHE_PORT): the plan as it is for the default 15001.
+def Plan.with_cache_port(+base: U32, steps: +List<Step>) -> +List<Step>:
+  Plan.with_cache_port.go(U32.is_eq(base, 15001), base, steps)
 
 # The cache VM's registry config for one upstream (distribution v3).
 def Plan.registry_config(m: Mirror) -> String:

@@ -2,6 +2,7 @@ import Base
 import ../src/cli/cli.bend as C
 import ../src/cli/assets.bend as A
 import ../src/cli/manifest.bend as M
+import ../src/cli/ports.bend as PT
 
 # The vk8s command line of src/cli/cli.bend, run.
 
@@ -282,3 +283,15 @@ def main() -> IO(Unit):
       String.eq(C.Cli.boot_mark("/home/u/.vk8s/assets/v1.36.6-69181a9a", 1796282764), "=== vk8s v1.36.6-69181a9a: boot at 2026-12-03T07:26:04Z ===\n"))
     T.check("boot mark: a local build dir with a trailing slash",
       String.eq(C.Cli.boot_mark("/src/out/", 0), "=== vk8s out: boot at 1970-01-01T00:00:00Z ===\n"))
+    # a home's ports (docs/ref/isolated-instances.md)
+    T.check("default ports leave a VM's command line as it is",
+      String.eq(C.Cli.cmdline_of(C.Cli.port_flags(PT.Ports.default(), ["--mem", "512", "--cmdline", "console=ttyAMA0 quiet VK8S_NAME=demo"])),
+        "console=ttyAMA0 quiet VK8S_NAME=demo"))
+    T.check("non-default ports go on a VM's command line",
+      String.eq(C.Cli.cmdline_of(C.Cli.port_flags(PT.Ports{32100, 32110, 32200}, ["--cmdline", "console=ttyAMA0"])),
+        "console=ttyAMA0 VK8S_CACHE_PORT=32100 VK8S_LAYERS_PORT=32110 VK8S_NODEHOST_PORT=32200"))
+    T.check("cache forwards at 32100 reach the VM's 15001-15004",
+      String.eq(C.Cli.cache_forwards_at(32100), "127.0.0.1:32100:15001,127.0.0.1:32101:15002,127.0.0.1:32102:15003,127.0.0.1:32103:15004"))
+    T.check("cache status names the home's ports",
+      String.starts_with(C.Cli.cache_status.v3(True{}, "", "/h/.vk8s/cache/store", 0, "/h/.vk8s/cache/data.img", 32100),
+        "image cache: running on 127.0.0.1:32100-32103\n"))

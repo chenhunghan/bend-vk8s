@@ -13,6 +13,7 @@ import ../src/cli/cli.bend as CLI
 import ../src/standalone/native_host.bend as NH
 import ../src/cli/nodehost.bend as HN
 import ../src/cli/ctr.bend as RC
+import ../src/cli/ports.bend as PT
 import ./snapshotter.bend as SD
 import ../src/guest/netpol.bend as NP
 import ./gsys.bend as GS
@@ -1395,6 +1396,10 @@ def Init.boot() -> IO(Unit):
     # snapshot annotations on for the snapshotter's ask (Plan.with_layers.v5)
     rl : Result<&1, &1, U32 & String, String> <- IO.get_env("VK8S_LAYERS")
     +layers : Bool = P.Plan.layers_on.v2(container, role, Init.env_or(rl, ""))
+    # the home's image cache ports (VK8S_CACHE_PORT, a word on the command
+    # line; none: 15001), which every hosts.toml names
+    rk : Result<&1, &1, U32 & String, String> <- IO.get_env(PT.Ports.cache_env())
+    +cache : U32 = CLI.Cli.num(U32.read(String.trim(Init.env_or(rk, ""))), PT.Ports.cache_default())
     Init.layers_env(layers)
     +sets : +List<String> = Init.sans(Init.env_or(rv, ""))
     # the restore boot (an open-format snapshot's marker on the share)
@@ -1402,14 +1407,14 @@ def Init.boot() -> IO(Unit):
     # snapshotter, the rshared / (it used to be the bare plan, so with
     # the layer store on containerd asked for a snapshotter nothing had
     # started: "snapshotter not loaded: bend", kvm-smoke 2026-11-25)
-    +rplan : +List<P.Step> = P.Plan.with_rshared(Bool.not(container), P.Plan.with_layers.v5(layers, container,
-      P.Plan.with_sets(sets, P.Plan.boot_restore(CH.Container.cfg(container, ip, P.Plan.default_cfg(name, port, etcd)), True{}))))
+    +rplan : +List<P.Step> = P.Plan.with_cache_port(cache, P.Plan.with_rshared(Bool.not(container), P.Plan.with_layers.v5(layers, container,
+      P.Plan.with_sets(sets, P.Plan.boot_restore(CH.Container.cfg(container, ip, P.Plan.default_cfg(name, port, etcd)), True{})))))
     # the timer slack (P.Plan.with_slack) right after /proc, before any
     # service, so every process PID 1 starts inherits it
-    +plan : +List<P.Step> = P.Plan.with_slack(Bool.not(container), P.Plan.with_rshared(Bool.not(container), P.Plan.with_layers.v5(layers, container, CH.Container.adapt(container, CH.Container.select(container, String.eq(role, "worker"),
+    +plan : +List<P.Step> = P.Plan.with_cache_port(cache, P.Plan.with_slack(Bool.not(container), P.Plan.with_rshared(Bool.not(container), P.Plan.with_layers.v5(layers, container, CH.Container.adapt(container, CH.Container.select(container, String.eq(role, "worker"),
       CH.Container.cfg(container, ip, P.Plan.default_cfg(name, port, etcd)), P.WCfg{name, ip, token},
       P.Plan.with_sets(sets, Init.plan(String.eq(role, "worker"), String.eq(role, "cache"), classic,
-        name, port, etcd, ip, token, Init.env_or(rn, "vcluster-" ++ name), svc, Init.env_or(rx, ""))))))))
+        name, port, etcd, ip, token, Init.env_or(rn, "vcluster-" ++ name), svc, Init.env_or(rx, "")))))))))
     +cp : Bool = Bool.not(classic) && Bool.not(String.eq(role, "worker")) && Bool.not(String.eq(role, "cache"))
     Init.say(Init.gvisor_note(gv))
     +st : St <- Init.boot_plan(VL.Values.split(plan), classic, cp, CH.Container.cfg(container, ip, Init.plan.cfg(classic, name, port, etcd, svc)), gv, rplan)
@@ -1536,13 +1541,30 @@ def Nhi.after(+iptables: String, +name: String) -> IO(Unit):
     filter : String <- Nhi.rules(iptables, "filter")
     Init.say(HN.Nh.after(name, HN.Nh.mounts_left(mounts, name), HN.Nh.rules_left(name, nat, filter), HN.Nh.loops(parts)))
 
+def Nhi.ports.or_default(r: Result<&2, &2, String, PT.Ports>) -> PT.Ports:
+  match r:
+    case Done{p}:
+      p
+    case Fail{e}:
+      PT.Ports.default()
+
+# The home's ports, from the words on the node host's kernel command line
+# (CLI.Cli.port_words; none: the defaults).
+def Nhi.ports() -> IO(PT.Ports):
+  do IO<PT.Ports>:
+    rc : Result<&1, &1, U32 & String, String> <- IO.get_env(PT.Ports.cache_env())
+    rl : Result<&1, &1, U32 & String, String> <- IO.get_env(PT.Ports.layers_env())
+    rn : Result<&1, &1, U32 & String, String> <- IO.get_env(PT.Ports.nodehost_env())
+    return Nhi.ports.or_default(PT.Ports.of(Init.env_or(rc, ""), Init.env_or(rl, ""), Init.env_or(rn, "")))
+
 def Nhi.down(t: HN.Tools, +name: String, +k: U32, +ws: List<&2, U32>) -> IO(Bool):
   match t:
     case HN.Tools{+ip, cpio, +iptables, +runc}:
       do IO<Bool>:
         Nhi.stop_all(HN.Nh.nodes(ws), ip, runc, name)
         _ : St <- Nhi.all(HN.Nh.unlink(ip, k, ws), St{True{}, []})
-        _ : St <- Nhi.all(HN.Nh.down(ip, iptables, name, k), St{True{}, []})
+        +ports : PT.Ports <- Nhi.ports()
+        _ : St <- Nhi.all(HN.Nh.down.v2(PT.Ports.nodehost(ports), ip, iptables, name, k), St{True{}, []})
         Nhi.after(iptables, name)
         return True{}
 
@@ -1564,9 +1586,9 @@ def Nhi.run(+steps: +List<P.Step>) -> IO(Bool):
 def Nhi.op(op: HN.Op, t: HN.Tools, +arch: String, +lay: Bool) -> IO(Bool):
   match op:
     case HN.Up{+name, +k, etcd}:
-      Nhi.run(HN.Nh.up.v2(t, name, k, etcd, arch, lay))
+      IO.bind(PT.Ports, Bool, Nhi.ports(), p => Nhi.run(HN.Nh.up.v3(t, name, k, etcd, arch, lay, p)))
     case HN.Join{+name, +k, +i, +token}:
-      Nhi.run(HN.Nh.join.v2(t, name, k, i, token, arch, lay))
+      IO.bind(PT.Ports, Bool, Nhi.ports(), p => Nhi.run(HN.Nh.join.v3(t, name, k, i, token, arch, lay, p)))
     case HN.Down{+name, +k, +ws}:
       Nhi.down(t, name, k, ws)
     case HN.Freeze{+verb, +name, ws}:

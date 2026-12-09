@@ -419,12 +419,20 @@ def Snapd.pack.env(r: Result<&1, &1, U32 & String, String>) -> String:
     case Done{v}:
       v
 
+# The filler's port: VK8S_LAYERS_PORT in PID 1's environment (a home on
+# other ports; docs/ref/isolated-instances.md), else A.Ask.port.v2.
+def Snapd.ask_port() -> IO(U32):
+  do IO<U32>:
+    r : Result<&1, &1, U32 & String, String> <- IO.get_env("VK8S_LAYERS_PORT")
+    return A.Ask.port.v3(Snapd.pack.env(r))
+
 # One line to the host's filler (the address the ask uses), its answer
 # awaited at most K.Pack.wait.ms.v7.
 def Snapd.pack.line(+line: String) -> IO(Result<&2, &2, String, String>):
   do IO<Result<&2, &2, String, String>>:
     r : Result<&1, &1, U32 & String, String> <- IO.get_env("VK8S_LAYERS_ASK")
-    SA.SnAsk.text(A.Ask.host.v3(Snapd.pack.env(r)), A.Ask.port.v2(), K.Pack.wait.ms.v7(), line)
+    port : U32 <- Snapd.ask_port()
+    SA.SnAsk.text(A.Ask.host.v3(Snapd.pack.env(r)), port, K.Pack.wait.ms.v7(), line)
 
 def Snapd.pack.said(r: Result<&2, &2, String, String>) -> String:
   match r:
@@ -806,7 +814,8 @@ def Snapd.asked(a: A.Ask, +op: S.Op, +name: String, t0: Nat, k: R.GSink, +evs: C
   do IO<Unit>:
     t1 : Nat <- IO.now()
     +host : String <- Snapd.ask_host()
-    r : Result<&2, &2, String, A.Reply> <- SA.SnAsk.ask(host, A.Ask.port.v2(), A.Ask.wait.ms.v2(), a)
+    port : U32 <- Snapd.ask_port()
+    r : Result<&2, &2, String, A.Reply> <- SA.SnAsk.ask(host, port, A.Ask.wait.ms.v2(), a)
     t2 : Nat <- IO.now()
     Snapd.say("ask for " ++ name ++ " key=" ++ B.Spb.key(op) ++ ": " ++ A.Ask.said.v2(r) ++ " ms=" ++ Snapd.ms(t1, t2))
     s : Result<&1, &1, SnEv, Unit> <- Chan.send(SnEv, evs, EvAsked{op, name, t0, k})
@@ -848,8 +857,9 @@ def Snapd.asks.go(waits: Bool, +a: A.Ask, +op: S.Op, +name: String, t0: Nat, k: 
     case True{}:
       do IO<S.Sn>:
         +host : String <- Snapd.ask_host()
+        port : U32 <- Snapd.ask_port()
         Snapd.say("ask for " ++ name ++ " key=" ++ B.Spb.key(op) ++ ": " ++ String.trim(A.Ask.render.v2(a)) ++ " to "
-          ++ host ++ ":" ++ U32.show(A.Ask.port.v2()))
+          ++ host ++ ":" ++ U32.show(port))
         IO.spawn(Unit, Snapd.asked(a, op, name, t0, k, evs))
         return sn
     case False{}:
@@ -993,7 +1003,8 @@ def Snapd.fills(as: List<&2, A.Ask>, +host: String) -> IO(Unit):
     case Con{+a, t}:
       do IO<Unit>:
         t0 : Nat <- IO.now()
-        r : Result<&2, &2, String, A.Reply> <- SA.SnAsk.ask(host, A.Ask.port.v2(), A.Ask.wait.ms.v2(), a)
+        port : U32 <- Snapd.ask_port()
+        r : Result<&2, &2, String, A.Reply> <- SA.SnAsk.ask(host, port, A.Ask.wait.ms.v2(), a)
         t1 : Nat <- IO.now()
         Snapd.say("ask, not waited for: " ++ String.trim(A.Ask.render.v2(a)) ++ ": " ++ A.Ask.said.v2(r) ++ " ms=" ++ Snapd.ms(t0, t1))
         Snapd.fills(t, host)
@@ -1006,7 +1017,8 @@ def Snapd.fills.start(as: List<&2, A.Ask>) -> IO(Unit):
       do IO<Unit>:
         +host : String <- Snapd.ask_host()
         +as : List<&2, A.Ask> = Con{a, t}
-        Snapd.say("the pull is over: " ++ Nat.show(List.length(&2, A.Ask, as)) ++ " asks to " ++ host ++ ":" ++ U32.show(A.Ask.port.v2()))
+        port : U32 <- Snapd.ask_port()
+        Snapd.say("the pull is over: " ++ Nat.show(List.length(&2, A.Ask, as)) ++ " asks to " ++ host ++ ":" ++ U32.show(port))
         IO.spawn(Unit, Snapd.fills(as, host))
 
 def Snapd.call.busy(call: R.GCall) -> Bool:

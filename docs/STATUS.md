@@ -1684,6 +1684,24 @@ Smoke-tested on this Mac, 2026-11-07, with a 2-node cluster:
   scripts/isolated.sh and the e2e test tests/isolation.sh). The next
   release's gates on the Mac run through the harness, after
   tests/isolation.sh passes beside the installed vk8s.
+  - Steps 1 and 2 landed: `VK8S_CACHE_PORT`, `VK8S_LAYERS_PORT` and
+    `VK8S_NODEHOST_PORT` (src/cli/ports.bend: range 32001..32767, blocks
+    that do not overlap, `~/.vk8s/ports`, `reserved-ports` in
+    `port_taken`); the host cache, the filler and the node host listen on
+    the home's ports; each VM gets the non-default ports as kernel words,
+    PID 1 writes hosts.toml from `VK8S_CACHE_PORT` and the snapshotter
+    asks `VK8S_LAYERS_PORT` (`Ask.port.v3`); container nodes get both
+    variables. Laws under `# Proposed:` in laws/ports.bend (new, done),
+    plan, cli, layers_ask, nodehost and ctr, all proved; unit tests in
+    tests/ports.bend, plan, cli and layers_ask. scripts/isolated.sh and
+    tests/isolation.sh (checks 1-10; in CI, A is a second temporary
+    home and check 10 runs with VK8S_NODE_HOST=vm). Its kvm-regression
+    step (layers runner) waits for a push with workflow rights. The cache is a host process now, so it listens on
+    the home's ports itself; `Cli.cache_forwards_at` (the design's
+    forward to a cache VM) has its law but no caller.
+  - Open: `scripts/isolated.sh tests/isolation.sh` with `ISO_A=real` on
+    the Mac beside the installed vk8s, then step 3 (the release gates
+    through the harness). Linux native nodes stay one per host.
 
 - [ ] Linux release gates (opened 2026-11-27; a note for the next
   session). Release v1.36.6-229e3489 / v1.36.6-37a70144 ran certified

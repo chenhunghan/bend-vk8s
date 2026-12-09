@@ -1528,6 +1528,21 @@ jobs:
       - name: The store filled itself (filler log, store, a pod's lowerdirs)
         if: always() && matrix.layers == '1'
         run: tests/layers_store_ci.sh
+      - name: Isolated instances (tests/isolation.sh)
+        if: always() && matrix.layers == '1'
+        env:
+          VK8S_BIN: out/vk8s
+          # check 10 (the node host on B's ports) runs on the node-host path
+          VK8S_NODE_HOST: vm
+        run: |
+          # A is a second temporary home on the default ports, B a third on
+          # 32100/32110/32200 (docs/ref/isolated-instances.md); this home's
+          # cluster, cache and filler stop first, so the ports are A's
+          out/vk8s delete st >/dev/null 2>&1 || true
+          out/vk8s cache stop || true
+          for p in $(ss -ltnpH 'sport = :32000' | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do kill "$p" || true; done
+          sleep 3
+          time tests/isolation.sh 2>&1 | tee out/isolation.log
       - name: Logs of the cluster VMs
         if: failure()
         run: |
@@ -1569,4 +1584,5 @@ jobs:
             out/layers-store.txt
             out/layers-probe.txt
             out/layers-snapshotter.log
+            out/isolation.log
           if-no-files-found: warn

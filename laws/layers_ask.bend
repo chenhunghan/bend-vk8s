@@ -417,3 +417,9 @@ law layers_ask.unpacking_fresh_v4:
 law layers_ask.unpacking_shared_v4:
   {A.Ask.unpacking.v4(S.Out.sn(S.Sn.run(S.Sn.new("/r", "n1"), [layers_ask.fx.prepare(layers_ask.fx.labels("docker.io/library/busybox:latest"))],
     [layers_ask.fx.c()], 100))) == False{} : Bool}
+
+# Proposed: the filler's port as PID 1's environment gives it
+# (VK8S_LAYERS_PORT; docs/ref/isolated-instances.md): an empty variable
+# gives Ask.port.v2, a valid number that number.
+law ask.port_v3:
+  {[A.Ask.port.v3(""), A.Ask.port.v3("32110"), A.Ask.port.v3("x")] == [A.Ask.port.v2(), 32110, A.Ask.port.v2()] : List<&2, U32>}

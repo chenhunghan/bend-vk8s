@@ -73,3 +73,6 @@ def main() -> IO(Unit):
     check("reply of an error", A.Ask.reply.render.v2(A.Ask.reply.v2(False{}, Some{"x\ry"})), "no x?y\n")
     check("port", U32.show(A.Ask.port.v2()), "32000")
     check("wait", U32.show(A.Ask.wait.max.v2()), "60")
+    check("port v3 unset", U32.show(A.Ask.port.v3("")), "32000")
+    check("port v3 set", U32.show(A.Ask.port.v3("32110")), "32110")
+    check("port v3 not a number", U32.show(A.Ask.port.v3("32110x")), "32000")

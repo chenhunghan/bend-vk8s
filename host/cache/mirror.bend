@@ -1146,6 +1146,15 @@ def Mir.main.arch(+root: String, +stop: String, +arch: String) -> IO(Unit):
     ok : Bool <- Mir.start(Mir.cfgs(LF.Lf.mirrors(PL.Plan.mirrors()), root, ses, arch))
     Mir.started(ok, root, stop)
 
+# Mir.main.arch with the mirrors on base, base+1, ... (the home's
+# VK8S_CACHE_PORT; PL.Plan.mirrors_at).
+def Mir.main.arch.at(+root: String, +stop: String, +arch: String, +base: U32) -> IO(Unit):
+  do IO<Unit>:
+    _ : U32 <- V.Fs.mkdir_p(root, 448)
+    +ses : Chan(UP.UReq) <- UP.Upc.ses.new()
+    ok : Bool <- Mir.start(Mir.cfgs(LF.Lf.mirrors(PL.Plan.mirrors_at(base)), root, ses, arch))
+    Mir.started(ok, root, stop)
+
 # Mir.main.arch with no platform: an index fetched prefetches nothing.
 def Mir.main(+root: String, +stop: String) -> IO(Unit):
   Mir.main.arch(root, stop, "")

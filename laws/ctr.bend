@@ -376,3 +376,25 @@ law ctr.layers_on_v2_was_on:
   {R.Ctr.layers_on.v2("1") == R.Ctr.layers_on("1") : Bool}
 law ctr.layers_note_v2:
   {R.Ctr.layers_note.v2("/h/.vk8s/layers") == "Shared layer store: /h/.vk8s/layers (VK8S_LAYERS=0 turns it off), bound read-only into every node container" : String}
+
+# Proposed: a home's filler port (VK8S_LAYERS_PORT;
+# docs/ref/isolated-instances.md) on a Linux host: the rules at the
+# default port are today's, and a node gets the home's port settings.
+law ctr.layers_rules_at.default:
+  for +k: U32
+  for +c: String
+  for +on: Bool
+  {R.Ctr.layers_rules.at(on, c, k, 32000) == R.Ctr.layers_rules(on, c, k) : +List<+List<String>>}
+law ctr.layers_rules_at:
+  {R.Ctr.layers_rules.at(True{}, "demo", 3, 32110) ==
+    [ ["-w", "30", "-t", "nat", "-A", "PREROUTING", "-i", "vk8sbr3", "-d", "10.10.3.1/32", "-p", "tcp", "--dport", "32110",
+        "-m", "comment", "--comment", "vk8s:demo", "-j", "DNAT", "--to-destination", "127.0.0.1:32110"],
+      ["-w", "30", "-t", "filter", "-I", "INPUT", "-i", "vk8sbr3", "-d", "127.0.0.0/8", "-m", "conntrack", "!", "--ctstate", "DNAT",
+        "-m", "comment", "--comment", "vk8s:demo", "-j", "DROP"],
+      ["-w", "30", "-t", "filter", "-I", "INPUT", "-i", "vk8sbr3", "-d", "127.0.0.1/32", "-p", "tcp", "--dport", "32110",
+        "-m", "conntrack", "--ctstate", "DNAT", "-m", "comment", "--comment", "vk8s:demo", "-j", "ACCEPT"] ] : +List<+List<String>>}
+law ctr.layers_env_v2:
+  {[R.Ctr.layers_env.v2(True{}, 3, [], ["VK8S_NAME=demo"]), R.Ctr.layers_env.v2(True{}, 3, ["VK8S_LAYERS_PORT=32110"], ["VK8S_NAME=demo"]),
+    R.Ctr.layers_env.v2(False{}, 3, ["VK8S_LAYERS_PORT=32110"], ["VK8S_NAME=demo"])] ==
+    [R.Ctr.layers_env(True{}, 3, ["VK8S_NAME=demo"]), ["VK8S_NAME=demo", "VK8S_LAYERS=1", "VK8S_LAYERS_ASK=10.10.3.1", "VK8S_LAYERS_PORT=32110"],
+     ["VK8S_NAME=demo"]] : +List<+List<String>>}

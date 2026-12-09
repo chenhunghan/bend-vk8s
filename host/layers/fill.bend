@@ -1892,3 +1892,46 @@ def Layers.main.args(+args: +List<String>, +arch: String, +root: String) -> IO(U
 # asset arch (arm64 or amd64).
 def Layers.main(+xs: +List<String>, +home: String, +arch: String) -> IO(Unit):
   Layers.main.args(List.drop(&2, String, xs, 2n), arch, home ++ "/.vk8s")
+
+# The fills above through the image cache at base, base+1, ... (the
+# home's VK8S_CACHE_PORT; PL.Plan.mirrors_at): `vk8s layers fill IMAGE`
+# of a home on other ports.
+def Lf.fill.ref.v5(m: Maybe<&2, P.Img>, +image: String, +arch: String, +root: String, +now: U32, +auto: Bool, +base: U32) -> IO(Lf.R(U32 & SV.Phases)):
+  match m:
+    case None{}:
+      IO.pure(Lf.R(U32 & SV.Phases), Fail{"not a valid image reference: " ++ image})
+    case Some{P.Img{+reg, repo, ref, dig}}:
+      Lf.fill.port.v4(P.Pull.port(Lf.mirrors(PL.Plan.mirrors_at(base)), reg), reg, repo, ref, arch, root, now, auto)
+
+def Lf.fill.arch.v5(known: Bool, +image: String, +arch: String, +root: String, +auto: Bool, +base: U32) -> IO(Unit):
+  match known:
+    case False{}:
+      Lf.die("this host's architecture is not arm64 or amd64")
+    case True{}:
+      do IO<Unit>:
+        +now : U32 <- Lf.now()
+        r : Lf.R(U32 & SV.Phases) <- U.Lu.then(Unit, U32 & SV.Phases, U.Lu.base.v2(root), u => Lf.fill.ref.v5(P.Pull.ref(image), image, arch, root, now, auto, base))
+        Lf.fill.end.v2(r, image, root)
+
+def Lf.fill.v5(+image: String, +arch: String, +root: String, +auto: Bool, +base: U32) -> IO(Unit):
+  Lf.fill.arch.v5(String.eq(arch, "arm64") || String.eq(arch, "amd64"), image, arch, root, auto, base)
+
+def Layers.main.fill.at(ok: Bool, +image: String, +arch: String, +root: String, +base: U32) -> IO(Unit):
+  match ok:
+    case True{}:
+      Lf.fill.v5(image, arch, root, False{}, base)
+    case False{}:
+      Lf.die(Layers.usage())
+
+def Layers.main.at.args(+args: +List<String>, +arch: String, +root: String, +base: U32) -> IO(Unit):
+  match args:
+    case Con{+sub, Con{+image, Nil{}}}:
+      Layers.main.fill.at(String.eq(sub, "fill"), image, arch, root, base)
+    case Con{+sub, Nil{}}:
+      Layers.main.gc(String.eq(sub, "gc"), root)
+    case _:
+      Lf.die(Layers.usage())
+
+# Layers.main with the image cache at base (VK8S_CACHE_PORT).
+def Layers.main.at(+xs: +List<String>, +home: String, +arch: String, +base: U32) -> IO(Unit):
+  Layers.main.at.args(List.drop(&2, String, xs, 2n), arch, home ++ "/.vk8s", base)

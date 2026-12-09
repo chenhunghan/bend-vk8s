@@ -344,6 +344,19 @@ def Ask.host.v3(+env: String) -> String:
 def Ask.port.v2() -> U32:
   32000
 
+def Ask.port.pick(m: Maybe<&2, U32>) -> U32:
+  match m:
+    case None{}:
+      Ask.port.v2()
+    case Some{p}:
+      p
+
+# The filler's port as the node's PID 1 environment gives it
+# (VK8S_LAYERS_PORT, a home's setting; docs/ref/isolated-instances.md):
+# Ask.port.v2 when it names none (or no number).
+def Ask.port.v3(+env: String) -> U32:
+  Ask.port.pick(U32.read(String.trim(env)))
+
 # The longest a guest waits for a reply, in seconds; then it probes the
 # store once more and unpacks locally when the layer is still missing. A
 # fill of a large layer from a warm image cache takes seconds; a cold

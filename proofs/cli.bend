@@ -1002,3 +1002,31 @@ def L.cli.power_flags.no_cmdline():
   {==}
 def L.cli.boot_mark():
   {==}
+
+def L.cli.cache_forwards_at():
+  {==}
+
+def L.cli.port_words.none():
+  {==}
+
+def L.cli.port_flags.none(flags):
+  {==}
+
+def L.cli.port_words():
+  {==}
+
+def L.cli.port_flags():
+  {==}
+
+def L.cli.port_env():
+  {==}
+
+def L.cli.cache_state.at():
+  {==}
+
+def L.cli.cache_status_v3.default(running, text, store, kib, old):
+  match running:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
