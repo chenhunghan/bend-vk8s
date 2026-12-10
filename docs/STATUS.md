@@ -699,6 +699,38 @@ Smoke-tested on this Mac, 2026-11-07, with a 2-node cluster:
     fix/snapshotter-quiet-log; it changes the snapshotter, so it needs
     its own 24-hour run). Not investigated: lan-throughput failed once
     in CI on 56175d4 (run 45918625357) and passed on 290d07a.
+- [x] Released 2026-12-10 (assets built from 235c5a0, pinned in
+  f13cee6), one release per asset arch:
+  https://github.com/chenhunghan/bend-vk8s/releases/tag/v1.36.6-0c159773
+  (`vk8s-darwin-arm64` SHA-256 3b00f228…dccc, `vk8s-linux-arm64`
+  18a05ea7…4632, the arm64 sets, OpenSSL 3 for macOS) and
+  https://github.com/chenhunghan/bend-vk8s/releases/tag/v1.36.6-fe20fbe1
+  (`vk8s-linux-amd64` deb79e6c…3a76, the amd64 sets). The Linux binaries
+  are CI's (run 48296405408 on f13cee6; native-smoke hit its 60-minute
+  timeout on the first attempt and passed on the second, every other
+  job passed).
+  - The first release gated through scripts/isolated.sh
+    (~/vk8s-rc, ports 32100/32110/32200), beside an installed vk8s in
+    use, with the guard inside the harness after the incident of
+    2026-12-09 (isolated instances item, section 8).
+  - On the Mac, one run at a time: the regression subset 43/0
+    standalone and 43/0 classic (18.6 min); tests/node_extras.sh all
+    passed; scripts/soak.sh 10 20: create and a pod 23-28 s, delete
+    2-3 s, 58 workload rounds, web ready 4/4, 0 apiserver restarts, no
+    VMM or socket left, SOAK OK; certified conformance 450 passed, 0
+    failed standalone (16:59-18:58) and 450 passed, 0 failed classic
+    (18:58-21:06).
+  - From the release files, served locally: create fetched and
+    verified the base files, OpenSSL 3 and the node and control-plane
+    sets in 14 s; nodes Ready, nginx rolled out in 6 s, delete clean.
+  - 24-hour uptime run on the release candidate's assets and binary
+    (2026-12-09 21:07 to 2026-12-10 21:09): 13 of 13 checks ok, 0
+    restarts, 17 MiB of host memory asleep (132 of 144 samples
+    hibernated), wakes in 87 to 762 ms.
+  - Not run: the emulated-KVM arm64 smoke (never passed on nested TCG,
+    as on 2026-11-17); the KVM VM backend on arm64 is still unverified
+    on a real arm64 KVM host. Still not in a release: the quieter
+    snapshotter log (branch fix/snapshotter-quiet-log).
 - [x] Binary that downloads hash-pinned assets.
   scripts/release-assets.sh packs them (about 355 MB) and generates
   src/cli/manifest.bend. vk8s verifies each archive's SHA-256 before
@@ -1715,8 +1747,9 @@ Smoke-tested on this Mac, 2026-11-07, with a 2-node cluster:
     check job) fails 6 checks on the old guard and passes on the new.
     RELEASE.md and the design say everything that can delete runs
     inside the harness.
-  - Open: step 3 (the release gates through the harness). Linux native
-    nodes stay one per host.
+  - Step 3 done: the release of 2026-12-10 (v1.36.6-0c159773 and
+    v1.36.6-fe20fbe1, section 6) ran every gate through the harness,
+    the guard inside it. Linux native nodes stay one per host.
 
 - [ ] Linux release gates (opened 2026-11-27; a note for the next
   session). Release v1.36.6-229e3489 / v1.36.6-37a70144 ran certified
