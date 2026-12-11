@@ -849,6 +849,18 @@ def Plan.go_env.find(es: +List<GoEnv>, +name: String) -> +List<String>:
 def Plan.go_env(+name: String) -> +List<String>:
   Plan.go_env.find(Plan.go_envs(), name)
 
+# Every vk8s control plane has one API server, including clusters with
+# workers. Kubernetes 1.36's version-skew proxy has no peer to forward
+# to, but renews a storage lease every ten seconds. Apply this default
+# at service start so restore and supervisor restarts use it too.
+# A caller supplying feature gates owns the entire flag (Args.merge).
+def Plan.daemon_args(name: String, args: +List<String>) -> +List<String>:
+  match name:
+    case "kube-apiserver":
+      A.Args.merge([Plan.flag("feature-gates", "UnknownVersionInteroperabilityProxy=false")], args)
+    case _:
+      args
+
 # What PID 1 starts for a daemon with environment words env: the program
 # itself when there are none, else busybox (bb) running
 # `env WORD... PROG ARGS...`.

@@ -1460,3 +1460,13 @@ law plan.with_cache_port.hosts:
    : List<&2, P.Step>}
 law plan.with_cache_port.runtime:
   {P.Plan.with_cache_port(32100, P.Plan.mirror_steps(P.Plan.mirrors())) == P.Plan.mirror_steps(P.Plan.mirrors_at(32100)) : List<&2, P.Step>}
+
+# Proposed: use vcluster's command.MergeArgs rule at service start.
+# The planned flags take precedence over the single-server default.
+law plan.daemon_args.api:
+  for +args: +List<String>
+  {P.Plan.daemon_args("kube-apiserver", args) ==
+   A.Args.merge(["--feature-gates=UnknownVersionInteroperabilityProxy=false"], args) : +List<String>}
+law plan.daemon_args.controller:
+  for +args: +List<String>
+  {P.Plan.daemon_args("kube-controller-manager", args) == args : +List<String>}

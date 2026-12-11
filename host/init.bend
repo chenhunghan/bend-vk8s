@@ -437,7 +437,7 @@ def Init.start_svc(c: S.Svc, svcs: +List<S.Svc>, +now: Nat) -> IO(+List<S.Svc>):
     case S.Svc{+name, +prog, +args, +log, p, r, due}:
       do IO<+List<S.Svc>>:
         Init.say("start " ++ name ++ Init.again(r))
-        res : Result<&1, &1, U32 & String, U32> <- Proc.start_env(prog, Init.lin(args), Init.lin(P.Plan.go_env(name)), log)
+        res : Result<&1, &1, U32 & String, U32> <- Proc.start_env(prog, Init.lin(P.Plan.daemon_args(name, args)), Init.lin(P.Plan.go_env(name)), log)
         +pid : U32 = Init.started(res)
         return Init.start_svc.done(Bool.not(U32.is_eq(pid, 0)), pid, name, now, svcs)
 

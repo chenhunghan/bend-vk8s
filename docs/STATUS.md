@@ -5,6 +5,12 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+The local guest disables the single API server's unused version-skew
+proxy unless the caller sets feature gates. A ten-minute sample removed
+120 peer storage operations. [Measurements and cache tradeoffs](ref/footprint-control-plane.md)
+include a repeat and the CPU variation. Two proposed plan laws cover
+the default and argument precedence.
+
 On 2026-12-11, a fresh arm64 VM on macOS with sleep disabled pulled
 flannel, kube-proxy and CoreDNS. The host mirror removed 56 expired files
 (28 blobs with their sidecars) after the first 11 minutes. Its cache

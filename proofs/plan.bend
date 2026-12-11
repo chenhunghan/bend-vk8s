@@ -743,3 +743,9 @@ def L.plan.with_cache_port.hosts():
 
 def L.plan.with_cache_port.runtime():
   {==}
+
+def L.plan.daemon_args.api(args):
+  {==}
+
+def L.plan.daemon_args.controller(args):
+  {==}

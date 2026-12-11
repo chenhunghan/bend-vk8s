@@ -349,3 +349,14 @@ def main() -> IO(Unit):
     T.check("default cache port: hosts.toml is today's (10.0.2.2:15002 for registry.k8s.io)",
       String.eq(T.write_of(P.Plan.with_cache_port(15001, P.Plan.runtime.v2()), "/etc/containerd/certs.d/registry.k8s.io/hosts.toml"),
         "server = \"https://registry.k8s.io\"\n\n[host.\"http://10.0.2.2:15002\"]\n  capabilities = [\"pull\"]\n"))
+    T.check("one API server needs no version-skew proxy",
+      String.eq(String.join(P.Plan.daemon_args("kube-apiserver", ["--secure-port=6443"]), "|"),
+        "--feature-gates=UnknownVersionInteroperabilityProxy=false|--secure-port=6443"))
+    T.check("explicit gates win without reordering or a second feature-gates flag",
+      String.eq(String.join(P.Plan.daemon_args("kube-apiserver", ["--secure-port=6443", "--feature-gates=UnknownVersionInteroperabilityProxy=true"]), "|"),
+        "--secure-port=6443|--feature-gates=UnknownVersionInteroperabilityProxy=true"))
+    T.check("a separate feature-gates value stays intact",
+      String.eq(String.join(P.Plan.daemon_args("kube-apiserver", ["--feature-gates", "ClusterTrustBundle=true"]), "|"),
+        "--feature-gates|ClusterTrustBundle=true"))
+    T.check("no API flags on the scheduler",
+      String.eq(String.join(P.Plan.daemon_args("kube-scheduler", ["--leader-elect=false"]), "|"), "--leader-elect=false"))
