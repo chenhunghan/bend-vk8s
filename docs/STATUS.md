@@ -10,10 +10,33 @@ flannel, kube-proxy and CoreDNS. The host mirror removed 56 expired files
 (28 blobs with their sidecars) after the first 11 minutes. Its cache
 directory fell from 86,276 to 116 KiB while the 118,628 KiB layer store
 and the three running pods remained. On the baseline the mirror still
-held 86,276 KiB at 11 minutes. The shorter schedule changes when space
+held about 84 MiB at 11 minutes. The shorter schedule changes when space
 comes back. Both builds expire unused duplicates after the same grace.
 The mirror test passed 28 checks using the local TLS stub on isolated
 ports. The new deadline law is proposed in `laws/oci_store.bend`.
+
+The same pinned archives repacked with `llvm-strip --strip-all` give
+these squashfs file lengths. The ordinary standalone VM needs the node
+set. The classic and gVisor sets are separate downloads. Both arch
+builds of `fetch-assets.sh` matched the files used for these packs byte
+for byte. The arm64 VM booted the stripped network policy controller
+and a BusyBox pod using RuntimeClass gvisor completed and logged
+`Starting gVisor`. This run measured amd64 images offline.
+
+| Arch | Set | Before (KiB) | After (KiB) | Reduction |
+|---|---|---:|---:|---:|
+| arm64 | node | 98,056 | 77,392 | 21.1% |
+| arm64 | classic | 24,840 | 10,296 | 58.6% |
+| arm64 | gvisor | 45,620 | 20,688 | 54.7% |
+| amd64 | node | 108,872 | 87,036 | 20.1% |
+| amd64 | classic | 26,612 | 11,632 | 56.3% |
+| amd64 | gvisor | 49,752 | 23,180 | 53.4% |
+
+The stripped role sets with the original guest supervisor passed
+`scripts/regression.sh` on macOS arm64, 43/43 in each mode. The archives
+are `202612112037_sonobuoy_8351cff5-2a6b-43f5-9560-d50a7ef6a374.tar.gz`
+(standalone) and `202612112038_sonobuoy_535d697b-237b-4af5-8922-cb53109e0dd9.tar.gz`
+(classic). The shipped asset manifest still pins the previous release.
 
 ## 1. Gates
 

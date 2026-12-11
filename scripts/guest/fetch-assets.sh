@@ -33,6 +33,7 @@
 # scripts/guest/mirror-inputs.sh.
 #
 # usage: fetch-assets.sh [--download | --pins]
+# Unpacking requires llvm-strip (LLVM_STRIP overrides it).
 #   --download  fetch and check the archives of ARCH, unpack nothing
 #   --pins      print "<mirror name> <sha256> <file> <url>" of each
 #               archive of ARCH; fetch nothing
@@ -104,6 +105,15 @@ if [ "$mode" = --download ]; then
   while read -r f sum url name; do echo "$w/$f: sha256 $sum"; done <<<"$pins"
   exit 0
 fi
+# These release binaries include DWARF and symbol tables. Drop them in
+# the private extraction only, after verifying the archives and before
+# replacing any working set. llvm-strip handles both guest architectures
+# on every build host, including macOS where strip expects Mach-O.
+strip_tool=${LLVM_STRIP:-llvm-strip}
+if ! command -v "$strip_tool" >/dev/null && [ -z "${LLVM_STRIP:-}" ] && command -v brew >/dev/null; then
+  strip_tool="$(brew --prefix llvm)/bin/llvm-strip"
+fi
+command -v "$strip_tool" >/dev/null || { echo "fetch-assets: install LLVM or set LLVM_STRIP to llvm-strip" >&2; exit 1; }
 # Each archive is linked (or copied) into the private directory and
 # checked again there: a same-arch run may have renamed a new file over
 # it after this run's check, and a link keeps the file this run checks.
@@ -116,6 +126,8 @@ tar -xzf "$x/full$sfx.tgz" -C "$x/loft"
 tar -xzf "$x/loft/release/kubernetes-$K8S-$arch.tar.gz" -C "$x/loft/node"
 tar -xjf "$x/gvisor$sfx.tbz" -C "$x/gvisor"
 tar -xzf "$x/krouter$sfx.tgz" -C "$x/krouter" kube-router
+"$strip_tool" --strip-all "$x/krouter/kube-router" "$x/loft/release/konnectivity-server" \
+  "$x/gvisor"/{runsc,containerd-shim-runsc-v1,gvisor-bin/gvisor_sentry,gvisor-bin/runsc-netgofer}
 [ -d "$b/images" ] && mv "$b/images" "$x/images"
 rm -rf "$b" && mkdir -p "$b"
 cp "$x"/loft/release/{kine,etcd,etcdctl,etcdutl,kube-apiserver,kube-controller-manager,kube-scheduler,konnectivity-server} "$b/"

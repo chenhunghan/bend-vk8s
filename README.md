@@ -500,6 +500,10 @@ the host (docs/DESIGN.md).
 
 ## Building from source
 
+Guest assembly uses `llvm-strip` from LLVM to remove debug symbols from
+kube-router, konnectivity-server and gVisor after archive verification.
+Set `LLVM_STRIP` if the tool is outside PATH and the Homebrew LLVM prefix.
+
 ```sh
 scripts/guest/fetch-assets.sh  # pinned public binaries -> out/assets/v1.36.6/bin
 scripts/guest/images.sh        # preloaded add-on images (optional)

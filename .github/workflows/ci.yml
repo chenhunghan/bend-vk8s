@@ -218,7 +218,7 @@ jobs:
       - name: Linux packages
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libx11-dev clang squashfs-tools e2fsprogs cpio runc busybox-static iproute2 iptables zstd >/dev/null
+          sudo apt-get install -y -qq llvm libx11-dev clang squashfs-tools e2fsprogs cpio runc busybox-static iproute2 iptables zstd >/dev/null
       - uses: actions/cache@v4
         with:
           path: out/assets
@@ -639,7 +639,7 @@ jobs:
       - name: Linux packages
         # ipset: kube-router's network policy controller runs it on the
         # host node (src/guest/netpol.bend Netpol.native_tools)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libx11-dev squashfs-tools cpio busybox-static zstd ipset >/dev/null
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq llvm clang libx11-dev squashfs-tools cpio busybox-static zstd ipset >/dev/null
       - uses: actions/cache@v4
         with:
           path: out/assets
@@ -1022,7 +1022,7 @@ jobs:
           path: out/assets
           key: assets-${{ hashFiles('scripts/guest/fetch-assets.sh') }}
       - name: Install qemu and squashfs-tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-arm squashfs-tools >/dev/null
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq llvm qemu-system-arm squashfs-tools >/dev/null
       - name: Fetch the Kubernetes binaries (scripts/guest/fetch-assets.sh)
         run: scripts/guest/fetch-assets.sh
       - name: Boot each role under qemu (tests/kernel16k_boot.sh)
@@ -1098,7 +1098,7 @@ jobs:
           path: out/assets
           key: assets-${{ hashFiles('scripts/guest/fetch-assets.sh') }}
       - name: Install qemu and squashfs-tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-arm squashfs-tools clang >/dev/null
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq llvm qemu-system-arm squashfs-tools clang >/dev/null
       - name: Fetch the Kubernetes binaries (scripts/guest/fetch-assets.sh)
         run: scripts/guest/fetch-assets.sh
       - name: Fetch Alpine's linux-virt (scripts/guest/alpine-kernel.sh)
@@ -1272,7 +1272,7 @@ jobs:
           version: 0.14.1
       - name: Linux packages
         if: steps.kvm.outputs.kvm == 'true'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libx11-dev squashfs-tools e2fsprogs netcat-openbsd zstd >/dev/null
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq llvm clang libx11-dev squashfs-tools e2fsprogs netcat-openbsd zstd >/dev/null
       - if: steps.kvm.outputs.kvm == 'true'
         uses: actions/cache@v4
         with:
