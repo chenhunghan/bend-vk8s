@@ -16,6 +16,18 @@ while read -r m; do
 done < /etc/vk8s/modules.early
 i=0
 while [ ! -b /dev/vda ] && [ $i -lt 100 ]; do $bb usleep 50000 || $bb sleep 1; i=$((i + 1)); done
+# virtio-blk can default to 8 MiB of readahead per disk. Faults in
+# separate binaries then populate much of the compressed image as well
+# as their executable pages. Limit read-only disks to one asset block.
+$bb mkdir -p /sys
+if $bb mount -t sysfs sysfs /sys; then
+  for disk in /sys/block/vd*; do
+    [ -r "$disk/ro" ] && read -r ro < "$disk/ro" && [ "$ro" = 1 ] || continue
+    read -r kb < "$disk/queue/read_ahead_kb" && [ "$kb" -gt 256 ] || continue
+    echo 256 > "$disk/queue/read_ahead_kb"
+  done
+  $bb umount /sys
+fi
 $bb mount -t tmpfs -o mode=0755 tmpfs /newroot
 for f in /*; do
   case "$f" in /proc|/newroot|/dev|/sys|/boot) ;; *) $bb cp -a "$f" /newroot/ ;; esac

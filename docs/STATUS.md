@@ -38,6 +38,24 @@ are `202612112037_sonobuoy_8351cff5-2a6b-43f5-9560-d50a7ef6a374.tar.gz`
 (standalone) and `202612112038_sonobuoy_535d697b-237b-4af5-8922-cb53109e0dd9.tar.gz`
 (classic). The shipped asset manifest still pins the previous release.
 
+With the read-ahead cap and snapshotter changes, the ten-minute awake
+sample measured 1174 MiB memory, 4.680% of a core and 332.8 MiB disk.
+Relative to 75863d7 those are 10.3%, 1.8% and 23.0% lower. CPU varied
+between samples. The [measurement report](ref/footprint-2026-12-11.md)
+covers the baseline, timing of mirror cleanup and a tuned K3s comparison.
+The 80% target remains open for all three metrics.
+
+The gate passed including the oci_store verdict. The rebuilt guest passed
+43/43 standalone (202612112052_sonobuoy_df63554c-2ec3-49f6-97f8-e6c9e197379e.tar.gz).
+Classic passed 42/43 on its first run
+(202612112056_sonobuoy_885f423e-37a6-4533-a94a-0098627fa2dc.tar.gz).
+The 500-update pod test timed out with observedGeneration at 499.
+The full classic retry passed 43/43
+(202612112120_sonobuoy_2782596b-9bc7-4b19-a14c-2ff12e7fc445.tar.gz).
+On the retry both pods reached activeDeadlineSeconds 4501 and the
+virtual observedGeneration reached 500 two seconds after the last
+spec update was first sampled. The first failure remains unexplained.
+
 ## 1. Gates
 
 - [x] `bend PROOF.bend` prints ALL PROOFS CHECK and `scripts/check.sh`

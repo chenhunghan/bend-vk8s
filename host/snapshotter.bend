@@ -720,14 +720,14 @@ def Snapd.measured(m: Maybe<&2, SO.Tally>) -> B.SpAns:
     case Some{+t}:
       B.AnReply{B.Spb.usage(SO.Tally.kib(t), SO.Tally.count(t))}
 
-def Snapd.answer(a: B.SpAns, k: R.GSink) -> IO(Unit):
+def Snapd.resolve(a: B.SpAns) -> IO(B.SpAns):
   match a:
     case B.AnMeasure{+p}:
-      do IO<Unit>:
+      do IO<B.SpAns>:
         m : Maybe<&2, SO.Tally> <- GS.Gs.usage(p)
-        Snapd.reply(Snapd.measured(m), k)
+        return Snapd.measured(m)
     case other:
-      Snapd.reply(other, k)
+      IO.pure(B.SpAns, other)
 
 # A call's effects, in order, then its answer: the state that follows.
 def Snapd.done(o: S.Out, +dirty: Bool, k: R.GSink, +c: SnCfg) -> IO(S.Sn):
@@ -739,10 +739,11 @@ def Snapd.done(o: S.Out, +dirty: Bool, k: R.GSink, +c: SnCfg) -> IO(S.Sn):
         Snapd.hold(B.Spb.touches(acts), c, sn)
         Snapd.removes(B.Spb.removes(acts))
         Snapd.gone(SnCfg.packed(c) && B.Spb.touches(acts), acts, sn, c)
-        Snapd.answer(B.Spb.answer(PC.Place.res(SnCfg.place(c), res)), k)
+        a : B.SpAns <- Snapd.resolve(B.Spb.answer(PC.Place.res(SnCfg.place(c), res)))
+        Snapd.reply(a, k)
         return sn
 
-# One line per call in snapshotter.log: the method, the key, the wall
+# One line per call except successful Stat and Usage: method, key, wall
 # time from the call off the channel to the answer sent, and how many
 # snapshots the state holds after it.
 def Snapd.log(+name: String, +key: String, t0: Nat, +sn: S.Sn) -> IO(S.Sn):
@@ -952,13 +953,43 @@ def Snapd.resume.probed(m: Maybe<&2, B.SpProbe>, +op: S.Op, +name: String, t0: N
 def Snapd.resume(+op: S.Op, +name: String, t0: Nat, k: R.GSink, +evs: Chan(SnEv), +c: SnCfg, +sn: S.Sn) -> IO(S.Sn):
   Snapd.resume.probed(B.Spb.probe(op), op, name, t0, k, evs, c, sn)
 
-def Snapd.decoded(r: Result<&2, &2, String, S.Op>, +name: String, t0: Nat, k: R.GSink, +evs: Chan(SnEv), +c: SnCfg, sn: S.Sn) -> IO(S.Sn):
+# containerd polls Stat and Usage for every snapshot. Neither changes
+# state, starts a fill or needs a timestamp. Answer directly, avoiding a
+# snapshot count and a write through the guest share on every successful
+# poll. Keep errors in the log, including a failed directory walk.
+def Snapd.poll.reply(a: B.SpAns, +name: String, +key: String, t0: Nat, k: R.GSink, sn: S.Sn) -> IO(S.Sn):
+  match a:
+    case B.AnReply{bs}:
+      do IO<S.Sn>:
+        Snapd.reply(B.AnReply{bs}, k)
+        return sn
+    case other:
+      do IO<S.Sn>:
+        Snapd.reply(other, k)
+        Snapd.log(name, key, t0, sn)
+
+def Snapd.poll(o: S.Out, +name: String, +key: String, t0: Nat, k: R.GSink, +c: SnCfg) -> IO(S.Sn):
+  match o:
+    case S.Out{sn, res, Nil{}}:
+      do IO<S.Sn>:
+        a : B.SpAns <- Snapd.resolve(B.Spb.answer(PC.Place.res(SnCfg.place(c), res)))
+        Snapd.poll.reply(a, name, key, t0, k, sn)
+    case other:
+      Snapd.done(other, False{}, k, c)
+
+def Snapd.decoded(r: Result<&2, &2, String, S.Op>, +name: String, t0: Nat, k: R.GSink, +evs: Chan(SnEv), +c: SnCfg, +sn: S.Sn) -> IO(S.Sn):
   match r:
     case Fail{e}:
       do IO<S.Sn>:
         R.Grpc.finish(k, G.GStatus{G.Grpc.invalid_argument(), e})
         Snapd.log(name, "(bad request)", t0, sn)
-    case Done{+op}:
+    case Done{S.OStat{+key}}:
+      Snapd.poll(S.Sn.stat(sn, key), name, key, t0, k, c)
+    case Done{S.OUsage{+key}}:
+      do IO<S.Sn>:
+        us : List<&2, S.LUse> <- Snapd.uses(SnCfg.place(c), B.Spb.rec.probe(sn, S.OUsage{key}))
+        Snapd.poll(S.Sn.usage.v2(sn, key, us), name, key, t0, k, c)
+    case Done{op}:
       Snapd.apply(op, name, t0, k, evs, c, sn)
 
 def Snapd.call(mm: Maybe<&2, B.SpMeth>, +name: String, t0: Nat, msg: List<&2, U32>, k: R.GSink, +evs: Chan(SnEv), +c: SnCfg, sn: S.Sn) -> IO(S.Sn):

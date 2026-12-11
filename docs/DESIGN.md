@@ -63,7 +63,9 @@ No distribution and no init system. Each VM boots:
 - **initramfs (about 3 MB, about 1 MB resident):** stage 0
   (scripts/guest/stage0.sh), busybox, the modules that mount the assets
   disk (virtio_mmio, virtio_blk, squashfs and their dependencies) and
-  symlinks into it. Stage 0 loads those modules, copies the initramfs
+  symlinks into it. Stage 0 loads those modules and caps read-ahead on
+  read-only virtio disks at 256 KiB (one asset block). It keeps the
+  writable data disk's kernel setting. It then copies the initramfs
   except the modules into a tmpfs, mounts the assets disk (/dev/vda)
   read-only at /assets in it, and switch_roots to `vk8s` as PID 1. vk8s
   loads the other modules (ext4, for the data disk, among them), mounts cgroup2, sets sysctls, and supervises every
