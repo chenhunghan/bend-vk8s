@@ -1,5 +1,45 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## Native zstd writer, 2026-12-12
+
+The shared store now uses zstd level 1 for new layers when libzstd is
+available on the host. The released Zip.blocks supports only LZ4.
+LayerFs.zstd_blocks in host/layers/effs/layer_fs.c calls the native
+compressor directly on file ranges. This keeps 128 KiB blocks off the
+Bend heap, with one result word per block. The source tar offset is
+64-bit. A short read fails the fill. If a frame does not fit in the
+space of the input or does not shrink it, the writer stores that block
+raw. Each image keeps one codec and its own super block. Existing layer
+files stay in place.
+
+On macOS arm64, a 216,279,552-byte tar of kubelet, kube-scheduler,
+containerd and kube-controller-manager produced 95,145,984 bytes with
+LZ4 and 68,771,840 with zstd. The extracted binaries matched the inputs.
+Eight runs per compressor alternated which ran first and used the same
+native tests/layer_image.bend binary. Each run opened the cached tar
+and wrote a new image including fsync. Median process CPU rose from
+0.2954 to 0.2979 seconds and elapsed time from 0.303 to 0.324 seconds.
+These are writer measurements on one machine, excluding fetch and
+decompression of registry blobs.
+
+A VM seeded with 14 LZ4 system layers filled 14 more with zstd. All
+system pods ran and a lookup via CoreDNS returned 10.96.0.1 for
+kubernetes.default.svc.cluster.local. The guest kernel loop-mounted
+both versions of the mixed fixture from tests/layers_sqfs.sh. Hashes
+matched for random, repetitive and one-byte data. A separate local
+build pointed both macOS library paths at absent files and produced
+the same image as the forced LZ4 path. A tar cut at byte 150000 of
+that fixture failed with EIO on both paths.
+
+The Linux test writer cross-compiled for amd64 and arm64. In an arm64
+guest, a chroot with the guest glibc and libzstd produced a zstd image.
+With only glibc and its runtime dependencies, the LZ4 fallback matched
+the forced macOS LZ4 output byte for byte. Both images yielded the
+fixture's 300,000 bytes of random data. The full Linux overlay suite
+was not run here.
+
+## Original experiments, 2026-11-24
+
 Status: measured 2026-11-24 on the Mac (branch feat/layer-disk). Part A
 answers docs/GOAL.md section 11, "Compressed layer images, if measured
 better"; the product does not change. Part B changes the product: the

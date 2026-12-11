@@ -129,3 +129,10 @@ def L.layers_sqfs.image_raw_sb():
 
 def L.layers_sqfs.image_raw_rest():
   {==}
+
+def L.layers_sqfs.compressed_start(zstd):
+  match zstd:
+    case True{}:
+      {==}
+    case False{}:
+      {==}

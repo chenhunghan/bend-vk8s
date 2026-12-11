@@ -179,3 +179,9 @@ law layers_sqfs.image_raw_rest:
     == List.drop(&2, U32, List.take(&2, U32, layers_sqfs.fx.sb(Q.Sqfs.image_z([], 96)), 96n), 26n) : +List<U32>}
 
 # All laws prove (laws/done/layers_sqfs).
+
+# Proposed: both compressed layouts place the first file immediately
+# after the super block and any required compressor options.
+law layers_sqfs.compressed_start:
+  for +zstd: Bool
+  {Q.Sqfs.len(layers_sqfs.fx.sb(Q.Sqfs.compressed(zstd, [], Q.Sqfs.data_start(zstd)))) == Q.Sqfs.data_start(zstd) : U32}

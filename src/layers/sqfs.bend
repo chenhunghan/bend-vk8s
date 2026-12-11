@@ -31,11 +31,10 @@ import ./tar.bend as T
 # starts at (p / 8192) * 8194 in it: every inode reference and directory
 # position is known before any byte is written.
 #
-# Sqfs.image_z is the same image with the data in lz4 blocks (what the
-# layer store writes; docs/ref/layers-compress.md): the super block names
-# lz4 and is followed by the compressor's options, the data starts at
-# 106, and each regular file's block list holds the words the compressor
-# answered. Metadata stays raw (compressing it saves 0.3%).
+# Sqfs.compressed stores zstd blocks starting at 96 or lz4 blocks after
+# its required options at 106. Each regular file's block list holds the
+# words the compressor answered. Metadata stays raw (compressing it
+# saves 0.3%). See docs/ref/layers-compress.md.
 #
 # v1 limit: a layer whose image would pass 4 GiB is not stored (the node
 # unpacks it itself), so every offset fits a U32.
@@ -919,27 +918,37 @@ def Sqfs.img.end(has: Bool, +xbytes: +List<U32>, +after: U32) -> U32:
     case False{}:
       after
 
-# How file data is stored: raw (on False), or each block as a compressor
-# stored it (lz4), with the block words of every file that has data
-# under its data's start ("s" and the decimal).
-type Zc is Data:
-  Zc{on: Bool, wm: Map<&2, List<&2, U32>>}
+# Only lz4 requires the ten-byte options record. With zstd, omit
+# COMP_OPT and clear NOD to allow independently compressed file blocks.
+def Sqfs.zstd() -> U32:
+  6
 
-def Sqfs.img.fin(+z: Bool, +has: Bool, xt: +List<U32> & U32, +e0: U32, +total: U32, +nids: U32, +dstart: U32, +fstart: U32, +idstart: U32, +after: U32, +head: +List<U32>) -> Img:
+def Sqfs.data_start(zstd: Bool) -> U32:
+  Bool.pick(U32, zstd, 96, Sqfs.data_z())
+
+def Sqfs.codec_flags(+codec: U32, +has: Bool) -> U32:
+  Bool.pick(U32, U32.is_eq(codec, Sqfs.zstd()), U32.sub(Sqfs.flags(has), 2),
+    Bool.pick(U32, U32.is_eq(codec, Sqfs.lz4()), Sqfs.flags_z(has), Sqfs.flags(has)))
+
+# The super block's compression ID and the block words by file offset.
+type Zc is Data:
+  Zc{codec: U32, wm: Map<&2, List<&2, U32>>}
+
+def Sqfs.img.fin(+z: U32, +has: Bool, xt: +List<U32> & U32, +e0: U32, +total: U32, +nids: U32, +dstart: U32, +fstart: U32, +idstart: U32, +after: U32, +head: +List<U32>) -> Img:
   match xt:
     case (+xbytes, +xstart):
       +end : U32 = Sqfs.img.end(has, xbytes, after)
       +pad : U32 = U32.mod((4096 - U32.mod(end, 4096) : U32), 4096)
       +sb : +List<U32> = Sqfs.cat([Sqfs.le32(Sqfs.magic()), Sqfs.le32(total), Sqfs.le32(0), Sqfs.le32(Sqfs.block()), Sqfs.le32(0),
-        Sqfs.le16(Bool.pick(U32, z, Sqfs.lz4(), Sqfs.zlib())), Sqfs.le16(Sqfs.block_log()),
-        Sqfs.le16(Bool.pick(U32, z, Sqfs.flags_z(has), Sqfs.flags(has))), Sqfs.le16(nids), Sqfs.le16(4), Sqfs.le16(0),
+        Sqfs.le16(z), Sqfs.le16(Sqfs.block_log()),
+        Sqfs.le16(Sqfs.codec_flags(z, has)), Sqfs.le16(nids), Sqfs.le16(4), Sqfs.le16(0),
         Sqfs.le64(0, 0), Sqfs.le64(0, end), Sqfs.le64(0, idstart),
         Bool.pick(+List<U32>, has, Sqfs.le64(0, xstart), Sqfs.le64_none()),
         Sqfs.le64(0, e0), Sqfs.le64(0, dstart), Sqfs.le64(0, fstart), Sqfs.le64_none(),
-        Bool.pick(+List<U32>, z, Sqfs.opts_z(), Nil{})])
+        Bool.pick(+List<U32>, U32.is_eq(z, Sqfs.lz4()), Sqfs.opts_z(), Nil{})])
       Img{Sqfs.cat([head, Bool.pick(+List<U32>, has, xbytes, Nil{}), Sqfs.zeros(pad)]), sb, end}
 
-def Sqfs.img.at(+z: Bool, +e0: U32, +total: U32, +inodes: +List<U32>, +dirs: +List<U32>, +ids: +List<U32>, +nids: U32, x: Xa) -> Img:
+def Sqfs.img.at(+z: U32, +e0: U32, +total: U32, +inodes: +List<U32>, +dirs: +List<U32>, +ids: +List<U32>, +nids: U32, x: Xa) -> Img:
   match x:
     case Xa{kv, kl, ents, +xn}:
       +it : +List<U32> = Sqfs.frame(inodes)
@@ -1020,8 +1029,8 @@ def Sqfs.image.es(s: Es, c: Zc, +ino: List<&2, Nd>, +dirs: +List<U32>, +total: U
   match s:
     case Es{info, lst, Ids{m, list, +nids}, xa, out, t}:
       match c:
-        case Zc{+on, wm}:
-          Sqfs.img.at(on, e0, total, Sqfs.cat(List.reverse(&2, +List<U32>, Sqfs.z.inodes(ino, out, wm))), dirs,
+        case Zc{+codec, wm}:
+          Sqfs.img.at(codec, e0, total, Sqfs.cat(List.reverse(&2, +List<U32>, Sqfs.z.inodes(ino, out, wm))), dirs,
             Sqfs.ids.bytes(List.reverse(&2, U32, list)), nids, xa)
 
 def Sqfs.image.ls(s: Ls, c: Zc, +ino: List<&2, Nd>, +total: U32, +e0: U32) -> Img:
@@ -1050,7 +1059,7 @@ def Sqfs.image.of(+ns: List<&2, Nd>, c: Zc, +e0: U32) -> Img:
 # The image of a layer stored raw: its entries (each regular file with
 # where the host put its data, from 96), the data ending at e0.
 def Sqfs.image(puts: List<&2, Put>, +e0: U32) -> Img:
-  Sqfs.image.of(Sqfs.sort(Sqfs.nds(puts)), Zc{False{}, Map.new(&2, List<&2, U32>)}, e0)
+  Sqfs.image.of(Sqfs.sort(Sqfs.nds(puts)), Zc{Sqfs.zlib(), Map.new(&2, List<&2, U32>)}, e0)
 
 # A tar entry and, for a regular file, where its stored blocks start in
 # the image and each block's word (Zip.blocks of bend-kube-runtime).
@@ -1078,8 +1087,10 @@ def Sqfs.z.puts(ps: List<&2, Zput>) -> List<&2, Put>:
     case Con{Zput{e, st, ws}, t}:
       Con{Put{e, st}, Sqfs.z.puts(t)}
 
-# The image of a layer whose data is stored in lz4 blocks: its entries
-# (data from Sqfs.data_z()), the stored data ending at e0. The super
-# block is 106 bytes: it carries the compressor's options.
-def Sqfs.image_z(+puts: List<&2, Zput>, +e0: U32) -> Img:
-  Sqfs.image.of(Sqfs.sort(Sqfs.nds(Sqfs.z.puts(puts))), Zc{True{}, Sqfs.z.wm(puts, Map.new(&2, List<&2, U32>))}, e0)
+# Select once for the image. All files share the same compression ID.
+def Sqfs.compressed(zstd: Bool, +puts: List<&2, Zput>, +e0: U32) -> Img:
+  +codec = Bool.pick(U32, zstd, Sqfs.zstd(), Sqfs.lz4())
+  Sqfs.image.of(Sqfs.sort(Sqfs.nds(Sqfs.z.puts(puts))), Zc{codec, Sqfs.z.wm(puts, Map.new(&2, List<&2, U32>))}, e0)
+
+def Sqfs.image_z(puts: List<&2, Zput>, +e0: U32) -> Img:
+  Sqfs.compressed(False{}, puts, e0)

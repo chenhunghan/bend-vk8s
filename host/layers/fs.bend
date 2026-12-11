@@ -120,3 +120,15 @@ def LayerFs.new_dir() -> U32:
 # errno 17, what LayerFs.rename_dir answers when the target is there.
 def LayerFs.eexist() -> U32:
   17
+
+# A nonzero result means the native zstd compressor is available.
+def LayerFs.zstd_ready() -> IO(U32):
+  import "./effs/layer_fs.c"
+  import "./effs/layer_fs.js"
+
+# Same block words as Zip.blocks. Li.fits caps the length and the image
+# offset at U32. The source tar still needs a 64-bit offset.
+def LayerFs.zstd_blocks(file: File, hi: U32, lo: U32, len: U32, block: U32, dst: File, at: U32) ->
+  IO(File & (File & LayerFs.Res(List<&2, U32>))):
+  import "./effs/layer_fs.c"
+  import "./effs/layer_fs.js"

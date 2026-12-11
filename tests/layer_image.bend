@@ -7,7 +7,9 @@ import ../src/oci/size.bend as N
 # The layer image's test program (host/layers/image.bend). tests/layers_sqfs.sh
 # builds it and runs
 #
-#   layer_image TAR IMG
+#   layer_image [--lz4] TAR IMG
+#
+# --lz4 exercises the fallback even on hosts with libzstd.
 #
 # which writes the squashfs image of the layer tar TAR to the new file
 # IMG, as a v3 fill does, and prints "OK <bytes> <inodes>" or
@@ -42,6 +44,10 @@ def Lane.said(r: Result<&1, &1, String, F.Use>) -> String:
 
 def main.go(args: List<String>) -> IO(Unit):
   match args:
+    case [p, "--lz4", tar, img]:
+      do IO<Unit>:
+        r : Result<&1, &1, String, F.Use> <- LI.Li.of_tar.codec(False{}, tar, img)
+        IO.print(Lane.said(r))
     case [p, tar, img]:
       do IO<Unit>:
         r : Result<&1, &1, String, F.Use> <- LI.Li.of_tar(tar, img)

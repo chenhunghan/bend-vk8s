@@ -293,7 +293,10 @@ host").
 VM nodes and node containers share image layers by default;
 `VK8S_LAYERS=0 vk8s create NAME` turns the shared layer store off. The host keeps each image layer once,
 as one read-only squashfs image `~/.vk8s/layers/<hex>.sqfs`
-(`src/layers/sqfs.bend`, `docs/ref/layers-sqfs.md`). Each VM node sees
+(`src/layers/sqfs.bend`, `docs/ref/layers-sqfs.md`). New layers use zstd
+when the host has libzstd (on macOS, `brew install zstd`), otherwise
+the built-in LZ4 compressor. Existing layers stay readable and keep
+their original format. Each VM node sees
 the store read-only at `/mnt/layers-store` and loop-mounts the images
 its pods use under `/mnt/layers`. On a Linux host a node container binds
 the store read-only (and the host's `/dev`, for the loop devices). On

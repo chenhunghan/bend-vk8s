@@ -6,7 +6,7 @@
 # mounts /mnt/layers/<hex>.sqfs) and overlayfs (two layer images stacked,
 # whiteouts and an opaque directory applied). Last, a real image layer
 # (alpine from Docker Hub) compared file by file with tar.
-# Needs: bend, python3, unsquashfs, sudo (mount), getfattr (attr), curl.
+# Needs: bend, python3, libzstd, unsquashfs, sudo (mount), getfattr (attr), curl.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
@@ -100,16 +100,23 @@ check "an opaque directory" eq "$(sudo getfattr --only-values -n trusted.overlay
 check "300 files in one directory" test "$(ls "$m1/many" | wc -l)" = 300
 check "every name (the hard link too)" test "$(sudo find "$m1" | wc -l)" = 321
 
-echo "== lz4 blocks"
-check "the image names lz4" grep -q 'Compression lz4' <(unsquashfs -s "$tmp/upper.sqfs")
+echo "== zstd and fallback lz4 blocks"
+check "the image names zstd" grep -q 'Compression zstd' <(unsquashfs -s "$tmp/upper.sqfs")
+check "the fallback image" eq "$("$tmp/limg" --lz4 "$tmp/mix.tar" "$tmp/fallback.sqfs")" "OK 700001 6"
+check "the fallback image names lz4" grep -q 'Compression lz4' <(unsquashfs -s "$tmp/fallback.sqfs")
+check "unsquashfs reads the fallback image" unsquashfs -d "$tmp/fallback" "$tmp/fallback.sqfs"
+check "raw fallback blocks read back" cmp "$tmp/fallback/b-noise" "$tmp/noise"
 check "data that repeats is stored smaller (400000 bytes in under 100000)" test "$(stat -c %s "$tmp/upper.sqfs")" -lt 100000
+head -c 150000 "$tmp/mix.tar" > "$tmp/truncated.tar"
+check "a tar ending mid-block fails" grep -q '^FAIL storing a file' <("$tmp/limg" "$tmp/truncated.tar" "$tmp/truncated.sqfs")
 check "the mixed layer's image" eq "$("$tmp/limg" "$tmp/mix.tar" "$tmp/mix.sqfs")" "OK 700001 6"
 mx=$tmp/mx; mkdir -p "$mx"
 if sudo mount -t squashfs -o loop,ro "$tmp/mix.sqfs" "$mx"; then mounts+=("$mx"); fi
 check "the kernel mounts the mixed image" mountpoint -q "$mx"
 check "data that does not shrink reads back (raw blocks)" cmp "$mx/b-noise" "$tmp/noise"
-check "text reads back (lz4 blocks)" eq "$(sha256sum < "$mx/d-text" | cut -d' ' -f1)" \
+check "text reads back (zstd blocks)" eq "$(sha256sum < "$mx/d-text" | cut -d' ' -f1)" \
   "$(python3 -c "import hashlib;print(hashlib.sha256(b'the same line again\n' * 20000).hexdigest())")"
+check "lz4 and zstd text match" cmp "$mx/d-text" "$tmp/fallback/d-text"
 check "empty files beside data are empty, a 1-byte file reads back" eq "$(stat -c %s "$mx/a-empty" "$mx/c-empty" | tr '\n' ' ')$(cat "$mx/e-short")" "0 0 x"
 check "the mixed image holds the noise raw and the text small" test "$(stat -c %s "$tmp/mix.sqfs")" -lt 320000
 check "unsquashfs reads the mixed image" unsquashfs -d "$tmp/mixout" "$tmp/mix.sqfs"

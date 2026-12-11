@@ -97,10 +97,10 @@ typedef struct {
   u64   dat;   // where in dst
   u64   at;    // its offset
   u64   len;   // bytes to copy, or the most to read
-  u32   kind;  // LayerFs.make's kind
+  u32   kind;  // LayerFs.make's kind or the zstd block size
   char* path;  // dst, path, from
   u64   np;
-  char* arg;   // make's bytes, rename's to
+  char* arg;   // make's bytes, rename's to, or the zstd block words
   u64   na;
   u64   got;   // bytes read
   char* buf;
@@ -377,6 +377,102 @@ static __attribute__((unused)) u32 lfs_pwrite_all(int fd, const char* p, u64 n, 
   }
   return 0;
 }
+
+// LayerFs.zstd_blocks. Bend has no libzstd effect for file ranges. Keep
+// bulk data on the IO worker, returning just the same words as Zip.blocks.
+// Probe once per process, before choosing a codec for the entire image.
+#include <dlfcn.h>
+#include <pthread.h>
+static __attribute__((unused)) pthread_once_t lfs_once = PTHREAD_ONCE_INIT;
+static size_t (*lfs_compress)(void*, size_t, const void*, size_t, int);
+static __attribute__((unused)) void lfs_load_zstd(void) {
+#ifdef __APPLE__
+  const char* names[] = {"/opt/homebrew/lib/libzstd.1.dylib", "/usr/local/lib/libzstd.1.dylib", NULL};
+#else
+  const char* names[] = {"libzstd.so.1", "libzstd.so", NULL};
+#endif
+  for (int i = 0; names[i]; ++i) {
+    void* h = dlopen(names[i], RTLD_LOCAL | RTLD_LAZY);
+    if (!h) continue;
+    lfs_compress = dlsym(h, "ZSTD_compress");
+    if (lfs_compress) return;
+    dlclose(h);
+  }
+}
+
+#ifdef CID(LayerFs.zstd_ready)
+Term lfs_zstd_ready_run(Env e, Term* f, IoWork* w) {
+  pthread_once(&lfs_once, lfs_load_zstd);
+  return (Term)(lfs_compress != NULL);
+}
+#endif
+
+#ifdef CID(LayerFs.zstd_blocks)
+static void lfs_zstd_call(IoWork* w) {
+  LfsJob* j = (LfsJob*)w->data;
+  size_t block = j->kind;
+  size_t cap = j->len < block ? j->len : block;
+  if (!cap) return;
+  j->buf = malloc(cap * 2);
+  j->arg = calloc((j->len + block - 1) / block, sizeof(u32));
+  if (!j->buf || !j->arg) {
+    j->code = ENOMEM;
+    return;
+  }
+  while (j->len) {
+    size_t n = j->len < block ? j->len : block;
+    for (size_t pos = 0; pos < n;) {
+      ssize_t r = pread(j->file, j->buf + pos, n - pos, (off_t)(j->at + pos));
+      if (r < 0 && errno == EINTR) continue;
+      if (r <= 0) {
+        j->code = r < 0 ? errno : EIO;
+        return;
+      }
+      pos += r;
+    }
+    // A non-shrinking frame or an error (including destination too
+    // small) leaves the original bytes intact. Store those verbatim.
+    size_t z = lfs_compress(j->buf + cap, n, j->buf, n, 1);
+    int raw = z >= n;
+    size_t len = raw ? n : z;
+    j->code = lfs_pwrite_all(j->dst, j->buf + (raw ? 0 : cap), len, j->dat);
+    if (j->code) return;
+    ((u32*)j->arg)[j->got++] = (u32)len | (raw ? 1u << 24 : 0);
+    j->dat += len;
+    j->at += n;
+    j->len -= n;
+  }
+}
+
+static Term lfs_zstd_pack(Env e, IoWork* w) {
+  LfsJob* j = (LfsJob*)w->data;
+  Term words = term_pak(CID(Nil), 0);
+  if (!j->code) {
+    while (j->got) words = io_node(e, CID(Con), (Term)((u32*)j->arg)[--j->got], words);
+  }
+  Term r = j->code ? io_fail(e, j->code, NULL) : io_done(e, words);
+  Term out = io_tup(e, io_hand(j->file), io_tup(e, io_hand(j->dst), r));
+  lfs_free(j);
+  return out;
+}
+
+Term lfs_zstd_run(Env e, Term* f, IoWork* w) {
+  LfsJob* j = lfs_job();
+  w->data = (char*)j;
+  j->file = (int)io_hand_v(f[0]);
+  j->at = ((u64)(u32)f[1] << 32) | (u32)f[2];
+  j->len = (u32)f[3];
+  j->kind = (u32)f[4];
+  j->dst = (int)io_hand_v(f[5]);
+  j->dat = (u32)f[6];
+  pthread_once(&lfs_once, lfs_load_zstd);
+  if (!lfs_compress || j->kind < 4096 || j->kind > LFS_BUF || j->at > INT64_MAX - j->len) {
+    j->code = lfs_compress ? EINVAL : ENOTSUP;
+    return lfs_zstd_pack(e, w);
+  }
+  return io_work(w, lfs_zstd_call, lfs_zstd_pack);
+}
+#endif
 
 // LayerFs.put_at
 // --------------
@@ -816,6 +912,12 @@ Term lfs_remove_run(Env e, Term* f, IoWork* w) {
 // Each effect registers only when the program uses it: an unused def has
 // no id.
 static void __attribute__((constructor)) lfs_use(void) {
+#ifdef CID(LayerFs.zstd_ready)
+  io_eff(CID(LayerFs.zstd_ready), lfs_zstd_ready_run);
+#endif
+#ifdef CID(LayerFs.zstd_blocks)
+  io_eff(CID(LayerFs.zstd_blocks), lfs_zstd_run);
+#endif
 #ifdef CID(LayerFs.read)
   io_eff(CID(LayerFs.read), lfs_read_run);
 #endif

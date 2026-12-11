@@ -18,19 +18,19 @@ refilled it every run) overloaded that agent and hung the Mac twice
 ## Design
 
 - A layer is one file, `~/.vk8s/layers/<hex>.sqfs`: a squashfs 4.0 image
-  of the layer's tar, written by the host filler. File data is stored in
-  lz4 blocks (since 2026-11-25; docs/ref/layers-compress.md): each
-  128 KiB block compressed on its own, a block that does not shrink
-  stored as it is (its size word carries the bit 1 << 24). The tables
-  are stored raw (metadata headers carry the bit 1 << 15; flags NOI, NOF
-  and NO_FRAG): compressing them saves 0.3%. The compressor is
-  bend-kube-runtime's `Zip.blocks`, a C routine with no library, file to
-  file, so file data never becomes a Bend list. Images written before
-  are all raw (compression id 1, flag NOD); a node reads both, and the
-  store keeps them until gc removes the layer.
+  of the layer's tar, written by the host filler. The filler picks one
+  compressor per image. With libzstd it uses zstd level 1, otherwise
+  bend-kube-runtime's built-in lz4. Each 128 KiB block is independent.
+  An incompressible block stays raw (bit 24 in its size word). The
+  tables also stay raw (bit 15 in the metadata header). Compressing
+  those saved only 0.3%. The file-to-file effects `LayerFs.zstd_blocks`
+  and `Zip.blocks` return only the block words. The store can mix these
+  formats and old raw images (compression id 1, flag NOD) until normal
+  garbage collection removes them.
 - Format: Linux v6.12 fs/squashfs/squashfs_fs.h (super block, inodes,
   directory headers and entries, id table, xattr tables) and xattr.h.
-  The block size is 128 KiB (block_log 17). The super block names lz4
+  The block size is 128 KiB (block_log 17). Zstd (compression id 6) needs no
+  options and its data starts at 96. For lz4 the super block names lz4
   (compression id 5) and sets COMP_OPT: the kernel refuses an lz4 image
   without the compressor's options, 10 bytes after the super block, so
   the data starts at 106.
@@ -49,7 +49,7 @@ refilled it every run) overloaded that agent and hung the Mac twice
   its children's inode references are known.
 - The host fill (host/layers/unpack.bend): blob -> one decompressed tar
   (`<root>/tmp/<hex>.<n>.tar`, as today) -> a new image file
-  `<root>/tmp/<hex>.<n>.sqfs` (96 zero bytes, then each regular file's
+  `<root>/tmp/<hex>.<n>.sqfs` (space for the header and options, then each regular file's
   data copied from the tar in 128 KiB blocks, then the tables, then the
   super block written at offset 0) -> fsync -> the records -> one rename
   to `<root>/layers/<hex>.sqfs` -> F_FULLFSYNC of `<root>/layers`. The

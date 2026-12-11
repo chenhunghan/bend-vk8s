@@ -171,3 +171,32 @@ These are separate VMs with different memory contents. The repeat's
 timed API requests through wake took 113–161 ms before and 160–187 ms
 after, including CLI startup. Two requests per build provide too little
 evidence for a latency conclusion.
+
+## Shared store follow-up, 2026-12-12
+
+Another awake pair used the same guest assets with df080ce and a host
+writing zstd level 1 instead of LZ4. Both used the published VMM and
+the madvise kernel setting. From fresh homes, time to node Ready and
+CoreDNS rollout was 36 seconds for LZ4 and 35 for zstd. The ten-minute
+sample again began two minutes after rollout. Both homes passed the
+mirror cleanup deadline. The new host binary allocated 20 KiB more.
+The figures include the fixed files as above.
+
+| Metric | LZ4 | zstd |
+|---|---:|---:|
+| System layers (28 files plus records) | 118,628 KiB | 90,060 KiB |
+| Total allocated disk | 332.8 MiB | 304.9 MiB |
+| Physical footprint | 1105 MiB | 1103 MiB |
+| CPU, one core | 4.130% | 4.066% |
+| Layers with nginx (35 files plus records) | 213,124 KiB | 164,764 KiB |
+| Total allocated disk with nginx | 494.2 MiB | 446.8 MiB |
+| Physical footprint with nginx | 1214 MiB | 1202 MiB |
+| CPU, first minute with nginx | 4.050% | 4.016% |
+
+Both nginx pods served the welcome page (14 and 11 seconds from
+submission respectively). The store shrank 24.1% for the boot images
+and 22.7% with nginx. The second sample still includes nginx's mirror
+blobs. Builds, mixed-store checks and regressions ran concurrently.
+The small differences in CPU, memory and elapsed time need further
+trials. See the [writer measurements](layers-compress.md) for CPU
+during image creation and compatibility tests.

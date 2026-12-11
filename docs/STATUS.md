@@ -65,6 +65,17 @@ bend-vmm 327d16d reduced the hibernation file by 11–17% across three
 samples. That requires a future VMM pin update. See the
 [follow-up measurements](ref/footprint-2026-12-11.md#follow-up-on-transparent-huge-pages).
 
+On 2026-12-12 a fresh store with libzstd used 90,060 KiB for 28
+system layers, down from 118,628 KiB with LZ4. Total awake disk
+fell from 332.8 to 304.9 MiB. The ten-minute sample measured 1103 MiB
+and 4.066% of a core. See the [paired measurements](ref/footprint-2026-12-11.md#shared-store-follow-up-2026-12-12)
+and [writer and fallback tests](ref/layers-compress.md). The gate
+passed including the proposed compressed_start law in layers_sqfs.
+The arm64 VM regression passed 43/43 in both modes. Standalone saved
+`202612112217_sonobuoy_30a2fead-6e9d-4471-9f62-0347208c4c3d.tar.gz`
+and classic saved
+`202612112217_sonobuoy_5056d799-e902-419e-859a-879e282c38af.tar.gz`.
+
 ## 1. Gates
 
 - [x] `bend PROOF.bend` prints ALL PROOFS CHECK and `scripts/check.sh`
