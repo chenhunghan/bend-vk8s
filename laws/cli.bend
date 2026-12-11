@@ -1307,3 +1307,8 @@ law cli.cache_status_v3.default:
   for +kib: U32
   for +old: String
   {C.Cli.cache_status.v3(running, text, store, kib, old, 15001) == C.Cli.cache_status.v2(running, text, store, kib, old) : String}
+
+# Proposed: vk8s kernel tuning preserves an explicit THP policy.
+law cli.thp_flags.kept:
+  for +flags: +List<String>
+  {C.Cli.thp_flags.go(True{}, flags) == flags : +List<String>}

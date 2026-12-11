@@ -2069,6 +2069,19 @@ def Cli.cmdline_of(xs: +List<String>) -> String:
 def Cli.power_flags(+flags: +List<String>) -> +List<String>:
   Cli.power_flags.go(String.contains(" " ++ Cli.cmdline_of(flags), " workqueue.power_efficient="), flags)
 
+# With THP set to always, the guest backs even sparsely used parts of
+# each daemon's heap with huge pages. Leave huge pages available to
+# applications that request them and respect an explicit kernel setting.
+def Cli.thp_flags.go(configured: Bool, flags: +List<String>) -> +List<String>:
+  match configured:
+    case True{}:
+      flags
+    case False{}:
+      Cli.cmdline_add(flags, " transparent_hugepage=madvise")
+
+def Cli.thp_flags(+flags: +List<String>) -> +List<String>:
+  Cli.thp_flags.go(String.contains(" " ++ Cli.cmdline_of(flags), " transparent_hugepage="), flags)
+
 def Cli.port_word(dflt: Bool, +name: String, +v: U32) -> String:
   match dflt:
     case True{}:

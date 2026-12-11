@@ -1030,3 +1030,6 @@ def L.cli.cache_status_v3.default(running, text, store, kib, old):
       {==}
     case False{}:
       {==}
+
+def L.cli.thp_flags.kept(flags):
+  {==}

@@ -56,6 +56,15 @@ On the retry both pods reached activeDeadlineSeconds 4501 and the
 virtual observedGeneration reached 500 two seconds after the last
 spec update was first sampled. The first failure remains unexplained.
 
+The next awake pair measured 1201 MiB on 260dc3e and 1096 MiB with
+transparent huge pages set to madvise. CPU was similar over ten minutes
+and higher for one minute with nginx. The proposed law in
+`laws/cli.bend` covers preserving an explicit policy. The gate passed
+with verdicts for cli and oci_store. A separate local build embedding
+bend-vmm 327d16d reduced the hibernation file by 11–17% across three
+samples. That requires a future VMM pin update. See the
+[follow-up measurements](ref/footprint-2026-12-11.md#follow-up-on-transparent-huge-pages).
+
 ## 1. Gates
 
 - [x] `bend PROOF.bend` prints ALL PROOFS CHECK and `scripts/check.sh`

@@ -271,6 +271,14 @@ def main() -> IO(Unit):
     T.check("a command line that sets workqueue.power_efficient already keeps its own",
       String.eq(String.join(C.Cli.power_flags(["--cmdline", "console=ttyS0 workqueue.power_efficient=0 VK8S_ARCH=amd64"]), "|"),
         "--cmdline|console=ttyS0 workqueue.power_efficient=0 VK8S_ARCH=amd64"))
+    T.check("THP defaults to madvise even when a share names the parameter",
+      String.eq(String.join(C.Cli.thp_flags(["--share", "/x/transparent_hugepage=never", "--cmdline", "console=ttyAMA0"]), "|"),
+        "--share|/x/transparent_hugepage=never|--cmdline|console=ttyAMA0 transparent_hugepage=madvise"))
+    T.check("respect an explicit THP setting at the start of the command line",
+      String.eq(String.join(C.Cli.thp_flags(["--cmdline", "transparent_hugepage=always quiet"]), "|"),
+        "--cmdline|transparent_hugepage=always quiet"))
+    T.check("restore flags pass through THP tuning",
+      String.eq(String.join(C.Cli.thp_flags(["--restore", "/d/snap"]), "|"), "--restore|/d/snap"))
     T.check("flags without a kernel command line pass unchanged",
       String.eq(String.join(C.Cli.power_flags(["--restore", "/d/snap", "--control", "/d/ctl.sock"]), "|"), "--restore|/d/snap|--control|/d/ctl.sock"))
     T.check("only the kernel command line decides: a path that names the parameter does not",

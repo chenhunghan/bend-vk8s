@@ -109,3 +109,65 @@ the host's Lima installation and cached K3s installer. In this sample
 vk8s used less memory and disk and more CPU. The runs used different
 Kubernetes versions and overlapping workloads. They establish no
 market-wide ranking.
+
+## Follow-up on transparent huge pages
+
+The guest kernel selected `always` for transparent huge pages. In one
+probe, 331,776 of 417,104 KiB of anonymous memory used huge pages.
+The new host adds `transparent_hugepage=madvise` to the guest command
+line when no policy is present. Applications can still ask for huge
+pages. The kernel reported `always [madvise] never` on the rebuilt
+host. A separate probe also showed that the guest's idle reclaim ran.
+It reclaimed 209,083 pages, then the guest refaulted 80,155 pages by
+the first sample after reclaim. Much of the file cache returned.
+
+A new pair compared 260dc3e with the rebuilt host using the same
+guest assets. Both ran awake with the published VMM dependency. The
+ten-minute sample began two minutes after rollout and overlapped local
+builds and VMM tests. This pair isolates the command-line change. The
+earlier 75863d7 measurements came from a different run.
+
+| Metric | 260dc3e | With madvise |
+|---|---:|---:|
+| Host physical footprint | 1201 MiB | 1096 MiB |
+| Guest anonymous pages | 409,808 KiB | 351,620 KiB |
+| Guest anonymous huge pages | 311,296 KiB | 0 KiB |
+| CPU, one core | 5.396% | 5.393% |
+| Total allocated disk | 333.0 MiB | 333.0 MiB |
+| Host physical footprint with nginx | 1294 MiB | 1207 MiB |
+| CPU, first minute with nginx | 6.900% | 8.000% |
+
+Both nginx pods served the welcome page. Host physical footprint fell
+8.7% in the ten-minute sample and 6.7% with nginx. The short nginx
+sample showed higher CPU with madvise. This run establishes no CPU
+saving from the huge page change.
+
+## Follow-up on sleeping disk
+
+Two local builds embedded bend-vmm from its source directory, one at
+5fe7788 and one at 327d16d. Both included the new huge page default.
+The standard vk8s build still pins the released VMM. These numbers
+apply to the local builds only.
+
+On a fresh snapshot the VMM checks for zero ranges every 4 KiB within
+each 64 KiB chunk and combines adjacent writes up to 1 MiB. Incremental
+snapshots retain the existing checks for chunks shared with a base.
+The VMM's mixed-page snapshot test allocated 525 MiB before and 436 MiB
+after. Checksums matched after restoring each snapshot.
+
+The following measurements count just the open, unlinked hibernation
+file using the same descriptor method as above. Each pair used two
+isolated homes and a 45-second sleep timeout. The repeat reused the
+image stores and created new clusters. Every wake returned a successful
+readiness response and preserved pod UIDs and restart counts.
+
+| Hibernation | Before (MiB) | After (MiB) | Reduction |
+|---|---:|---:|---:|
+| Fresh pair | 1148.0 | 964.6 | 16.0% |
+| Repeat, first sleep | 1120.4 | 932.2 | 16.8% |
+| Repeat, second sleep | 1198.9 | 1067.5 | 11.0% |
+
+These are separate VMs with different memory contents. The repeat's
+timed API requests through wake took 113–161 ms before and 160–187 ms
+after, including CLI startup. Two requests per build provide too little
+evidence for a latency conclusion.
