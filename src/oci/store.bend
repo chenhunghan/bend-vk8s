@@ -348,3 +348,21 @@ def Store.prune.dirs(rs: List<&2, String>, +root: String) -> List<&2, String>:
 # whose name is not a valid registry is left alone (vk8s never made it).
 def Store.prune(+root: String, registries: List<&2, String>) -> List<&2, String>:
   Con{root ++ "/tmp", Store.prune.dirs(registries, root)}
+
+# A fill can be followed by publication in the layer store. Give a burst
+# a minute to finish, then the full lapse grace. Never postpone a sweep
+# already scheduled. Store.sweep still checks each object's own expiry.
+def Store.after_fill(+due: U32, +now: U32) -> U32:
+  U32.min(due, (now + (Store.lapse.grace() + 60 : U32) : U32))
+
+# Wait for the next sweep when idle. Bound the wait on a backwards
+# wall-clock jump. The mirror also wakes on every incoming event.
+def Store.wait_ms.go(past: Bool, +due: U32, +now: U32) -> U32:
+  match past:
+    case True{}:
+      0
+    case False{}:
+      (U32.min(3600, (due - now : U32)) * 1000 : U32)
+
+def Store.wait_ms(+due: U32, +now: U32) -> U32:
+  Store.wait_ms.go(U32.is_le(due, now), due, now)

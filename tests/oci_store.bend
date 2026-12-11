@@ -42,6 +42,11 @@ def T.blob(+reg: String, +dig: String) -> String:
 
 def main() -> IO(Unit):
   do IO<Unit>:
+    check("fill brings hourly sweep forward", U32.show(S.Store.after_fill(4600, 1000)), "1660")
+    check("burst keeps earlier sweep", U32.show(S.Store.after_fill(1660, 1050)), "1660")
+    check("sleep until sweep", U32.show(S.Store.wait_ms(1660, 1050)), "610000")
+    check("overdue sweep", U32.show(S.Store.wait_ms(1660, 1700)), "0")
+    check("backwards clock", U32.show(S.Store.wait_ms(4600, 900)), "3600000")
     check("blob path", T.blob("docker.io", "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"), "/var/cache/oci/docker.io/blobs/sha256/e3/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
     check("meta path", T.opt(S.Store.meta_path("/c", "ghcr.io", "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")), "/c/ghcr.io/blobs/sha256/ba/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.meta")
     check("port", T.blob("localhost:5000", "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"), "/var/cache/oci/localhost:5000/blobs/sha256/e3/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")

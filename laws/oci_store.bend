@@ -271,3 +271,9 @@ law oci_store.lapse.sidecar_unreadable:
 # manifest beside it, which was used at the same time and not lapsed.
 law oci_store.lapse.sweep:
   {S.Store.sweep("/c", 1795557690, [S.Item{"docker.io", "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", S.Store.lapse.sidecar("oci-cache-meta 1\nmedia-type application/octet-stream\nsize 10\nlast-use 1795557078\n", 1795557090)}, S.Item{"docker.io", "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", Some{"oci-cache-meta 1\nmedia-type application/vnd.oci.image.manifest.v1+json\nsize 10\nlast-use 1795557078\n"}}]) == ["/c/docker.io/blobs/sha256/e3/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "/c/docker.io/blobs/sha256/e3/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.meta"] : List<&2, String>}
+
+# Proposed: filling an object cannot defer an earlier sweep. A sweep
+# whose deadline is now needs no further wait.
+law oci_store.sweep.due:
+  for now: U32
+  {S.Store.wait_ms(now, now) == 0 : U32}

@@ -938,7 +938,7 @@ def Lf.blob.lapse.paths(c: Maybe<&2, S.Paths>, o: Maybe<&2, S.Paths>, +now: U32)
 
 # The image cache's copy of blob digest of reg (<root>/cache/store), once
 # the layer store holds its layer: not kept twice for 72 h. Its sidecar's
-# last use is set back (Store.lapse), so the cache's hourly sweep removes
+# last use is set back (Store.lapse), so the cache's expiry sweep removes
 # the blob Store.lapse.grace() from now, unless a node asks the cache for
 # it first (a hit records its use and keeps it 72 h, as always). Nodes on
 # the layer store never do: the snapshotter says the layer is there, and
@@ -1483,7 +1483,7 @@ def Lf.gc.v2(+root: String) -> IO(Unit):
 # <root>/oci/tmp (one metadata write, no byte copied; the cache checked
 # its digest when it stored it) and renames that into <root>/oci with
 # its sidecar, as a fetched blob. The filler then reads only its own
-# name for the file, so the cache's hourly sweep or `vk8s cache prune`
+# name for the file, so the cache's expiry sweep or `vk8s cache prune`
 # removing the cache's name, before or during the unpack, takes nothing
 # from the fill; an automatic fill's drop (Lf.blob.drop) removes only
 # the filler's link. A link that cannot be made (the blob gone already,

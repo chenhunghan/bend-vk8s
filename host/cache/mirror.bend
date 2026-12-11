@@ -38,7 +38,7 @@ import ../../src/layers/tar.bend as T
 #
 # - The store is ~/.vk8s/cache/store (S.Store layout:
 #   <registry>/blobs/sha256/<ab>/<hex> and its .meta sidecar; tmp/ for
-#   fills). A hit records its last use; an hourly sweep removes what has
+#   fills). A hit records its last use; an expiry sweep removes what has
 #   not been used for 72 h (Store.ttl). `vk8s cache prune` empties it.
 #   A layer blob whose layer the shared layer store published is lapsed
 #   by the filler (Store.lapse; host/layers/fill.bend Lf.blob.lapse: its
@@ -49,7 +49,7 @@ import ../../src/layers/tar.bend as T
 #   machine's state (Fill.step), starts each fill's fetch, and tells each
 #   waiting connection what to do. It takes one event at a time as it
 #   comes (Chan.recv): a connection its acceptor took, a fill's progress,
-#   a prefetch, or the tick a second of its clock, so no event waits for
+#   a prefetch, or a timeout while waiting for a head, so no event waits for
 #   a polling round. A connection reads one request (Connection: close),
 #   serves a hit from the store at once (OciBlob.send: sendfile on
 #   Linux), or asks its main loop.
@@ -96,8 +96,6 @@ type MEv is Type:
   MGone{conn: U32}
   # a connection the acceptor took
   MConn{sock: Socket}
-  # a second went by
-  MTick{}
   # fetch this object before anyone asks (Pull.prefetch.v5)
   MPre{digest: String, blob: Bool, repo: String}
 
@@ -115,9 +113,9 @@ type MBack is Data:
 
 # A main loop's state: the fill machine's fills, the waiting
 # connections, the host's fills, the next connection id (also the fill
-# file's nonce), and when the store was last swept.
+# file's nonce), and when the next store sweep is due.
 type MSt is Data:
-  MSt{es: List<&2, F.Entry>, backs: List<&2, MBack>, fills: List<&2, MFill>, next: U32, swept: U32}
+  MSt{es: List<&2, F.Entry>, backs: List<&2, MBack>, fills: List<&2, MFill>, next: U32, due: U32}
 
 def Mir.hi(s: N.Size) -> U32:
   match s:
@@ -852,7 +850,7 @@ def Mir.act(a: F.Act, st: MSt, +ctx: MCtx, +c: MCfg, +inbox: Chan(MEv), +now: U3
     case F.Fetch{+d} MSt{es, bs, fs, +n, sw}:
       Mir.fetch.start(ctx, d, es, bs, fs, n, sw, c, inbox)
     case F.Commit{+d} MSt{es, bs, +fs, n, sw}:
-      IO.bind(Unit, MSt, Mir.commit.with(Mir.fills.find(fs, d), c, d, now), u => IO.pure(MSt, MSt{es, bs, Mir.fills.drop(fs, d), n, sw}))
+      IO.bind(Unit, MSt, Mir.commit.with(Mir.fills.find(fs, d), c, d, now), u => IO.pure(MSt, MSt{es, bs, Mir.fills.drop(fs, d), n, S.Store.after_fill(sw, now)}))
     case F.Discard{+d} MSt{es, bs, +fs, n, sw}:
       IO.bind(Unit, MSt, Mir.discard.with(Mir.fills.find(fs, d), c, d), u => IO.pure(MSt, MSt{es, bs, Mir.fills.drop(fs, d), n, sw}))
 
@@ -923,19 +921,9 @@ def Mir.sweep.due(due: Bool, st: MSt, +c: MCfg, +now: U32) -> IO(MSt):
     case True{} MSt{es, bs, fs, n, sw}:
       do IO<MSt>:
         IO.spawn(Unit, Mir.sweep(c, now))
-        return MSt{es, bs, fs, n, now}
+        return MSt{es, bs, fs, n, (now + 3600 : U32)}
     case False{} s:
       IO.pure(MSt, s)
-
-def Mir.swept(st: MSt) -> U32 & MSt:
-  match st:
-    case MSt{es, bs, fs, n, +sw}:
-      (sw, MSt{es, bs, fs, n, sw})
-
-def Mir.sweep.check(p: U32 & MSt, +c: MCfg, +now: U32) -> IO(MSt):
-  match p:
-    case (+sw, st):
-      Mir.sweep.due(U32.is_ge(now, sw) && U32.is_ge((now - sw : U32), 3600), st, c, now)
 
 def Mir.next(st: MSt) -> U32 & MSt:
   match st:
@@ -990,47 +978,59 @@ def Mir.ev(ev: MEv, st: MSt, +c: MCfg, +inbox: Chan(MEv), +now: U32) -> IO(MSt):
       Mir.step(Mir.drop_back(st, k), F.Gone{k}, MCtx{"", False{}}, c, inbox, now)
     case MConn{sock}:
       Mir.conn.start(Mir.next(st), sock, c, inbox)
-    case MTick{}:
-      do IO<MSt>:
-        s2 : MSt <- Mir.step(st, F.Tick{now}, MCtx{"", False{}}, c, inbox, now)
-        Mir.sweep.check(Mir.swept(s2), c, now)
     case MPre{+d, +b, +repo}:
       Mir.pre.start(Mir.next(st), d, b, repo, c, inbox, now)
 
-def Mir.loop.on(m: Maybe<&1, MEv>, st: MSt, +c: MCfg, +inbox: Chan(MEv), +now: U32, again: MSt -> IO(Unit)) -> IO(Unit):
+# Bound the inbox wait by the next sweep. Only active fills need the
+# one-second timeout check. Check elapsed time on arrivals too, so a busy
+# registry cannot starve the clock by keeping the inbox nonempty.
+def Mir.wait_ms(es: List<&2, F.Entry>, +ms: U32) -> U32:
+  match es:
+    case Nil{}:
+      ms
+    case Con{e, t}:
+      U32.min(ms, 1000)
+
+def Mir.timeout(tick: Bool, st: MSt, +c: MCfg, +inbox: Chan(MEv), +now: U32) -> IO(MSt):
+  match tick:
+    case True{}:
+      Mir.step(st, F.Tick{now}, MCtx{"", False{}}, c, inbox, now)
+    case False{}:
+      IO.pure(MSt, st)
+
+def Mir.loop.on(m: Poll<&1, &1, Maybe<&1, MEv>, Unit>, st: MSt, +c: MCfg, +inbox: Chan(MEv), +now: U32, again: MSt -> IO(Unit)) -> IO(Unit):
   match m:
-    case None{}:
+    case Ready{None{}}:
       IO.pure(Unit, Unit{})
-    case Some{ev}:
+    case Ready{Some{ev}}:
       IO.bind(MSt, Unit, Mir.ev(ev, st, c, inbox, now), again)
+    case Wait{u}:
+      again(st)
 
-# The main loop: one event at a time, as it comes (a connection, a
-# fill's progress, a prefetch, the clock's tick), so no event waits for
-# a polling round.
-def Mir.loop(n: Nat, +c: MCfg, +inbox: Chan(MEv), st: MSt) -> IO(Unit):
-  match n:
-    case 0n:
+def Mir.loop(n: Nat, +c: MCfg, +inbox: Chan(MEv), st: MSt, +prev: U32) -> IO(Unit):
+  match n st:
+    case 0n s:
       IO.pure(Unit, Unit{})
-    case 1n+k:
+    case 1n+k MSt{+es, bs, fs, id, +due}:
       do IO<Unit>:
-        m : Maybe<&1, MEv> <- Chan.recv(MEv, inbox)
+        m : Poll<&1, &1, Maybe<&1, MEv>, Unit> <- Chan.try_recv(MEv, inbox, Mir.wait_ms(es, S.Store.wait_ms(due, prev)))
         +now : U32 <- U.Lu.now()
-        Mir.loop.on(m, st, c, inbox, now, s2 => Mir.loop(k, c, inbox, s2))
+        s : MSt <- Mir.timeout(Bool.not(U32.is_eq(prev, now)), MSt{es, bs, fs, id, due}, c, inbox, now)
+        s2 : MSt <- Mir.sweep.due(U32.is_ge(now, due), s, c, now)
+        Mir.loop.on(m, s2, c, inbox, now, next => Mir.loop(k, c, inbox, next, now))
 
-def Mir.accepted(r: Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit>, +c: MCfg, +inbox: Chan(MEv),
+def Mir.accepted(r: Listener & Result<&1, &1, U32 & String, Socket>, +c: MCfg, +inbox: Chan(MEv),
   next: Listener -> IO(Unit)) -> IO(Unit):
   match r:
-    case (l, Ready{Done{sock}}):
+    case (l, Done{sock}):
       do IO<Unit>:
         Mir.tell(inbox, MConn{sock})
         next(l)
-    case (l, Ready{Fail{(code, msg)}}):
+    case (l, Fail{(code, msg)}):
       do IO<Unit>:
         Mir.say(c, "accept failed: " ++ msg)
         IO.sleep(100)
         next(l)
-    case (l, Wait{u}):
-      next(l)
 
 # Accepts connections and hands each to the main loop.
 def Mir.acceptor(n: Nat, l: Listener, +c: MCfg, +inbox: Chan(MEv)) -> IO(Unit):
@@ -1039,20 +1039,8 @@ def Mir.acceptor(n: Nat, l: Listener, +c: MCfg, +inbox: Chan(MEv)) -> IO(Unit):
       IO.pure(Unit, Unit{})
     case 1n+k:
       do IO<Unit>:
-        r : Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit> <- TCP.try_accept(l, 1000)
+        r : Listener & Result<&1, &1, U32 & String, Socket> <- TCP.accept(l)
         Mir.accepted(r, c, inbox, l2 => Mir.acceptor(k, l2, c, inbox))
-
-# The main loop's clock: a tick a second (late waiters get 504; the
-# hourly sweep).
-def Mir.ticker(n: Nat, +inbox: Chan(MEv)) -> IO(Unit):
-  match n:
-    case 0n:
-      IO.pure(Unit, Unit{})
-    case 1n+k:
-      do IO<Unit>:
-        IO.sleep(1000)
-        Mir.tell(inbox, MTick{})
-        Mir.ticker(k, inbox)
 
 # Starting
 # --------
@@ -1061,8 +1049,8 @@ def Mir.run(l: Listener, +c: MCfg) -> IO(Unit):
   do IO<Unit>:
     +inbox : Chan(MEv) <- Chan.new(MEv, 4096)
     IO.spawn(Unit, Mir.acceptor(Mir.forever(), l, c, inbox))
-    IO.spawn(Unit, Mir.ticker(Mir.forever(), inbox))
-    Mir.loop(Mir.forever(), c, inbox, MSt{[], [], [], 1, 0})
+    +now : U32 <- U.Lu.now()
+    Mir.loop(Mir.forever(), c, inbox, MSt{[], [], [], 1, now}, now)
 
 def Mir.listened(r: Result<&1, &1, U32 & String, Listener>, +c: MCfg) -> IO(Maybe<&1, Listener>):
   match r:

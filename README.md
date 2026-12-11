@@ -270,7 +270,9 @@ host").
 
 - There is no size cap. You decide when to free space.
 - A cached blob expires 72 hours (3 days) after its last use; every pull
-  served from the cache is a use. An hourly sweep removes expired blobs.
+  served from the cache is a use. The mirror sweeps expired
+  blobs hourly and schedules an earlier sweep 11 minutes after a fill.
+  A burst of fills keeps the earliest scheduled sweep.
 - An image is not kept twice. Once the shared layer store holds a layer,
   the cache drops that layer's compressed blob at the first sweep 10
   minutes later, unless a node asked the cache for it meanwhile (nodes on

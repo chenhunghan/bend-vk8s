@@ -3,6 +3,18 @@
 Each item is checked only with evidence: a commit, test output, or a
 conformance archive. Known divergences from vcluster are listed at the end.
 
+## Footprint work since 75863d7
+
+On 2026-12-11, a fresh arm64 VM on macOS with sleep disabled pulled
+flannel, kube-proxy and CoreDNS. The host mirror removed 56 expired files
+(28 blobs with their sidecars) after the first 11 minutes. Its cache
+directory fell from 86,276 to 116 KiB while the 118,628 KiB layer store
+and the three running pods remained. On the baseline the mirror still
+held 86,276 KiB at 11 minutes. The shorter schedule changes when space
+comes back. Both builds expire unused duplicates after the same grace.
+The mirror test passed 28 checks using the local TLS stub on isolated
+ports. The new deadline law is proposed in `laws/oci_store.bend`.
+
 ## 1. Gates
 
 - [x] `bend PROOF.bend` prints ALL PROOFS CHECK and `scripts/check.sh`

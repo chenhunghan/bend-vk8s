@@ -1,4 +1,6 @@
 import Base
+import ./oci_auth.bend as A
+import ../src/oci/store.bend as S
 import ../laws/oci_store.bend as L
 
 # Proofs of laws/oci_store.bend: every law computes on both sides.
@@ -205,4 +207,8 @@ def L.oci_store.lapse.sidecar_unreadable():
   {==}
 
 def L.oci_store.lapse.sweep():
+  {==}
+
+def L.oci_store.sweep.due(now):
+  %Equal.sym(Cmp, U32.cmp(now, now), EQ{}, A.Au.u32_refl(now)) : {S.Store.wait_ms.go(Cmp.is_le(_), now, now) == 0 : U32}
   {==}

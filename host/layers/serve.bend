@@ -618,20 +618,18 @@ def Ls.tell(+inbox: Chan(LsEv), ev: LsEv) -> IO(Unit):
     _ : Result<&1, &1, LsEv, Unit> <- Chan.send(LsEv, inbox, ev)
     return Unit{}
 
-def Ls.acceptor.got(r: Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit>, +inbox: Chan(LsEv),
+def Ls.acceptor.got(r: Listener & Result<&1, &1, U32 & String, Socket>, +inbox: Chan(LsEv),
   next: Listener -> IO(Unit)) -> IO(Unit):
   match r:
-    case (l, Ready{Done{sock}}):
+    case (l, Done{sock}):
       do IO<Unit>:
         Ls.tell(inbox, LsConn{sock})
         next(l)
-    case (l, Ready{Fail{(code, msg)}}):
+    case (l, Fail{(code, msg)}):
       do IO<Unit>:
         Ls.say("accept failed: " ++ msg)
         IO.sleep(100)
         next(l)
-    case (l, Wait{u}):
-      next(l)
 
 # Accepts connections and hands each to the main loop.
 def Ls.acceptor(n: Nat, l: Listener, +inbox: Chan(LsEv)) -> IO(Unit):
@@ -640,7 +638,7 @@ def Ls.acceptor(n: Nat, l: Listener, +inbox: Chan(LsEv)) -> IO(Unit):
       IO.pure(Unit, Unit{})
     case 1n+p:
       do IO<Unit>:
-        r : Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit> <- TCP.try_accept(l, 1000)
+        r : Listener & Result<&1, &1, U32 & String, Socket> <- TCP.accept(l)
         Ls.acceptor.got(r, inbox, l2 => Ls.acceptor(p, l2, inbox))
 
 # Automatic gc
