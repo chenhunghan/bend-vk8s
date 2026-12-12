@@ -881,10 +881,19 @@ def Fill.rec.lines.v2(ls: List<&2, String>) -> Maybe<&2, Rec>:
     case _:
       None{}
 
+# Select the parser before splitting the text. Bool.pick evaluates
+# both arguments, including both String.lines traversals on every Usage.
+def Fill.rec.version(v1: Bool, s: String) -> Maybe<&2, Rec>:
+  match v1:
+    case True{}:
+      Fill.rec.v1.of(Fill.rec.parse(s))
+    case False{}:
+      Fill.rec.lines.v2(String.lines(s))
+
 # A record of version 2, or of version 1 (its usage None); None for
 # any other text.
 def Fill.rec.parse.v2(+s: String) -> Maybe<&2, Rec>:
-  Bool.pick(Maybe<&2, Rec>, String.starts_with(s, "layer-meta 1\n"), Fill.rec.v1.of(Fill.rec.parse(s)), Fill.rec.lines.v2(String.lines(s)))
+  Fill.rec.version(String.starts_with(s, "layer-meta 1\n"), s)
 
 def Fill.rec.layer(m: Maybe<&2, Rec>) -> Maybe<&2, Y.Layer>:
   match m:

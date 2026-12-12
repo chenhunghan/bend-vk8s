@@ -14,6 +14,7 @@ import ../src/guest/plan.bend as PL
 import ../src/layers/pack.bend as K
 import ../src/layers/place.bend as PC
 import ./gsys.bend as GS
+import ./bin_file.bend as BF
 import ../src/guest/sysop.bend as SO
 
 # The node's containerd proxy snapshotter (docs/GOAL.md section 10,
@@ -233,14 +234,26 @@ def Snapd.read.close(p: File & Result<&1, &1, U32 & String, String>) -> IO(Strin
         File.close(f)
         return ""
 
+# File.read allocates its whole limit up front. Size the open file
+# (the path can be replaced during a fill), keeping the old 64 MiB
+# cap for state and as a fallback if fstat is unavailable. Keep a
+# 4 KiB floor for the sysfs disk serial, which can report size zero.
+def Snapd.read.sized(pair: File & BF.BinFile.Res(U32)) -> IO(String):
+  match pair:
+    case (f, r):
+      do IO<String>:
+        size : U32 = Result.default(&1, &1, U32 & String, U32, r, 67108864)
+        p : File & Result<&1, &1, U32 & String, String> <- File.read(f, U32.min(U32.max(size, 4096), 67108864))
+        Snapd.read.close(p)
+
 def Snapd.read.go(r: Result<&1, &1, U32 & String, File>) -> IO(String):
   match r:
     case Fail{e}:
       IO.pure(String, "")
     case Done{f}:
       do IO<String>:
-        p : File & Result<&1, &1, U32 & String, String> <- File.read(f, 67108864)
-        Snapd.read.close(p)
+        pair : File & BF.BinFile.Res(U32) <- BF.BinFile.size(f)
+        Snapd.read.sized(pair)
 
 def Snapd.read(+path: String) -> IO(String):
   do IO<String>:
@@ -389,12 +402,13 @@ def Snapd.found(cleanup: Bool, +root: String) -> IO(List<&2, String>):
     case False{}:
       IO.pure(List<&2, String>, Nil{})
 
-def Snapd.uses.said(us: List<&2, S.LUse>) -> String:
+# As for Stat, avoid writing one log line per successful poll.
+def Snapd.uses.log(us: List<&2, S.LUse>, c: String) -> IO(Unit):
   match us:
-    case Con{S.LUse{c, s, n}, t}:
-      "recorded"
-    case _:
-      "no record, measuring"
+    case Con{h, t}:
+      IO.pure(Unit, Unit{})
+    case Nil{}:
+      Snapd.say("usage of " ++ c ++ ": no record, measuring")
 
 # The usage recorded for the shared layer a Usage call names (its
 # record's copy in the node; none when it has none, Spb.uses).
@@ -406,7 +420,7 @@ def Snapd.uses(+pl: PC.Place, +m: Maybe<&2, B.SpProbe>) -> IO(List<&2, S.LUse>):
       do IO<List<&2, S.LUse>>:
         text : String <- Snapd.read(PC.Place.path(pl, Maybe.default(&2, String, LF.Fill.rec.mount.v3(c), d)))
         +us : List<&2, S.LUse> = B.Spb.uses(Some{B.SpProbe{c, d}}, text)
-        Snapd.say("usage of " ++ c ++ ": " ++ Snapd.uses.said(us))
+        Snapd.uses.log(us, c)
         return us
 
 # The pack

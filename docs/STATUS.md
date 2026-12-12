@@ -5,6 +5,16 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+The snapshotter sizes reads from the open file. Small layer records
+now request a 4 KiB buffer instead of 64 MiB. This adds an fstat and
+reduces the allocation request. Resident memory remains unmeasured.
+Successful recorded Usage polls skip a log write. Selecting the record
+parser before splitting lines reduced median CPU time from 6.80 to
+4.99 ms for 512 version 2 parses (ten native runs per revision,
+alternating in pairs against 3470105, including process startup).
+This measures parsing alone. The 26 layers_fill tests and its kernel
+verdict passed. The full proof run stopped at the local memory guard.
+
 [Identical file data within a layer](ref/layers-compress.md) now
 shares compressed blocks after an exact byte comparison. A kube-proxy
 layer saved 1,492 KiB. The duplicate tests passed with both codecs

@@ -57,6 +57,13 @@ def X.chains(ls: List<&2, Y.Layer>) -> String:
     case Con{l, t}:
       Y.Layer.chain(l) ++ ";" ++ X.chains(t)
 
+def X.record(m: Maybe<&2, F.Rec>) -> String:
+  match m:
+    case None{}:
+      "<none>"
+    case Some{r}:
+      F.Fill.rec.render.of(r)
+
 def main() -> IO(Unit):
   do IO<Unit>:
     check("blocks past 4 GiB", N.Size.show(F.Fill.blocks(N.Size{0, 4294967295})), "4294967296")
@@ -64,6 +71,13 @@ def main() -> IO(Unit):
     check("zero blocks", X.plan(F.Fill.plan("/t", List.replicate(U32, 1024n, 0))), "ok")
     check("part of a block", X.plan(F.Fill.plan("/t", List.replicate(U32, 100n, 1))), "fail tar: unexpected end of archive")
     check("skip a member", F.Fill.show(F.Fill.act(T.SSkip{T.Tar.start(), N.Size{0, 1025}}, N.Size{0, 512}, "/t")), "head 2048")
+    +digest : String = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    +fields : String = "\nchain " ++ digest ++ "\ndiff " ++ digest ++ "\nparent \nlast-use 1\n"
+    +old : String = "layer-meta 1" ++ fields ++ "holder n1/a\n"
+    +new : String = "layer-meta 2" ++ fields ++ "size 5368709120\ninodes 70000\nholder n1/a\n"
+    check("Usage accepts legacy records", X.record(F.Fill.rec.parse.v2(old)), old)
+    check("Usage keeps 64-bit sizes", X.record(F.Fill.rec.parse.v2(new)), new)
+    check("Usage rejects truncated records", X.record(F.Fill.rec.parse.v2("layer-meta 2" ++ fields)), "<none>")
     check("record round trip", X.layer(F.Fill.rec.parse(F.Fill.rec.render(F.Fill.rec.new("sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "", 1763337600)))),
       "layer-meta 1\nchain sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\ndiff sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nparent \nlast-use 1763337600\n")
     check("record path", X.opt(F.Fill.rec.path("/home/u/.vk8s", "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")),
