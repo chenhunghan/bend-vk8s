@@ -34,11 +34,12 @@ caches, 16 MiB for xz-1m and 32 MiB for the base image. Compression
 workspaces are additional. Set `SQFSTAR_PROCESSORS` to change the
 default of two workers.
 
-New shared layers use Zstd level 2 when libzstd is available. The
+New shared layers use Zstd level 3 when libzstd is available. The
 [28-layer comparison](ref/footprint-2026-12-11.md#shared-layer-compression)
-saved 2.16 MiB with about 22 ms more total writer CPU. All decoded
-data and metadata matched. Existing images and the LZ4 fallback stay
-unchanged.
+saved another 1.17 MiB over level 2. Initial writes took 54 ms more
+CPU in total. The temporary compression workspace grew by 256 KiB.
+All decoded data and metadata matched. Existing images and the LZ4
+fallback stay unchanged.
 
 For smaller role images set `VK8S_ROLE_COMPRESSION=xz` (256 KiB blocks)
 or `xz-1m` (1 MiB blocks) during the guest build. The

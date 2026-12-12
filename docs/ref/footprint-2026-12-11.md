@@ -497,6 +497,28 @@ released at the end of the file. The store can continue to read older
 images. Savings apply to newly written Zstd layers. We have no new
 whole-cluster measurements with this change.
 
+On December 12 we compared levels 2 and 3 using the same 28 tars.
+Level 2 reproduced the files in the 128 KiB XZ role trial below.
+The role codec is independent of the shared layer codec. All 28
+level 3 images had the same decoded pseudo-file SHA-256 as level 2.
+Writer times are medians of six alternating trials per level. Reader
+CPU is the median of eight runs per level of unsquashfs with one
+worker and a 32 MiB cache, sending each pseudo-file to /dev/null.
+
+| Zstd level | SquashFS bytes | Writer CPU | Elapsed write | Reader CPU |
+|---|---:|---:|---:|---:|
+| 2 | 88,317,952 | 1.310 s | 1.016 s | 0.322 s |
+| 3 | 87,093,248 | 1.364 s | 1.053 s | 0.319 s |
+
+We selected level 3 for new images. It saved 1.17 MiB. Reader times
+were close. In a separate libzstd 1.6.0 test on 128 KiB chunks of
+the uncompressed layer tars, peak ZSTD_sizeof_CCtx grew from 648,216
+to 910,360 bytes. Level 4 saved a further 1.45 MiB in the writer but
+used 1,565,720 bytes of context and took longer to decode the chunks.
+Level 15 produced 75,767,808 bytes and consumed 13.576 seconds of
+writer CPU in a single trial. These offline tests do not establish
+a change in whole-cluster memory or CPU.
+
 ### Service timer slack experiment
 
 Two fresh VMs ran sequentially with one build of the host and guest.
@@ -615,3 +637,17 @@ and resolved the Kubernetes service to 10.96.0.1. All three system
 pods stayed Ready with zero restarts. The whole-pack run used 24.7%
 less host physical memory, 18.1% less CPU and 36.2% less allocated
 disk than the original baseline. The 80% target remains open.
+
+### Smaller XZ role blocks, 2026-12-12
+
+We repeated the whole-pack run with 128 KiB XZ role blocks, keeping
+256 KiB read-ahead and the same observer. Both disks passed read-back
+against the source tree. We also checked the decoded file hashes,
+paths, modes, owners and timestamps against the Zstd build. Directory
+encoding sizes differed. Node used 60,272 KiB and control-plane used
+61,648 KiB. Total disk use fell from 276.6 to 253.4 MiB. Physical
+memory rose from 1,003 to 1,017 MiB and CPU from 7.826% to 8.108% of
+one core. A fresh pod got an IPv4 address and resolved the Kubernetes
+service after 30 API reads. The three system pods had zero restarts.
+We kept the existing role options. Both runs used Zstd level 2 for
+the shared layers.
