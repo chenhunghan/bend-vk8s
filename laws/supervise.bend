@@ -88,3 +88,19 @@ law supervise.args_of:
   {[S.Sup.args_of([S.Svc{"containerd", "/c", ["x"], "/l", 3, 0, 0n}, S.Svc{"host-sockets", "/h", ["host-sockets", "/a", "100"], "/l", 4, 0, 0n}], "host-sockets"),
     S.Sup.args_of([S.Svc{"containerd", "/c", ["x"], "/l", 3, 0, 0n}], "host-sockets")]
    == [["host-sockets", "/a", "100"], []] : List<&2, +List<String>>}
+
+# Proposed: guest executable cache trimming runs once and skips stopped services.
+law supervise.asset_due.container:
+  for +tick: U32
+  {S.Sup.asset_due(False{}, tick) == False{} : Bool}
+law supervise.asset_due.machine:
+  for +tick: U32
+  {S.Sup.asset_due(True{}, tick) == U32.is_eq(tick, 120) : Bool}
+law supervise.assets.empty:
+  for +dir: String
+  {S.Sup.assets([], dir) == [] : +List<String>}
+law supervise.assets.stopped:
+  for +prog: String
+  for +dir: String
+  for +rest: +List<String>
+  {S.Sup.asset.one(S.Svc{"", prog, [], "", 0, 0, 0n}, dir, rest) == rest : +List<String>}

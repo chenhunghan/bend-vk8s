@@ -27,6 +27,7 @@
 #ifdef __linux__
 #include <sys/ioctl.h>
 #include <sys/mount.h>
+#include <sys/statvfs.h>
 #include <linux/fs.h>
 #endif
 
@@ -255,6 +256,33 @@ Term gsys_fitrim_run(Env e, Term* f, IoWork* w) {
 }
 #endif
 
+// A hint for a guest asset only. Linux keeps mapped pages, including
+// currently executing code. The descriptor must be on a read-only mount.
+#ifdef CID(Gsys.advise_unused)
+static void gsys_advise_unused_call(IoWork* w) {
+  GsysJob* j = (GsysJob*)w->data;
+#ifdef __linux__
+  int fd = open(j->path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+  if (fd < 0) { j->code = (u32)errno; return; }
+  struct stat st;
+  struct statvfs fs;
+  if (fstat(fd, &st) || fstatvfs(fd, &fs)) j->code = (u32)errno;
+  else if (!S_ISREG(st.st_mode) || !(fs.f_flag & ST_RDONLY)) j->code = EINVAL;
+  else {
+    j->code = (u32)posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+    if (!j->code) j->count = (u64)st.st_size;
+  }
+  close(fd);
+#else
+  j->code = ENOSYS;
+#endif
+}
+
+Term gsys_advise_unused_run(Env e, Term* f, IoWork* w) {
+  return gsys_job_run(e, f, w, gsys_advise_unused_call);
+}
+#endif
+
 // Gsys.drain(path): reads a regular file to its end and drops the bytes
 // (what tar to /dev/null did: the file is then in the page cache), on a
 // helper thread: the bytes read, as (high, low). Never through a
@@ -315,6 +343,9 @@ static void __attribute__((constructor)) gsys_use(void) {
 #endif
 #ifdef CID(Gsys.fitrim)
   io_eff(CID(Gsys.fitrim), gsys_fitrim_run);
+#endif
+#ifdef CID(Gsys.advise_unused)
+  io_eff(CID(Gsys.advise_unused), gsys_advise_unused_run);
 #endif
 #ifdef CID(Gsys.drain)
   io_eff(CID(Gsys.drain), gsys_drain_run);

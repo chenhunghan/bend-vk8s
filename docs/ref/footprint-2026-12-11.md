@@ -360,3 +360,51 @@ adapter is local to the experiment. The build scripts use the normal
 apart from its Mach-O UUID and ad hoc signature. The full Linux host
 was not tested. Linux cross-build checks used the CLI suite as input
 for both arm64 and amd64.
+
+### Releasing unused executable pages
+
+Two diagnostic boots used a private initramfs with a helper alongside
+PID 1. Both used the size-optimized host, local VMM, two vCPUs and
+`VK8S_GOMAXPROCS=1`. Each ran alone. The helper is absent from the
+normal guest and the final ten-minute sample.
+
+First, the helper alternated normal scheduling with CPU 0 affinity
+for kine, kube-apiserver, kube-controller-manager and kube-scheduler.
+It changed all 23 threads of these four services and left the other
+processes alone. Over four 118-second host windows, CPU measured
+8.203%, 9.347%, 8.144% and 6.728% of one core respectively. The
+corresponding 121-second guest interrupt counts were 141,331,
+106,004, 138,470 and 88,949. The CPU results were inconsistent, so
+vk8s keeps normal CPU affinity.
+
+Second, a helper used mincore to count resident pages of the guest
+executables. SquashFS decompresses a block at a time even when a
+daemon only needs one page of it. POSIX_FADV_DONTNEED on these files
+reduced residency from 289,400 to 199,636 KiB immediately. Roughly
+five minutes later 224,624 KiB were resident. Host physical footprint
+went from 1,077 to 1,021 and then 1,027 MiB. CPU during those short
+windows went from 7.728% to 12.084% and then 7.618%. A separate hint
+on the backing block devices showed no additional benefit.
+
+The rebuilt guest issues a single round of hints at supervisor tick
+120. Only running services with executables under the guest binary
+directory are eligible. The Linux effect requires a regular file on
+a read-only mount and refuses final symlinks. The operations run one
+at a time in the background. The pass skips container nodes. The
+regular reclaim and refault guard continue unchanged.
+
+| Ten-minute awake window | Before this pass | With this pass |
+|---|---:|---:|
+| Physical footprint | 1,091 MiB | 1,043 MiB |
+| Guest Cached | 506,212 KiB | 458,440 KiB |
+| CPU, one core | 8.210% | 7.616% |
+| Allocated disk | 285,796 KiB | 285,708 KiB |
+
+The host, VM settings, kernel and role assets were unchanged. The new
+base image grew by 4 KiB. VMM RSS fell from 1,027,872 to 980,320 KiB
+between seconds 130 and 146 after create. Each build has one sample.
+The 48 MiB footprint difference agrees with the cache measurements.
+The CPU and disk differences need repeated trials. After the new
+sample, /readyz succeeded, all three system pods were Running with
+zero restarts, and ten consecutive lists of /api/v1/pods succeeded.
+These checks do not measure throughput under load.

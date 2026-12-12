@@ -218,3 +218,28 @@ def Sup.args_of(svcs: +List<Svc>, +name: String) -> +List<String>:
       Nil{}
     case Con{+s, t}:
       Sup.args_of.pick(String.eq(Sup.name(s), name), s, Sup.args_of(t, name))
+
+# SquashFS fills whole blocks on a code fault. Once startup settles,
+# release unused pages of the running services' read-only executables.
+# A single pass avoids evicting code repeatedly during normal operation.
+def Sup.asset_due(machine: Bool, tick: U32) -> Bool:
+  machine && U32.is_eq(tick, 120)
+
+def Sup.asset.keep(active: Bool, +prog: String, rest: +List<String>) -> +List<String>:
+  match active:
+    case True{}:
+      Con{prog, rest}
+    case False{}:
+      rest
+
+def Sup.asset.one(s: Svc, +dir: String, rest: +List<String>) -> +List<String>:
+  match s:
+    case Svc{n, +prog, args, log, +pid, r, due}:
+      Sup.asset.keep(Bool.not(U32.is_zero(pid)) && String.starts_with(prog, dir ++ "/") && Bool.not(String.contains(prog, "/../")), prog, rest)
+
+def Sup.assets(svcs: +List<Svc>, +dir: String) -> +List<String>:
+  match svcs:
+    case Nil{}:
+      Nil{}
+    case Con{s, t}:
+      Sup.asset.one(s, dir, Sup.assets(t, dir))

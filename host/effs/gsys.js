@@ -14,3 +14,4 @@ io_eff(CID(Gsys.umount), function (target, flags) { return GSYS_ENOSYS; });
 io_eff(CID(Gsys.settime), function (seconds) { return GSYS_ENOSYS; });
 io_eff(CID(Gsys.fitrim), function (path) { return io_fail(GSYS_ENOSYS); });
 io_eff(CID(Gsys.drain), function (path) { return io_fail(GSYS_ENOSYS); });
+io_eff(CID(Gsys.advise_unused), function (path) { return io_fail(GSYS_ENOSYS); });

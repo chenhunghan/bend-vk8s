@@ -133,3 +133,15 @@ def L.supervise.without():
 
 def L.supervise.args_of():
   {==}
+
+def L.supervise.asset_due.container(tick):
+  {==}
+
+def L.supervise.asset_due.machine(tick):
+  {==}
+
+def L.supervise.assets.empty(dir):
+  {==}
+
+def L.supervise.assets.stopped(prog, dir, rest):
+  {==}

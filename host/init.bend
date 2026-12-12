@@ -912,6 +912,26 @@ def Init.request(classic: Bool, +c: P.Cfg, +svcs: +List<S.Svc>) -> IO(+List<S.Sv
     +text : String <- Init.read(P.Plan.requests_dir() ++ "/request")
     Init.request.go(String.is_empty(String.trim(text)), text, classic, c, svcs)
 
+# Queue one advisory operation at a time off the supervision loop.
+# Missing assets and unsupported kernels leave the normal cache intact.
+def Init.assets.release(paths: +List<String>) -> IO(Unit):
+  match paths:
+    case Nil{}:
+      IO.pure(Unit, Unit{})
+    case Con{+path, rest}:
+      do IO<Unit>:
+        _ : Result<&1, &1, U32 & String, U32 & U32> <- GS.Gsys.advise_unused(path)
+        Init.assets.release(rest)
+
+def Init.assets(due: Bool, +svcs: +List<S.Svc>) -> IO(Unit):
+  match due:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
+      do IO<Unit>:
+        IO.spawn(Unit, Init.assets.release(S.Sup.assets(svcs, P.Plan.bin())))
+        return Unit{}
+
 # PID 1's life after boot: every second reap, then restart what is due,
 # then serve a host request if one waits; the power button shuts the
 # cluster down.
@@ -1167,6 +1187,7 @@ def Init.supervise(n: Nat, +container: Bool, +classic: Bool, +c: P.Cfg, +cp: Boo
         +s6 : +List<S.Svc> <- Init.trim.go(trim, s5)
         +s7 : +List<S.Svc> <- Init.clock.go(machine && U32.is_eq((tick % P.Plan.clock_every_ticks() : U32), 0), s6)
         +s8 : +List<S.Svc> <- Init.fstrim.go(machine && P.Plan.fstrim_due(tick), s7)
+        Init.assets(S.Sup.asset_due(machine, tick), s8)
         +m2 : P.Mem <- Init.mem(machine, tick, m, chan)
         +s9 : +List<S.Svc> <- Init.netpol(Init.netpol.vm, P.Plan.data(), s8)
         Init.supervise.go(stop, container, s9, Init.supervise(p, container, classic, c, cp, n2, (tick + 1 : U32), m2, chan, s9))
