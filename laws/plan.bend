@@ -1470,3 +1470,15 @@ law plan.daemon_args.api:
 law plan.daemon_args.controller:
   for +args: +List<String>
   {P.Plan.daemon_args("kube-controller-manager", args) == args : +List<String>}
+
+# Proposed: the cache size is only needed after the guard permits reclaim.
+law plan.reclaim.skip_backoff:
+  {P.Plan.reclaim.prepare(P.Guard{P.Gauge{True{}, 1000, 900}, True{}, 9000, 2, False{}},
+      P.Gauge{True{}, 4000, 3800}, Some{9100})
+    == P.Decided{P.Turn{P.Guard{P.Gauge{True{}, 4000, 3800}, True{}, 9100, 1, False{}}, P.Rest{}}} : P.Reclaim}
+law plan.reclaim.measure_after_backoff:
+  {P.Plan.reclaim.prepare(P.Guard{P.Gauge{True{}, 1000, 900}, True{}, 9000, 1, False{}},
+      P.Gauge{True{}, 4000, 3800}, Some{9100})
+    == P.MeasureCache{P.Guard{P.Gauge{True{}, 4000, 3800}, True{}, 9100, 0, False{}}} : P.Reclaim}
+law plan.stat_value.first_malformed:
+  {P.Plan.stat_value("unrelated 7\nkey bad\nkey 123\n", "key") == None{} : Maybe<&2, U32>}

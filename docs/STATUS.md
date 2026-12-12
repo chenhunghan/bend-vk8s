@@ -5,6 +5,18 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+PID 1 skips /proc/meminfo when reclaim is ineligible. It reads
+only the first 512 bytes of /proc/stat for memory chores and stops
+parsing counters after the first match. An isolated native check of
+200 decisions (100 eligible, 100 in backoff) used 12.65 ms median
+process CPU against 28.25 ms at 85ab9c2 across four runs each.
+The fixture used saved file-cache and refault counters with synthetic
+padding. This excludes guest IO and measures a chore that runs only
+once per 30 seconds. The 67 plan tests and the plan kernel verdict
+passed, including three proposed laws for the read decision and
+malformed counters. An offline IO fixture observed one meminfo read
+across the last two backoff ticks.
+
 Role packaging streams selected assets directly to sqfstar. On the
 cached v1.36.6 arm64 inputs this skips staging 956,666,589 bytes of
 regular files across six sets. The largest set is 336,751,962 bytes.

@@ -116,11 +116,11 @@ the write to memory.reclaim took. PID 1 no longer runs it
 (`Plan.idle_reclaim` and its law stay as written):
 
 - Every 30 s, at tick 15 of 30 (`Plan.reclaim_due`; fstrim keeps tick 0
-  of 600), PID 1 reads /proc/stat, /proc/vmstat and /proc/meminfo with
-  Bend's file effects. `Plan.reclaim_turn` decides from them and from
-  the last run's state, which PID 1 keeps in its own memory (no /run
-  files). The idle test, the amount, the 2560-page refault limit and the
-  120-run back-off are as before.
+  of 600), PID 1 reads the first 512 bytes of /proc/stat for its
+  aggregate CPU line and reads /proc/vmstat. `Plan.reclaim.sample`
+  advances the guard. Only `MeasureCache` requires reading /proc/meminfo.
+  `Plan.reclaim.measured` then calculates the amount. The idle test,
+  amount, 2560-page refault limit and 120-run backoff are unchanged.
 - The refault baseline moves and the back-off counts down on every run,
   idle or busy, so refaults of a busy window are not charged to the next
   idle run. The first run after boot only takes the baseline.

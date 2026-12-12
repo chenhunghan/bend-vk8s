@@ -749,3 +749,12 @@ def L.plan.daemon_args.api(args):
 
 def L.plan.daemon_args.controller(args):
   {==}
+
+def L.plan.reclaim.skip_backoff():
+  {==}
+
+def L.plan.reclaim.measure_after_backoff():
+  {==}
+
+def L.plan.stat_value.first_malformed():
+  {==}

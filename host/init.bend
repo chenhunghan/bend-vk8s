@@ -246,19 +246,22 @@ def Init.read.close(p: File & Result<&1, &1, U32 & String, String>) -> IO(String
         File.close(f)
         return ""
 
-def Init.read.go(r: Result<&1, &1, U32 & String, File>) -> IO(String):
+def Init.read.go(r: Result<&1, &1, U32 & String, File>, max: U32) -> IO(String):
   match r:
     case Fail{e}:
       IO.pure(String, "")
     case Done{f}:
       do IO<String>:
-        p : File & Result<&1, &1, U32 & String, String> <- File.read(f, 1048576)
+        p : File & Result<&1, &1, U32 & String, String> <- File.read(f, max)
         Init.read.close(p)
 
-def Init.read(+path: String) -> IO(String):
+def Init.read.limit(+path: String, max: U32) -> IO(String):
   do IO<String>:
     r : Result<&1, &1, U32 & String, File> <- File.open(path, "r")
-    Init.read.go(r)
+    Init.read.go(r, max)
+
+def Init.read(+path: String) -> IO(String):
+  Init.read.limit(path, 1048576)
 
 # A program whose output PID 1 captures (SO.Sysop.captured: kubeadm,
 # which prints its bootstrap token) writes it to the file out, which PID
@@ -1013,14 +1016,27 @@ def Init.mem.turned(t: P.Turn, +c: P.Gauge, +chan: Chan(P.Chore)) -> IO(P.Mem):
         Init.chore(ch, chan)
         return P.Mem{g, c}
 
+# Only the aggregate CPU line is needed. Its ten decimal counters fit
+# in the first 512 bytes, regardless of how many per-CPU lines follow.
+def Init.mem.cpu() -> IO(String):
+  Init.read.limit("/proc/stat", 512)
+
+def Init.mem.measured(r: P.Reclaim, +c: P.Gauge, +chan: Chan(P.Chore)) -> IO(P.Mem):
+  match r:
+    case P.Decided{turn}:
+      Init.mem.turned(turn, c, chan)
+    case P.MeasureCache{next}:
+      do IO<P.Mem>:
+        mi : String <- Init.read("/proc/meminfo")
+        Init.mem.turned(P.Plan.reclaim.measured(P.MeasureCache{next}, mi), c, chan)
+
 def Init.mem.reclaim.go(m: P.Mem, +chan: Chan(P.Chore)) -> IO(P.Mem):
   match m:
     case P.Mem{g, c}:
       do IO<P.Mem>:
-        stat : String <- Init.read("/proc/stat")
+        stat : String <- Init.mem.cpu()
         vm : String <- Init.read("/proc/vmstat")
-        mi : String <- Init.read("/proc/meminfo")
-        Init.mem.turned(P.Plan.reclaim_step(g, stat, vm, mi), c, chan)
+        Init.mem.measured(P.Plan.reclaim.sample(g, stat, vm), c, chan)
 
 # Every 30 s (P.Plan.reclaim_due), page cache goes back when the node is
 # idle and the refault guard allows it.
@@ -1035,7 +1051,7 @@ def Init.mem.compact.go(m: P.Mem, +chan: Chan(P.Chore)) -> IO(P.Mem):
   match m:
     case P.Mem{g, c}:
       do IO<P.Mem>:
-        stat : String <- Init.read("/proc/stat")
+        stat : String <- Init.mem.cpu()
         +now : P.Gauge = P.Plan.gauge(stat)
         Init.chore(P.Plan.compact_turn(c, now), chan)
         return P.Mem{g, now}
@@ -1059,7 +1075,7 @@ def Init.mem(+machine: Bool, +tick: U32, +m: P.Mem, +chan: Chan(P.Chore)) -> IO(
 # The state the memory chores start from: the compaction window opens now.
 def Init.mem.start() -> IO(P.Mem):
   do IO<P.Mem>:
-    stat : String <- Init.read("/proc/stat")
+    stat : String <- Init.mem.cpu()
     return P.Plan.mem_init(stat)
 
 def Init.cert_timer.go(due: Bool, cp: Bool, +c: P.Cfg, +svcs: +List<S.Svc>) -> IO(+List<S.Svc>):

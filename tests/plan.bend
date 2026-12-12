@@ -175,6 +175,17 @@ def T.write_of(ss: +List<P.Step>, +path: String) -> String:
     case Con{+st, t}:
       T.write_of.step(st, path, T.write_of(t, path))
 
+def T.needs_cache(r: P.Reclaim) -> Bool:
+  match r:
+    case P.MeasureCache{g}:
+      True{}
+    case P.Decided{turn}:
+      False{}
+
+def T.cache_window(busy: U32, idle: U32, b: U32, vm: String) -> Bool:
+  T.needs_cache(P.Plan.reclaim.sample(P.Guard{P.Gauge{True{}, 1000, 900}, True{}, 9000, b, False{}},
+    "cpu " ++ U32.show(busy) ++ " 0 100 " ++ U32.show(idle) ++ " 0 0 0 0 0 0\ncpu0 12 0 30 100\n", vm))
+
 def main() -> IO(Unit):
   do IO<Unit>:
     T.check("add_sans on the real kubeadm config puts the SAN first",
@@ -285,6 +296,13 @@ def main() -> IO(Unit):
       Bool.and(Bool.and(P.Plan.fstrim_due(600), P.Plan.fstrim_due(1800)), Bool.not(Bool.or(P.Plan.fstrim_due(1), P.Plan.fstrim_due(601)))))
     T.check("every VM mounts its data disk where fstrim trims it",
       String.eq(P.Plan.data(), "/var/lib/vcluster"))
+    T.check("missing refault counter skips meminfo", Bool.not(T.cache_window(100, 5800, 0, "pgscan_file 200\n")))
+    T.check("malformed first counter stays missing", Bool.not(T.cache_window(100, 5800, 0,
+      "workingset_refault_file invalid\nworkingset_refault_file 9100\n")))
+    T.check("busy window skips meminfo", Bool.not(T.cache_window(1000, 4900, 0, "workingset_refault_file 9100\n")))
+    T.check("backoff skips meminfo", Bool.not(T.cache_window(100, 5800, 2, "workingset_refault_file 9100\n")))
+    T.check("last backoff tick requests meminfo", T.cache_window(100, 5800, 1, "workingset_refault_file 9100\n"))
+    T.check("refault spike skips meminfo", Bool.not(T.cache_window(100, 5800, 0, "workingset_refault_file 12000\n")))
     T.check("idle reclaim writes the root cgroup's memory.reclaim, file pages only",
       String.contains(P.Plan.idle_reclaim_script(), "\"${k}K swappiness=0\" > /sys/fs/cgroup/memory.reclaim"))
     T.check("idle reclaim needs a busy share under 10% of the window",

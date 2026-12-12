@@ -2344,20 +2344,20 @@ def Plan.idle_between(prev: Gauge, now: Gauge) -> Bool:
 # (/proc/vmstat "workingset_refault_file 123", /proc/meminfo
 # "Active(file):   456 kB"); None when no line has it or it is not a
 # number.
-def Plan.stat_value.at(hit: Bool, +ws: List<&2, String>, rest: Maybe<&2, U32>) -> Maybe<&2, U32>:
-  match hit:
-    case True{}:
+# Stop at the first matching key even if its value is malformed.
+# Passing the rest of the scan as an argument would evaluate it eagerly.
+def Plan.stat_value.scan(ls: List<&2, String>, +key: String, hit: Bool, ws: List<&2, String>) -> Maybe<&2, U32>:
+  match ls hit:
+    case _ True{}:
       U32.read(Plan.nth(ws, 1n))
-    case False{}:
-      rest
+    case Nil{} False{}:
+      None{}
+    case Con{l, t} False{}:
+      +next = Plan.words(l)
+      Plan.stat_value.scan(t, key, String.eq(Plan.nth(next, 0n), key), next)
 
 def Plan.stat_value.go(ls: List<&2, String>, +key: String) -> Maybe<&2, U32>:
-  match ls:
-    case Nil{}:
-      None{}
-    case Con{l, t}:
-      +ws = Plan.words(l)
-      Plan.stat_value.at(String.eq(Plan.nth(ws, 0n), key), ws, Plan.stat_value.go(t, key))
+  Plan.stat_value.scan(ls, key, False{}, [])
 
 def Plan.stat_value(text: String, +key: String) -> Maybe<&2, U32>:
   Plan.stat_value.go(String.lines(text), key)
@@ -2368,7 +2368,8 @@ def Plan.refaults(vmstat: String) -> Maybe<&2, U32>:
 
 # The page cache, Active(file) + Inactive(file), in KiB (/proc/meminfo).
 def Plan.file_kib(+meminfo: String) -> Maybe<&2, U32>:
-  Plan.madd(Plan.stat_value(meminfo, "Active(file):"), Plan.stat_value(meminfo, "Inactive(file):"))
+  +ls = String.lines(meminfo)
+  Plan.madd(Plan.stat_value.go(ls, "Active(file):"), Plan.stat_value.go(ls, "Inactive(file):"))
 
 # What a chore asks PID 1 to do: nothing, print a note on the console,
 # or write text to a kernel file in the background (the chore worker).
@@ -2410,13 +2411,6 @@ def Plan.reclaim.amount(file: Maybe<&2, U32>) -> Chore:
     case Some{+k}:
       Plan.reclaim.amount.go(U32.is_ge(k, U32.add(Plan.cache_keep_kib(), Plan.reclaim_min_kib())), k)
 
-def Plan.reclaim.act(go: Bool, file: Maybe<&2, U32>) -> Chore:
-  match go:
-    case True{}:
-      Plan.reclaim.amount(file)
-    case False{}:
-      Rest{}
-
 def Plan.backoff.dec(zero: Bool, +b: U32) -> U32:
   match zero:
     case True{}:
@@ -2447,13 +2441,38 @@ def Plan.reclaim.blind(warned: Bool) -> Chore:
     case False{}:
       Note{Plan.reclaim_blind_note()}
 
-def Plan.reclaim.with(rf: Maybe<&2, U32>, +idle: Bool, +now: Gauge, +seen: Bool, +prev: U32, +b: U32, +blind: Bool, file: Maybe<&2, U32>) -> Turn:
+# The cache size affects only an eligible turn. Advance the guard
+# first so PID 1 can omit /proc/meminfo during busy windows and backoff.
+type Reclaim is Data:
+  Decided{turn: Turn}
+  MeasureCache{next: Guard}
+
+def Plan.reclaim.need(go: Bool, next: Guard) -> Reclaim:
+  match go:
+    case True{}:
+      MeasureCache{next}
+    case False{}:
+      Decided{Turn{next, Rest{}}}
+
+def Plan.reclaim.with(rf: Maybe<&2, U32>, +idle: Bool, +now: Gauge, +seen: Bool, +prev: U32, +b: U32, +blind: Bool) -> Reclaim:
   match rf:
     case None{}:
-      Turn{Guard{now, False{}, 0, b, True{}}, Plan.reclaim.blind(blind)}
+      Decided{Turn{Guard{now, False{}, 0, b, True{}}, Plan.reclaim.blind(blind)}}
     case Some{+r}:
       +b2 = Plan.backoff.next(Plan.reclaim.spike(seen, prev, r), b)
-      Turn{Guard{now, True{}, r, b2, False{}}, Plan.reclaim.act(idle && seen && U32.is_zero(b2), file)}
+      Plan.reclaim.need(idle && seen && U32.is_zero(b2), Guard{now, True{}, r, b2, False{}})
+
+def Plan.reclaim.prepare(g: Guard, +now: Gauge, rf: Maybe<&2, U32>) -> Reclaim:
+  match g:
+    case Guard{cpu, seen, prev, b, blind}:
+      Plan.reclaim.with(rf, Plan.idle_between(cpu, now), now, seen, prev, b, blind)
+
+def Plan.reclaim.finish(r: Reclaim, file: Maybe<&2, U32>) -> Turn:
+  match r:
+    case Decided{turn}:
+      turn
+    case MeasureCache{next}:
+      Turn{next, Plan.reclaim.amount(file)}
 
 # One reclaim run (every Plan.reclaim_every_ticks ticks, idle or not).
 # The refault baseline moves and the back-off counts down on every run,
@@ -2463,13 +2482,21 @@ def Plan.reclaim.with(rf: Maybe<&2, U32>, +idle: Bool, +now: Gauge, +seen: Bool,
 # older kernel, or a garbled /proc/vmstat) nothing is reclaimed and PID 1
 # says so once (review F2).
 def Plan.reclaim_turn(g: Guard, +now: Gauge, rf: Maybe<&2, U32>, file: Maybe<&2, U32>) -> Turn:
-  match g:
-    case Guard{cpu, seen, prev, b, blind}:
-      Plan.reclaim.with(rf, Plan.idle_between(cpu, now), now, seen, prev, b, blind, file)
+  Plan.reclaim.finish(Plan.reclaim.prepare(g, now, rf), file)
+
+def Plan.reclaim.sample(g: Guard, stat: String, vmstat: String) -> Reclaim:
+  Plan.reclaim.prepare(g, Plan.gauge(stat), Plan.refaults(vmstat))
+
+def Plan.reclaim.measured(r: Reclaim, meminfo: String) -> Turn:
+  match r:
+    case Decided{turn}:
+      turn
+    case MeasureCache{next}:
+      Plan.reclaim.finish(MeasureCache{next}, Plan.file_kib(meminfo))
 
 # The same, from the texts of /proc/stat, /proc/vmstat and /proc/meminfo.
 def Plan.reclaim_step(g: Guard, stat: String, vmstat: String, meminfo: String) -> Turn:
-  Plan.reclaim_turn(g, Plan.gauge(stat), Plan.refaults(vmstat), Plan.file_kib(meminfo))
+  Plan.reclaim.measured(Plan.reclaim.sample(g, stat, vmstat), meminfo)
 
 def Plan.compact_path() -> String:
   "/proc/sys/vm/compact_memory"
