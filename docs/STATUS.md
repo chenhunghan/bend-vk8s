@@ -5,6 +5,23 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+The native image mirror caps each transfer and hash buffer at 128 KiB,
+down from 1 MiB. A transfer shorter than that allocates only its range.
+Linux plain sends use sendfile with no data buffer. On macOS arm64,
+five alternating runs per build of the native tests/oci_blob_echo.bend
+server against a single loopback client gave the following median
+server peak RSS (wait4). The client checked SHA-256 and file contents.
+
+| Plain fetch | f9f8025 | Smaller buffers |
+| --- | ---: | ---: |
+| 65,537 bytes | 5,920 KiB | 5,920 KiB |
+| 8 MiB + 13 bytes | 6,976 KiB | 6,080 KiB |
+
+This measures the transfer process only. The short check
+`OCI_BLOB_QUICK=1 bash tests/oci_blob.sh` covers TLS, plain TCP, a
+short range, partial buffers and an early disconnect on loopback.
+The default test still crosses the 4 GiB boundary.
+
 The local guest disables the single API server's unused version-skew
 proxy unless the caller sets feature gates. A ten-minute sample removed
 120 peer storage operations. [Measurements and cache tradeoffs](ref/footprint-control-plane.md)

@@ -84,9 +84,9 @@ int (*oci_tls_has)(int fd);
 int (*oci_tls_read)(int fd, char* buf, int cap, short* evts, u32* code);
 int (*oci_tls_write)(int fd, const char* buf, int len, short* evts, u32* code);
 
-// The buffer of one transfer, and the most it moves before it steps
-// aside.
-#define OCB_BUF    (1 << 20)
+// Up to eight full TLS records per buffer. The amount a transfer may
+// move before yielding is independent of its buffer size.
+#define OCB_BUF    (128u << 10)
 #define OCB_TURN   (16u << 20)
 #define OCB_MAX_FD 65536
 
@@ -324,7 +324,7 @@ typedef struct {
   int         fill;   // bytes in buf, not yet written
   u32         code;
   const char* text;
-  char        buf[OCB_BUF];
+  char        buf[];
 } OcbFetch;
 
 static Term ocb_fetch_end(Env e, IoWork* w) {
@@ -342,7 +342,7 @@ static Term ocb_fetch_more(Env e, IoWork* w) {
   void*     md   = ocb_sum_of(m->file);
   u64       turn = 0;
   while (m->code == 0 && (m->left > 0 || m->fill > 0)) {
-    if (m->fill == OCB_BUF || m->left == 0) {
+    if (m->fill == (int)OCB_BUF || m->left == 0) {
       m->code = ocb_put(m->file, md, m->buf, (u64)m->fill);
       m->fill = 0;
       continue;
@@ -352,7 +352,7 @@ static Term ocb_fetch_more(Env e, IoWork* w) {
       // TLS session may hold decrypted bytes the socket no longer shows.
       return io_wait_on(w, 0, 0, io_tick(), ocb_fetch_more);
     }
-    int   room = OCB_BUF - m->fill;
+    int   room = (int)OCB_BUF - m->fill;
     int   cap  = m->left < (u64)room ? (int)m->left : room;
     short evts;
     u32   code;
@@ -379,11 +379,13 @@ static Term ocb_fetch_more(Env e, IoWork* w) {
 
 // OciBlob.fetch(blob, sock, head, hi, lo, ms)
 Term ocb_fetch_run(Env e, Term* f, IoWork* w) {
-  OcbFetch* m = io_mem(malloc(sizeof *m));
+  u64 left = ((u64)(u32)f[3] << 32) | (u64)(u32)f[4];
+  // Each read is bounded by both remaining bytes and unused buffer space.
+  OcbFetch* m = io_mem(malloc(sizeof *m + (left < OCB_BUF ? (size_t)left : OCB_BUF)));
   w->data  = (char*)m;
   m->file  = (int)io_hand_v(f[0]);
   m->sock  = (int)io_hand_v(f[1]);
-  m->left  = ((u64)(u32)f[3] << 32) | (u64)(u32)f[4];
+  m->left  = left;
   m->idle  = (u32)f[5];
   m->until = m->idle != 0 ? io_until(m->idle) : 0;
   m->fill  = 0;
@@ -476,7 +478,7 @@ typedef struct {
   int         off;    // of them, sent
   u32         code;
   const char* text;
-  char        buf[OCB_BUF];
+  char        buf[];
 } OcbSend;
 
 static Term ocb_send_end(Env e, IoWork* w) {
@@ -583,15 +585,22 @@ static Term ocb_send_more(Env e, IoWork* w) {
 
 // OciBlob.send(sock, file, off_hi, off_lo, len_hi, len_lo, ms)
 Term ocb_send_run(Env e, Term* f, IoWork* w) {
-  OcbSend* m = io_mem(malloc(sizeof *m));
+  int sock = (int)io_hand_v(f[0]);
+  int tls = ocb_is_tls(sock);
+  u64 left = ((u64)(u32)f[4] << 32) | (u64)(u32)f[5];
+  size_t cap = left < OCB_BUF ? (size_t)left : OCB_BUF;
+#ifdef __linux__
+  if (!tls) cap = 0;  // ocb_send_file uses sendfile throughout.
+#endif
+  OcbSend* m = io_mem(malloc(sizeof *m + cap));
   w->data  = (char*)m;
-  m->sock  = (int)io_hand_v(f[0]);
+  m->sock  = sock;
   m->file  = (int)io_hand_v(f[1]);
   m->at    = ((u64)(u32)f[2] << 32) | (u64)(u32)f[3];
-  m->left  = ((u64)(u32)f[4] << 32) | (u64)(u32)f[5];
+  m->left  = left;
   m->idle  = (u32)f[6];
   m->until = m->idle != 0 ? io_until(m->idle) : 0;
-  m->tls   = ocb_is_tls(m->sock);
+  m->tls   = tls;
   m->len   = 0;
   m->off   = 0;
   m->code  = 0;

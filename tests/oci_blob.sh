@@ -15,6 +15,9 @@
 # - a stream that ends early fails the fetch (ECONNRESET);
 # - peak RSS (VmHWM, Linux only) grows by less than 64 MiB.
 #
+# OCI_BLOB_QUICK=1 exercises short ranges and a partial final buffer
+# with an 8 MiB + 13 byte source. The default retains the 4 GiB crossing.
+#
 # It prints the throughput of each transfer (client and server on one
 # machine, so the client's cost is in it). Needs bend, clang, openssl,
 # perl, python3, sha256sum (or shasum). Prints PASS/FAIL lines; exits 1 on any
@@ -88,9 +91,14 @@ ossl x509 -req -in "$tmp/server.csr" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" -CAc
   -days 2 -out "$tmp/server.pem" -extfile "$tmp/server.ext"
 if [ -s "$tmp/server.pem" ]; then pass "certificate"; else cat "$tmp/openssl.log"; fail "certificate"; exit 1; fi
 
-echo "== source ($gib GiB, sparse)"
 half=524288
 total=$((gib * 1073741824))
+len=$((2097152 + 13))
+if [ "${OCI_BLOB_QUICK:-0}" = 1 ]; then
+  total=$((8 * 1048576 + 13))
+  len=65537
+fi
+echo "== source ($total bytes, sparse)"
 four=4294967296
 src="$tmp/src.bin"
 dd if=/dev/zero of="$src" bs=1 count=0 seek="$total" 2>/dev/null
@@ -103,7 +111,10 @@ else
   off=$((total / 2 - 7))
 fi
 put $((total / half - 1)) 1
-len=$((2097152 + 13))
+if [ "${OCI_BLOB_QUICK:-0}" = 1 ]; then
+  put $((off / half)) 2
+  printf 'partial block' | dd of="$src" bs=1 seek=$((total - 13)) conv=notrunc 2>/dev/null
+fi
 check "the source is $total bytes" test "$(size "$src")" = "$total"
 want=$(sha "$src")
 echo "sha256 $want"
