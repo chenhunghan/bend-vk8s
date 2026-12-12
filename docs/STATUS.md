@@ -5,12 +5,16 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
-VM guests now ask Linux to release cached compressed layer bytes
-once at tick 120. In a [single awake run](ref/footprint-2026-12-11.md#releasing-compressed-layer-buffers-2026-12-12)
-with VK8S_GOMAXPROCS=1, host physical memory was 1,003 MiB, CPU
-was 7.826% of one core and allocated disk was 276.6 MiB. A fresh pod
-started and resolved DNS after the idle window. The 80% reductions
-and a current market lead remain unverified.
+The [latest two-vCPU awake sample](ref/footprint-2026-12-11.md#snapshotter-method-dispatch)
+with VK8S_GOMAXPROCS=1 used 1,010 MiB of host physical memory,
+7.653% of one core and 275.8 MiB of allocated disk. A fresh pod
+started and resolved DNS after the idle window. The [one-vCPU trial](ref/footprint-2026-12-11.md#cpu-count-and-guest-processes-2026-12-12)
+used less CPU and halved node capacity. The 80% reductions and a
+current market lead remain unverified.
+
+VM guests ask Linux to [release cached compressed layer bytes](ref/footprint-2026-12-11.md#releasing-compressed-layer-buffers-2026-12-12)
+once at tick 120. The snapshotter now parses each RPC method once
+for the pull timer and request handler.
 
 PID 1 skips /proc/meminfo when reclaim is ineligible. It reads
 only the first 512 bytes of /proc/stat for memory chores and stops

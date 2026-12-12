@@ -651,3 +651,72 @@ one core. A fresh pod got an IPv4 address and resolved the Kubernetes
 service after 30 API reads. The three system pods had zero restarts.
 We kept the existing role options. Both runs used Zstd level 2 for
 the shared layers.
+
+### CPU count and guest processes, 2026-12-12
+
+Two fresh standalone VMs ran sequentially at fc4ca90 with the same
+size-optimized host, local bend-vmm 4c07f9d, Zstd role disks, SQLite,
+2048 MiB, VK8S_GOMAXPROCS=1 and VK8S_IDLE_SLEEP=0. Both boots used
+a private initramfs with a procfs observer. Each host sample began
+120 seconds after CoreDNS rolled out and lasted 600 seconds. The
+layer store used 85,164 KiB in each home.
+
+| vCPUs | Host physical MiB | One core | Allocated MiB | Median time for ten pod lists |
+|---|---:|---:|---:|---:|
+| 2 | 1,011 | 7.518% | 276.1 | 0.273 s |
+| 1 | 1,008 | 6.025% | 275.5 | 0.275 s |
+
+Each guest recorded process user and system ticks in /proc/PID/stat
+at 165 and 725 seconds, a 560-second interval inside the host sample.
+The table reports their deltas in seconds and the last proportional
+set size from smaps_rollup in KiB. Process CPU excludes child
+processes and hosting overhead.
+
+| Process | 2 vCPUs CPU s | 1 vCPU CPU s | 2 vCPUs PSS KiB | 1 vCPU PSS KiB |
+|---|---:|---:|---:|---:|
+| kube-apiserver | 6.84 | 6.16 | 209,352 | 204,776 |
+| kine | 5.33 | 4.91 | 35,188 | 34,988 |
+| kubelet | 4.33 | 3.99 | 61,477 | 61,374 |
+| kube-controller-manager | 2.43 | 2.29 | 71,648 | 71,412 |
+| containerd | 1.83 | 1.59 | 39,561 | 40,738 |
+| vk8s snapshotter | 1.17 | 1.01 | 7,980 | 8,137 |
+| PID 1 | 0.64 | 0.60 | 4,435 | 4,068 |
+
+Guest context switches fell from 848,733 to 727,649 and softirq
+CPU time from 4.66 to 0.16 seconds. Both runs passed /readyz,
+30 API reads and a fresh pod IPv4 and DNS check. The three system
+pods showed zero restarts. Kubernetes reported one CPU on the
+smaller node. The single observation of 19.9% lower host CPU comes
+with half the node capacity. To try that tradeoff on a light workload,
+use `VK8S_GOMAXPROCS=1 vk8s create demo --cpus 1 --memory 2048 --connect=false`.
+The measurement also disabled automatic sleep.
+
+### Snapshotter method dispatch
+
+The pull timer and request handler now share one parsed RPC method
+and the name used in logs. The lookup matches the suffix once after
+checking the service path. A native benchmark cycled through Prepare,
+Usage and Stat for 12,000 dispatches, checking the busy flag, method
+and name. Across ten alternating runs per build with one Bend thread,
+median process CPU fell from 12.57 ms to 3.79 ms. This excludes gRPC,
+protobuf decoding, state lookups and disk IO. The stripped arm64
+guest executable shrank from 10,383,816 to 10,381,928 bytes. The base
+SquashFS image stayed at 11,616 KiB.
+
+A final two-vCPU run used the rebuilt guest and the ordinary initramfs
+without the observer. Other settings matched the CPU count trial.
+The snapshotter logged 40 Prepare, 24 Mounts, 28 List and one Commit
+call through the fresh pod check. The node was Ready, all three system
+pods had zero restarts, /readyz and 30 API reads succeeded, and the pod
+got an IPv4 address and resolved the Kubernetes service to 10.96.0.1.
+
+| Ten-minute awake window | Original baseline | Rebuilt guest | Reduction |
+|---|---:|---:|---:|
+| Host physical memory | 1,332 MiB | 1,010 MiB | 24.2% |
+| CPU, one core | 9.555% | 7.653% | 19.9% |
+| Allocated disk | 433.9 MiB | 275.8 MiB | 36.4% |
+
+The rebuilt guest includes the earlier footprint changes and uses
+the opt-in Go scheduling limit. These are single measurements. The
+two-vCPU trials before and after the dispatch change show no clear
+reduction in whole-cluster CPU from that change.

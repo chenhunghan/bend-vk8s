@@ -1017,13 +1017,6 @@ def Snapd.call(mm: Maybe<&2, B.SpMeth>, +name: String, t0: Nat, msg: List<&2, U3
     case Some{m}:
       Snapd.decoded(B.Spb.request.v2(m, msg), name, t0, k, evs, c, sn)
 
-def Snapd.take(call: R.GCall, +evs: Chan(SnEv), +c: SnCfg, sn: S.Sn) -> IO(S.Sn):
-  match call:
-    case R.GCall{+method, md, msg, ms, k}:
-      do IO<S.Sn>:
-        t0 : Nat <- IO.now()
-        Snapd.call(B.Spb.method(method), String.drop(method, 44n), t0, msg, k, evs, c, sn)
-
 # No wait: the kept asks (src/layers/ask.bend Ask.later.*.v4)
 # -----------------------------------------------------------
 
@@ -1068,30 +1061,33 @@ def Snapd.fills.start(as: List<&2, A.Ask>) -> IO(Unit):
         Snapd.say("the pull is over: " ++ Nat.show(List.length(&2, A.Ask, as)) ++ " asks to " ++ host ++ ":" ++ U32.show(port))
         IO.spawn(Unit, Snapd.fills(as, host))
 
-def Snapd.call.busy(call: R.GCall) -> Bool:
-  match call:
-    case R.GCall{+method, md, msg, ms, k}:
-      B.Spb.busy.v7(B.Spb.method(method))
-
-# A call: with asks kept, a busy one starts the quiet again.
-def Snapd.called(busy: Bool, call: R.GCall, +evs: Chan(SnEv), +c: SnCfg, sn: S.Sn, +l: A.Later) -> IO(S.Sn & A.Later):
+# With asks kept, a busy call restarts the quiet timer before dispatch.
+def Snapd.restart(busy: Bool, +evs: Chan(SnEv), l: A.Later) -> IO(A.Later):
   match busy:
     case True{}:
-      do IO<S.Sn & A.Later>:
+      do IO<A.Later>:
         +l2 : A.Later = A.Ask.later.busy.v4(l)
         Snapd.arm(A.Ask.later.pending.v4(l2), A.Ask.later.gen.v4(l2), evs)
-        sn2 : S.Sn <- Snapd.take(call, evs, c, sn)
-        return (sn2, l2)
+        return l2
     case False{}:
+      IO.pure(A.Later, l)
+
+def Snapd.called(call: R.GCall, +evs: Chan(SnEv), +c: SnCfg, sn: S.Sn, l: A.Later) -> IO(S.Sn & A.Later):
+  match call:
+    case R.GCall{+method, md, msg, ms, k}:
       do IO<S.Sn & A.Later>:
-        sn2 : S.Sn <- Snapd.take(call, evs, c, sn)
-        return (sn2, l)
+        +route : B.SpRoute = B.Spb.route(method)
+        +m : Maybe<&2, B.SpMeth> = B.SpRoute.method(route)
+        l2 : A.Later <- Snapd.restart(B.Spb.busy.v7(m), evs, l)
+        t0 : Nat <- IO.now()
+        sn2 : S.Sn <- Snapd.call(m, B.SpRoute.name(route), t0, msg, k, evs, c, sn)
+        return (sn2, l2)
 
 # One event: the state and the kept asks that follow.
 def Snapd.event(ev: SnEv, +evs: Chan(SnEv), +c: SnCfg, +sn: S.Sn, +l: A.Later) -> IO(S.Sn & A.Later):
   match ev:
-    case EvCall{+call}:
-      Snapd.called(Snapd.call.busy(call), call, evs, c, sn, l)
+    case EvCall{call}:
+      Snapd.called(call, evs, c, sn, l)
     case EvAsked{op, name, t0, k}:
       do IO<S.Sn & A.Later>:
         sn2 : S.Sn <- Snapd.resume(op, name, t0, k, evs, c, sn)

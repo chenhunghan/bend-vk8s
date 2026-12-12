@@ -88,20 +88,58 @@ def Spb.service() -> String:
   "/containerd.services.snapshots.v1.Snapshots/"
 
 def Spb.meth.of(+n: String) -> Maybe<&2, SpMeth>:
-  Bool.pick(Maybe<&2, SpMeth>, String.eq(n, "Prepare"), Some{SmPrepare{}},
-  Bool.pick(Maybe<&2, SpMeth>, String.eq(n, "View"), Some{SmView{}},
-  Bool.pick(Maybe<&2, SpMeth>, String.eq(n, "Mounts"), Some{SmMounts{}},
-  Bool.pick(Maybe<&2, SpMeth>, String.eq(n, "Commit"), Some{SmCommit{}},
-  Bool.pick(Maybe<&2, SpMeth>, String.eq(n, "Remove"), Some{SmRemove{}},
-  Bool.pick(Maybe<&2, SpMeth>, String.eq(n, "Stat"), Some{SmStat{}},
-  Bool.pick(Maybe<&2, SpMeth>, String.eq(n, "Update"), Some{SmUpdate{}},
-  Bool.pick(Maybe<&2, SpMeth>, String.eq(n, "List"), Some{SmList{}},
-  Bool.pick(Maybe<&2, SpMeth>, String.eq(n, "Usage"), Some{SmUsage{}},
-  Bool.pick(Maybe<&2, SpMeth>, String.eq(n, "Cleanup"), Some{SmCleanup{}}, None{}))))))))))
+  match n:
+    case "Stat":
+      Some{SmStat{}}
+    case "Usage":
+      Some{SmUsage{}}
+    case "Prepare":
+      Some{SmPrepare{}}
+    case "View":
+      Some{SmView{}}
+    case "Mounts":
+      Some{SmMounts{}}
+    case "Commit":
+      Some{SmCommit{}}
+    case "Remove":
+      Some{SmRemove{}}
+    case "Update":
+      Some{SmUpdate{}}
+    case "List":
+      Some{SmList{}}
+    case "Cleanup":
+      Some{SmCleanup{}}
+    case _:
+      None{}
+
+# The timer and the request handler need the same method. Keep the
+# suffix for diagnostics, including calls to an unknown service.
+type SpRoute is Data:
+  SpRoute{method: Maybe<&2, SpMeth>, name: String}
+
+def SpRoute.method(route: SpRoute) -> Maybe<&2, SpMeth>:
+  match route:
+    case SpRoute{m, n}:
+      m
+
+def SpRoute.name(route: SpRoute) -> String:
+  match route:
+    case SpRoute{m, n}:
+      n
+
+def Spb.route.of(valid: Bool, +name: String) -> SpRoute:
+  match valid:
+    case True{}:
+      SpRoute{Spb.meth.of(name), name}
+    case False{}:
+      SpRoute{None{}, name}
+
+def Spb.route(+path: String) -> SpRoute:
+  Spb.route.of(String.starts_with(path, Spb.service()), String.drop(path, 44n))
 
 # The method a call's :path names, None for any other.
 def Spb.method(+path: String) -> Maybe<&2, SpMeth>:
-  Bool.pick(Maybe<&2, SpMeth>, String.starts_with(path, Spb.service()), Spb.meth.of(String.drop(path, 44n)), None{})
+  SpRoute.method(Spb.route(path))
 
 # Requests
 # --------
