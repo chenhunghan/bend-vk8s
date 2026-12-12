@@ -200,3 +200,30 @@ blobs. Builds, mixed-store checks and regressions ran concurrently.
 The small differences in CPU, memory and elapsed time need further
 trials. See the [writer measurements](layers-compress.md) for CPU
 during image creation and compatibility tests.
+
+## Disk budget after stripping the CNI plugins
+
+An 80% reduction from 432.5 MiB leaves 86.5 MiB for the entire awake
+installation. A shared executable for the six Kubernetes tools alone
+cannot close the gap with the other assets held fixed.
+
+For an optimistic estimate, omit kubelet, kubeadm, kubectl,
+kube-apiserver, kube-controller-manager and kube-scheduler entirely.
+Also omit all four CNI plugins, the shared image store, data disks,
+filesystem metadata and allocation padding. On the local arm64 builds
+the remaining files already total 88.61 MiB.
+
+| Component | Bytes |
+|---|---:|
+| Host executable after local symbol removal | 11,879,888 |
+| Alpine kernel | 10,424,832 |
+| Base image | 11,960,320 |
+| Initramfs | 1,359,872 |
+| containerd, its runc shim, runc, ctr, pause tar, kube-router, kine and etcdctl | 57,294,515 |
+
+The last row sums the stored data block lengths in the node and control
+plane SquashFS regular-file inodes, excluding fragments and stripping
+the raw-block flag. The other rows use file lengths. These figures
+combine local builds for budgeting. They do not measure a new cluster.
+Even a shared Kubernetes build would need additional reductions in the
+runtime and boot images to meet the target.

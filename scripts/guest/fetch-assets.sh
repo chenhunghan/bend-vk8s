@@ -126,16 +126,25 @@ tar -xzf "$x/full$sfx.tgz" -C "$x/loft"
 tar -xzf "$x/loft/release/kubernetes-$K8S-$arch.tar.gz" -C "$x/loft/node"
 tar -xjf "$x/gvisor$sfx.tbz" -C "$x/gvisor"
 tar -xzf "$x/krouter$sfx.tgz" -C "$x/krouter" kube-router
-"$strip_tool" --strip-all "$x/krouter/kube-router" "$x/loft/release/konnectivity-server" \
-  "$x/gvisor"/{runsc,containerd-shim-runsc-v1,gvisor-bin/gvisor_sentry,gvisor-bin/runsc-netgofer}
-[ -d "$b/images" ] && mv "$b/images" "$x/images"
-rm -rf "$b" && mkdir -p "$b"
-cp "$x"/loft/release/{kine,etcd,etcdctl,etcdutl,kube-apiserver,kube-controller-manager,kube-scheduler,konnectivity-server} "$b/"
 n=$x/loft/node/release
-cp "$n"/{kubelet,kubeadm,kubectl,containerd,containerd-shim-runc-v2,runc,ctr,pause-image.tar} "$b/"
-mkdir -p "$b/cni/bin" && cp "$n"/cni/bin/{bridge,host-local,loopback,portmap} "$b/cni/bin/"
-cp "$x/gvisor/runsc" "$x/gvisor/containerd-shim-runsc-v1" "$b/"
-cp -R "$x/gvisor/gvisor-bin" "$b/" && rm -f "$b/gvisor-bin/checkpointgofer" "$b/gvisor-bin/runsc-metric-server"
-cp "$x/krouter/kube-router" "$b/" && chmod +x "$b/kube-router"
+cni=("$n"/cni/bin/{bridge,host-local,loopback,portmap})
+"$strip_tool" --strip-all "${cni[@]}" "$x/krouter/kube-router" "$x/loft/release/konnectivity-server" \
+  "$x/gvisor"/{runsc,containerd-shim-runsc-v1,gvisor-bin/gvisor_sentry,gvisor-bin/runsc-netgofer}
+# Stage by renaming within out/assets. Copying these extracted files
+# wrote the whole role set a second time before cleanup. Finish staging
+# before touching a working set so a missing input leaves it usable.
+stage=$x/bin
+mkdir -p "$stage/cni/bin"
+mv "$x"/loft/release/{kine,etcd,etcdctl,etcdutl,kube-apiserver,kube-controller-manager,kube-scheduler,konnectivity-server} "$stage/"
+mv "$n"/{kubelet,kubeadm,kubectl,containerd,containerd-shim-runc-v2,runc,ctr,pause-image.tar} "$stage/"
+mv "${cni[@]}" "$stage/cni/bin/"
+mv "$x"/gvisor/{runsc,containerd-shim-runsc-v1,gvisor-bin} "$stage/"
+rm -f "$stage/gvisor-bin/checkpointgofer" "$stage/gvisor-bin/runsc-metric-server"
+mv "$x/krouter/kube-router" "$stage/"
+chmod +x "$stage/kube-router"
+mkdir -p "$K8S$sfx"
+if [ -d "$b/images" ]; then mv "$b/images" "$x/images"; fi
+rm -rf "$b"
+mv "$stage" "$b"
 if [ -d "$x/images" ]; then mv "$x/images" "$b/images"; fi
 echo "assets in $w/$b:"; ls "$b"

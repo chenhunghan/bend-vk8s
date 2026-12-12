@@ -175,6 +175,24 @@ are `202612112037_sonobuoy_8351cff5-2a6b-43f5-9560-d50a7ef6a374.tar.gz`
 (standalone) and `202612112038_sonobuoy_535d697b-237b-4af5-8922-cb53109e0dd9.tar.gz`
 (classic). The shipped asset manifest still pins the previous release.
 
+A later offline check found DWARF in the four bundled CNI plugins.
+Guest assembly now strips bridge, host-local, loopback and portmap in
+the verified private extraction. It also moves the selected assets into
+a staging directory on the same filesystem, avoiding a second copy.
+`tests/guest_fetch.py` exercises both layouts with miniature archives
+and verifies that a missing tool leaves the previous set and images intact.
+
+For the pinned v1.36.6 inputs, all eight plugins retained their ELF
+program headers, entry points and loadable bytes outside the ELF header.
+The table measures just the four plugins per architecture, packed with
+`scripts/guest/mksqfs.sh` using one worker. The earlier conformance
+results predate this change. The new plugins have not been boot-tested.
+
+| Arch | Plugin image before (KiB) | After (KiB) | Reduction |
+|---|---:|---:|---:|
+| arm64 | 9,380 | 4,292 | 54.2% |
+| amd64 | 10,160 | 4,776 | 53.0% |
+
 With the read-ahead cap and snapshotter changes, the ten-minute awake
 sample measured 1174 MiB memory, 4.680% of a core and 332.8 MiB disk.
 Relative to 75863d7 those are 10.3%, 1.8% and 23.0% lower. CPU varied
