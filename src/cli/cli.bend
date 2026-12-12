@@ -2098,6 +2098,15 @@ def Cli.go_flags(setting: String, +flags: +List<String>) -> +List<String>:
     case _:
       flags
 
+# Only forward a literal opt-in. A restore has no kernel command line.
+def Cli.pin_flags(setting: String, +flags: +List<String>) -> +List<String>:
+  match setting:
+    case "1":
+      +present = String.contains(" " ++ Cli.cmdline_of(flags), " VK8S_PIN_SERVICES=")
+      Cli.cmdline_add(flags, Bool.pick(String, present, "", " VK8S_PIN_SERVICES=1"))
+    case _:
+      flags
+
 def Cli.port_word(dflt: Bool, +name: String, +v: U32) -> String:
   match dflt:
     case True{}:

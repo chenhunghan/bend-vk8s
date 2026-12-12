@@ -875,3 +875,67 @@ Kubernetes service. This comparison covers all changes since the
 original build. The VMM and observer also differ from the earlier
 loop read-ahead trial, so the numbers cannot isolate the effect of
 the new parser on VM idle CPU or memory.
+
+### Service CPU affinity, 2026-12-13
+
+We tried grouping busy system services on one virtual CPU while keeping
+two available for workloads. Each trial used one fresh macOS arm64 VM,
+two vCPUs, 2,048 MiB, Kubernetes v1.36.6, SQLite, Zstd role disks,
+`VK8S_GOMAXPROCS=1` and `VK8S_IDLE_SLEEP=0`. The builds used the small
+host and guest options and local bend-vmm 61be8f9.
+
+#### Choosing services
+
+A temporary guest probe switched the CPU masks of running threads in
+four successive 150-second idle windows. It allowed both CPUs in the
+first and last windows and only CPU 0 in the middle two. The probe
+checked each mask after setting it. Each row used a separate boot of
+77226e3. The numbers are percentages of one host core.
+
+| Selected services | Both | CPU 0 | CPU 0 | Both |
+|---|---:|---:|---:|---:|
+| API server, controller manager, scheduler, kubelet and kine | 7.360 | 6.606 | 6.446 | 7.553 |
+| Same group without the API server | 7.173 | 7.093 | 7.106 | 7.240 |
+| Only API server and kine | 7.293 | 7.000 | 7.033 | 7.533 |
+
+The five-service trial showed the largest CPU reduction. Two batches
+of ten pod lists took over a second with the five services pinned.
+The two-service trial also saw slow requests after restoring the full
+mask. The trials do not establish the cause. The VMM reported only
+MMIO exits during the sampled windows. Exit counts varied even
+between windows with the same mask.
+
+#### Cold boots with and without pinning
+
+The guest now applies the optional mask when PID 1 starts or restarts
+a selected service. A temporary thread calls sched_setaffinity and
+posix_spawn, then exits. PID 1 and subsequent unrelated children keep
+their original masks. Failure to create the thread or set its mask
+allows the service to start without the requested placement.
+
+Two fresh homes used identical binaries and an ordinary initramfs,
+first with `VK8S_PIN_SERVICES=1` and then with it unset. After a
+120-second delay from CoreDNS rollout we measured four 150-second
+idle windows. After each window we checked /readyz and timed 30 pod
+lists via kubectl. These checks fall outside the idle samples. The
+table uses mean CPU for the VMM, image cache and layer server, host
+physical memory and allocated disk at the end of window four, and
+latencies across 120 requests per boot.
+
+| Service pinning | CPU, one core | Physical MiB | Disk MiB | Median ms | p95 ms | Max ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Off | 7.520% | 953 | 274.8 | 27 | 35 | 303 |
+| On | 6.460% | 980 | 275.2 | 27 | 32 | 356 |
+
+Pinning saved 14.1% of idle CPU in this pair. Memory was 27 MiB
+higher at the end of the pinned run. The two sets of fixed files
+each took 175,964 KiB. The isolated homes differed by 368 KiB.
+Each run had two pod lists over 100 ms. These are single runs with
+periodic reads. They do not measure throughput under load or replace
+the continuous ten-minute measurements above.
+
+A diagnostic pod with hostPID read the CPU masks of all threads of
+the five services, containerd and PID 1. Only the selected services
+had CPU 0 alone, and only in the pinned run. A separate ordinary pod
+had CPUs 0 and 1, received an IPv4 address and resolved the Kubernetes
+service in both boots. All three system pods retained zero restarts.

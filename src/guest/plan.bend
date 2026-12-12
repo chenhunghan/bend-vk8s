@@ -849,6 +849,27 @@ def Plan.go_env.find(es: +List<GoEnv>, +name: String) -> +List<String>:
 def Plan.go_env(+name: String) -> +List<String>:
   Plan.go_env.find(Plan.go_envs(), name)
 
+# Optional CPU 0 placement for the five single-node services tested
+# together. Never constrain containerd or its descendants (user pods).
+def Plan.pin_service(setting: String, name: String) -> Bool:
+  match setting:
+    case "1":
+      match name:
+        case "kube-apiserver":
+          True{}
+        case "kube-controller-manager":
+          True{}
+        case "kube-scheduler":
+          True{}
+        case "kine":
+          True{}
+        case "kubelet":
+          True{}
+        case _:
+          False{}
+    case _:
+      False{}
+
 # Every vk8s control plane has one API server, including clusters with
 # workers. Kubernetes 1.36's version-skew proxy has no peer to forward
 # to, but renews a storage lease every ten seconds. Apply this default

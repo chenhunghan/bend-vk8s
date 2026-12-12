@@ -35,7 +35,7 @@ def Proc.start(prog: String, args: List<String>, log: String) -> IO(Result<&1, &
 # Proc.start with the words NAME=VALUE of env in the child's environment
 # (each in place of an inherited variable of that name): a daemon's Go
 # settings (P.Plan.go_env) without `busybox env` in between.
-def Proc.start_env(prog: String, args: List<String>, env: List<String>, log: String) -> IO(Result<&1, &1, U32 & String, U32>):
+def Proc.start_env(prog: String, args: List<String>, env: List<String>, log: String, pin: U32) -> IO(Result<&1, &1, U32 & String, U32>):
   import "./effs/proc.c"
   import "./effs/proc.js"
 
@@ -441,7 +441,9 @@ def Init.start_svc(c: S.Svc, svcs: +List<S.Svc>, +now: Nat) -> IO(+List<S.Svc>):
     case S.Svc{+name, +prog, +args, +log, p, r, due}:
       do IO<+List<S.Svc>>:
         Init.say("start " ++ name ++ Init.again(r))
-        res : Result<&1, &1, U32 & String, U32> <- Proc.start_env(prog, Init.lin(P.Plan.daemon_args(name, args)), Init.lin(P.Plan.go_env(name)), log)
+        setting : Result<&1, &1, U32 & String, String> <- IO.get_env("VK8S_PIN_SERVICES")
+        pin : U32 = Bool.pick(U32, P.Plan.pin_service(Init.env_str(setting), name), 1, 0)
+        res : Result<&1, &1, U32 & String, U32> <- Proc.start_env(prog, Init.lin(P.Plan.daemon_args(name, args)), Init.lin(P.Plan.go_env(name)), log, pin)
         +pid : U32 = Init.started(res)
         return Init.start_svc.done(Bool.not(U32.is_eq(pid, 0)), pid, name, now, svcs)
 

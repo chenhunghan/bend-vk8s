@@ -73,9 +73,37 @@ static __attribute__((unused)) char** proc_envp(char** words, u32 n) {
   return envp;
 }
 
+#ifdef __linux__
+#include <pthread.h>
+#include <sched.h>
+
+// posix_spawn inherits the calling thread's affinity. Use a short-lived
+// thread so a failed spawn or affinity change cannot pin PID 1 or a later
+// child. The parent joins before freeing the arguments and file actions.
+typedef struct {
+  pid_t* child;
+  char** argv;
+  char** envp;
+  posix_spawn_file_actions_t* acts;
+  posix_spawnattr_t* attr;
+  int code;
+} ProcPinned;
+
+static void* proc_pinned(void* arg) {
+  ProcPinned* p = arg;
+  cpu_set_t set;
+  CPU_ZERO(&set);
+  CPU_SET(0, &set);
+  if (sched_setaffinity(0, sizeof set, &set) != 0)
+    perror("vk8s-init: could not pin service to CPU 0");
+  p->code = posix_spawn(p->child, p->argv[0], p->acts, p->attr, p->argv, p->envp);
+  return NULL;
+}
+#endif
+
 // The spawn of Proc.start and Proc.start_env: envp NULL is this
 // process's environment.
-static Term proc_spawn(Env e, Term prog, Term args, Term logt, char** envp, int bad) {
+static Term proc_spawn(Env e, Term prog, Term args, Term logt, char** envp, int bad, int pin) {
   u32 argc = 0; u64 len = 0;
   char** argv = proc_argv(e, prog, args, &argc, &bad);
   char* log = io_cstr(e, logt, &len);
@@ -107,7 +135,20 @@ static Term proc_spawn(Env e, Term prog, Term args, Term logt, char** envp, int 
     if (code == 0) code = posix_spawnattr_setsigmask(&attr, &none);
     if (code == 0) code = posix_spawnattr_setflags(&attr, flags);
   }
-  if (code == 0) code = posix_spawn(&child, argv[0], &acts, &attr, argv, envp != NULL ? envp : environ);
+  if (code == 0) {
+    char** vars = envp != NULL ? envp : environ;
+#ifdef __linux__
+    ProcPinned p = {&child, argv, vars, &acts, &attr, 0};
+    pthread_t thread;
+    if (pin && getpid() == 1 && pthread_create(&thread, NULL, proc_pinned, &p) == 0) {
+      pthread_join(thread, NULL);
+      code = p.code;
+    } else
+#endif
+    {
+      code = posix_spawn(&child, argv[0], &acts, &attr, argv, vars);
+    }
+  }
   if (attr_ok) posix_spawnattr_destroy(&attr);
   if (acts_ok) posix_spawn_file_actions_destroy(&acts);
   for (u32 i = 0; i < argc; i++) free(argv[i]);
@@ -117,10 +158,10 @@ static Term proc_spawn(Env e, Term prog, Term args, Term logt, char** envp, int 
 
 // Proc.start(prog, args, log): log "" keeps the console.
 Term proc_start_run(Env e, Term* f, IoWork* w) {
-  return proc_spawn(e, f[0], f[1], f[2], NULL, 0);
+  return proc_spawn(e, f[0], f[1], f[2], NULL, 0, 0);
 }
 
-// Proc.start_env(prog, args, env, log): Proc.start with the words
+// Proc.start_env(prog, args, env, log, pin): Proc.start with the words
 // NAME=VALUE of env in the child's environment, each in place of an
 // inherited variable of that name (no `busybox env` in between).
 #ifdef CID(Proc.start_env)
@@ -128,7 +169,7 @@ Term proc_start_env_run(Env e, Term* f, IoWork* w) {
   u32 n = 0; int bad = 0;
   char** words = proc_words(e, f[2], &n, &bad);
   char** envp = proc_envp(words, n);
-  Term r = proc_spawn(e, f[0], f[1], f[3], envp, bad);
+  Term r = proc_spawn(e, f[0], f[1], f[3], envp, bad, (u32)f[4]);
   for (u32 i = 0; i < n; i++) free(words[i]);
   free(words); free(envp);
   return r;

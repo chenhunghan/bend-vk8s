@@ -5,6 +5,14 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+In [two cold boots on December 13](ref/footprint-2026-12-11.md#service-cpu-affinity-2026-12-13),
+`VK8S_PIN_SERVICES=1` reduced idle CPU from 7.520% to 6.460% of one
+core with `VK8S_GOMAXPROCS=1` in both runs. The pinned run ended at
+980 MiB of physical memory and 275.2 MiB of disk, up 27 MiB and
+0.4 MiB. Both vCPUs remained available to pods. Pinning is optional
+because the five services share one CPU even under load. Each boot
+used four 150-second idle samples separated by API checks.
+
 The [December 12 awake run](ref/footprint-2026-12-11.md#layer-records-and-base-image-tools-2026-12-12)
 used 948 MiB of host physical memory, 7.556% of one core and
 275.6 MiB of allocated disk. That is down 28.8%, 20.9% and 36.5%

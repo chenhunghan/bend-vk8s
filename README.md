@@ -234,6 +234,23 @@ live run, or a node that does not answer, also restarts the VMs, and
 its next upgrade, which records its guest assets (`ASSETS` in
 cluster.env).
 
+## Reduce CPU use while awake
+
+For a lightly used two-vCPU development VM, try this on a fresh boot
+with a host and guest built from this checkout.
+
+```sh
+VK8S_GOMAXPROCS=1 VK8S_PIN_SERVICES=1 vk8s create demo --cpus 2 --connect=false
+```
+
+`VK8S_GOMAXPROCS=1` limits Go parallelism per process.
+`VK8S_PIN_SERVICES=1` separately asks Linux to run kube-apiserver,
+kube-controller-manager, kube-scheduler, kubelet and kine on guest CPU 0.
+The container runtime and pods keep access to both vCPUs. These services
+compete for one CPU under load, so leave pinning off for busy clusters.
+Both settings default to off. Set them again on later cold boots.
+Waking a sleeping VM retains its existing settings.
+
 ## Sleep when idle
 
 A cluster sleeps after 15 minutes with no Kubernetes API use
