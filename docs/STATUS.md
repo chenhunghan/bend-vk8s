@@ -5,6 +5,21 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+For development builds, set `VK8S_LOCAL_VMM=../bend-vmm` with
+`scripts/build-mac.sh` or `scripts/build-linux.sh` to include unpublished
+VMM changes. Both scripts resolve relative paths from the vk8s root.
+The default build still uses the published hash. The local import
+check (`python3 tests/local_vmm.py`) exercises a small Bend import and
+checks the paths of all substituted imports. A full build remains pending.
+
+bend-vmm 4d4569e combines touching free ranges in a single balloon
+report before rounding to host pages. In the offline test, 32 adjacent
+16 KiB ranges needed one release call. Four 16 KiB ranges together can
+now return a 64 KiB host page. This preserves holes and never combines
+reports. The VMM's 16 balloon tests, kernel verdict and simulated
+4/16/64 KiB page checks passed, including ASan and UBSan on the C helper.
+No live guest savings have been measured for this change.
+
 The snapshotter sizes reads from the open file. Small layer records
 now request a 4 KiB buffer instead of 64 MiB. This adds an fstat and
 reduces the allocation request. Resident memory remains unmeasured.

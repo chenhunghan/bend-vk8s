@@ -10,13 +10,17 @@
 # native clang (D1 a); the glibc floor is then the build host's.
 # The last line on stderr says which toolchain built the binary.
 #   scripts/build-linux.sh [out/vk8s] [aarch64|x86_64]
+#   VK8S_LOCAL_VMM=../bend-vmm uses a local checkout for development.
 #   VK8S_KEEP_SYMBOLS=1 retains compiler defaults for debugging.
 #   VK8S_CC=zig or VK8S_CC=clang forces one; VK8S_GLIBC sets the floor.
 #   No build links libX11: scripts/x11-lazy.sh (from bend-vmm) makes Xlib
 #   load at run time, so the binary starts on a headless server.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-src=host/vk8s.bend
+compiler=(bend host/vk8s.bend)
+if [ -n "${VK8S_LOCAL_VMM:-}" ]; then
+  compiler=(python3 scripts/local-vmm.py "$VK8S_LOCAL_VMM")
+fi
 out=${1:-out/vk8s}
 norm() { case $1 in aarch64|arm64) echo aarch64 ;; x86_64|amd64) echo x86_64 ;; *) echo "$1" ;; esac; }
 arch=$(norm "${2:-$(uname -m)}")
@@ -30,7 +34,7 @@ log="$out.log"
 # build beside the target, then rename: running vk8s processes (VMMs)
 # keep the file they mapped
 tmp="$out.new"
-bend "$src" -o "$c" > "$log" 2>&1 || { cat "$log" >&2; exit 1; }
+"${compiler[@]}" -o "$c" > "$log" 2>&1 || { cat "$log" >&2; exit 1; }
 [ -s "$c" ] || { echo "build-linux: bend wrote no C to $c" >&2; cat "$log" >&2; exit 1; }
 how=
 # The C of the whole host is one file and its -O2 compile holds about 17 GB.
