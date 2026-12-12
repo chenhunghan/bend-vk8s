@@ -55,7 +55,7 @@ static int packdev_wait(int fd, unsigned long long end) {
 // the backing device cannot support it (drivers/block/loop.c). Also
 // handle kernels rejecting it at configure time. A whole file on the
 // share (len == 0) keeps buffered I/O.
-static int packdev_configure(int fd, struct loop_config* cfg) {
+static int packdev_attach(int fd, struct loop_config* cfg) {
 #if defined(VK8S_PACK_DIRECT_IO) && VK8S_PACK_DIRECT_IO
   unsigned long long len = cfg->info.lo_sizelimit;
   if (len && !((cfg->info.lo_offset | len) & 4095)) {
@@ -66,6 +66,21 @@ static int packdev_configure(int fd, struct loop_config* cfg) {
   }
 #endif
   return ioctl(fd, LOOP_CONFIGURE, cfg);
+}
+
+// A loop has its own read-ahead window, independent of the pack disk.
+// Limit it to one 128 KiB layer block, in 512-byte sectors. Whole-file
+// mounts can use the host's loop devices, so leave those alone.
+static int packdev_configure(int fd, struct loop_config* cfg) {
+  int rc = packdev_attach(fd, cfg);
+  if (rc || !cfg->info.lo_sizelimit) return rc;
+  unsigned long current = 0;
+  const unsigned long sectors = 128 * 1024 / 512;
+  if (ioctl(fd, BLKRAGET, &current) == 0 && current > sectors) {
+    // A failed hint must not make us retry an already configured loop.
+    (void)ioctl(fd, BLKRASET, sectors);
+  }
+  return 0;
 }
 
 // back (which it closes) on a free loop device, read-only and autoclear,

@@ -5,10 +5,12 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
-The [latest two-vCPU awake sample](ref/footprint-2026-12-11.md#snapshotter-method-dispatch)
-with VK8S_GOMAXPROCS=1 used 1,010 MiB of host physical memory,
-7.653% of one core and 275.8 MiB of allocated disk. A fresh pod
-started and resolved DNS after the idle window. The [one-vCPU trial](ref/footprint-2026-12-11.md#cpu-count-and-guest-processes-2026-12-12)
+With [read-ahead capped on layer loops](ref/footprint-2026-12-11.md#read-ahead-on-pack-loops-2026-12-12),
+a two-vCPU VM used 1,001 MiB of host physical memory, 7.721% of
+one core and 277.1 MiB of allocated disk. The matched control used
+1,034 MiB, 7.640% and 276.4 MiB. Both ran with VK8S_GOMAXPROCS=1
+and sleep disabled. A fresh pod started and resolved DNS after each
+idle window. The [one-vCPU trial](ref/footprint-2026-12-11.md#cpu-count-and-guest-processes-2026-12-12)
 used less CPU and halved node capacity. The 80% reductions and a
 current market lead remain unverified.
 

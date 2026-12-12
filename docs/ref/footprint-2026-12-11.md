@@ -720,3 +720,44 @@ The rebuilt guest includes the earlier footprint changes and uses
 the opt-in Go scheduling limit. These are single measurements. The
 two-vCPU trials before and after the dispatch change show no clear
 reduction in whole-cluster CPU from that change.
+
+### Read-ahead on pack loops, 2026-12-12
+
+The loop devices serving container images had 2,560 KiB of read-ahead
+even with the underlying read-only virtio disks capped at 256 KiB.
+On a successful loop configuration for a pack range, the guest now
+checks BLKRAGET and uses BLKRASET to lower a larger window to 256
+sectors (128 KiB, one layer data block). A failed hint leaves the
+configured loop usable. Whole-file loop mounts are unchanged.
+
+Two fresh VMs ran sequentially, capped guest first, then 9f0bbe0.
+Both used the same private initramfs with a passive observer, the
+size-optimized host, local bend-vmm 4c07f9d, two vCPUs, 2048 MiB,
+Zstd role images, SQLite, VK8S_GOMAXPROCS=1 and VK8S_IDLE_SLEEP=0.
+Sampling started 120 seconds after CoreDNS rolled out. The observer
+read sysfs for loops 0, 5, 15, 22 and 27 and measured file residency
+with mincore on the three system pod executables. All five loops
+showed the expected window. The writable disk stayed at 8,192 KiB.
+
+| Ten-minute awake window | Control | Capped |
+|---|---:|---:|
+| Host physical memory | 1,034 MiB | 1,001 MiB |
+| Host CPU, one core | 7.640% | 7.721% |
+| Allocated disk | 276.4 MiB | 277.1 MiB |
+| Median time for ten pod lists | 0.273 s | 0.280 s |
+| Three executables at 135 s | 106,048 KiB | 74,520 KiB |
+| Three executables at 725 s | 119,608 KiB | 85,924 KiB |
+
+At 725 seconds, resident kube-proxy pages fell from 32,688 to 25,012
+KiB, flanneld from 37,476 to 27,136 KiB and CoreDNS from 49,444 to
+33,776 KiB. File residency and host physical memory overlap. They
+cannot be added. Both clusters passed /readyz, 30 API reads and a
+fresh pod IPv4 and DNS check. The three system pods had zero restarts.
+These single samples show lower memory with slightly higher CPU and
+disk. They do not measure throughput for large sequential reads.
+
+Two earlier diagnostic VMs used a probe that advised unused executable
+pages at 135 seconds. Most of the system pods' pages returned. Host
+physical memory was 1,010 MiB with the usual 256 KiB virtio window
+and 1,031 MiB with a 16 KiB window. Neither the probe nor the smaller
+virtio window ships.
