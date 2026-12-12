@@ -426,6 +426,10 @@ Term lfs_equal_run(Env e, Term* f, IoWork* w) {
 #include <pthread.h>
 static __attribute__((unused)) pthread_once_t lfs_once = PTHREAD_ONCE_INIT;
 static size_t (*lfs_compress)(void*, size_t, const void*, size_t, int);
+typedef struct ZSTD_CCtx_s LfsZstdCtx;
+static LfsZstdCtx* (*lfs_create_ctx)(void);
+static size_t (*lfs_free_ctx)(LfsZstdCtx*);
+static size_t (*lfs_compress_ctx)(LfsZstdCtx*, void*, size_t, const void*, size_t, int);
 static __attribute__((unused)) void lfs_load_zstd(void) {
 #ifdef __APPLE__
   const char* names[] = {"/opt/homebrew/lib/libzstd.1.dylib", "/usr/local/lib/libzstd.1.dylib", NULL};
@@ -436,7 +440,12 @@ static __attribute__((unused)) void lfs_load_zstd(void) {
     void* h = dlopen(names[i], RTLD_LOCAL | RTLD_LAZY);
     if (!h) continue;
     lfs_compress = dlsym(h, "ZSTD_compress");
-    if (lfs_compress) return;
+    if (lfs_compress) {
+      lfs_create_ctx = dlsym(h, "ZSTD_createCCtx");
+      lfs_free_ctx = dlsym(h, "ZSTD_freeCCtx");
+      lfs_compress_ctx = dlsym(h, "ZSTD_compressCCtx");
+      return;
+    }
     dlclose(h);
   }
 }
@@ -460,6 +469,13 @@ static void lfs_zstd_call(IoWork* w) {
     j->code = ENOMEM;
     return;
   }
+  // One workspace per multi-block file, owned by this worker only.
+  // compressCCtx starts an independent frame each time. A reader can
+  // still decompress any block without touching earlier data.
+  LfsZstdCtx* ctx = NULL;
+  if (j->len > block && lfs_create_ctx && lfs_free_ctx && lfs_compress_ctx) {
+    ctx = lfs_create_ctx();
+  }
   while (j->len) {
     size_t n = j->len < block ? j->len : block;
     for (size_t pos = 0; pos < n;) {
@@ -467,22 +483,32 @@ static void lfs_zstd_call(IoWork* w) {
       if (r < 0 && errno == EINTR) continue;
       if (r <= 0) {
         j->code = r < 0 ? errno : EIO;
-        return;
+        goto done;
       }
       pos += r;
     }
-    // A non-shrinking frame or an error (including destination too
-    // small) leaves the original bytes intact. Store those verbatim.
-    size_t z = lfs_compress(j->buf + cap, n, j->buf, n, 1);
-    int raw = z >= n;
-    size_t len = raw ? n : z;
-    j->code = lfs_pwrite_all(j->dst, j->buf + (raw ? 0 : cap), len, j->dat);
-    if (j->code) return;
-    ((u32*)j->arg)[j->got++] = (u32)len | (raw ? 1u << 24 : 0);
-    j->dat += len;
+    // A zero block word is a SquashFS hole. Store the first block
+    // even for an all-zero file: Sqfs.z.key uses each nonempty file's
+    // starting offset to look up its words.
+    if (j->got && !j->buf[0] && !memcmp(j->buf, j->buf + 1, n - 1)) {
+      ((u32*)j->arg)[j->got++] = 0;
+    } else {
+      // A non-shrinking frame or an error (including destination too
+      // small) leaves the original bytes intact. Store those verbatim.
+      size_t z = ctx ? lfs_compress_ctx(ctx, j->buf + cap, n, j->buf, n, 1)
+                     : lfs_compress(j->buf + cap, n, j->buf, n, 1);
+      int raw = z >= n;
+      size_t len = raw ? n : z;
+      j->code = lfs_pwrite_all(j->dst, j->buf + (raw ? 0 : cap), len, j->dat);
+      if (j->code) break;
+      ((u32*)j->arg)[j->got++] = (u32)len | (raw ? 1u << 24 : 0);
+      j->dat += len;
+    }
     j->at += n;
     j->len -= n;
   }
+done:
+  if (ctx) lfs_free_ctx(ctx);
 }
 
 static Term lfs_zstd_pack(Env e, IoWork* w) {

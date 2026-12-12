@@ -5,6 +5,7 @@ Pass the native tests/layer_image.bend binary. Requires unsquashfs.
 import hashlib
 import io
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tarfile
@@ -54,6 +55,36 @@ def check(writer, work):
         print('PASS', name, 'shared data, distinct inodes, size collision and short read')
 
 
+def check_holes(writer, work):
+    # Keep one stored block per nonempty file. A zero tail must not
+    # consume any bytes between the data and the inode table.
+    block = bytes(131072)
+    offsets = []
+    for count in (1, 4):
+        entries = [('zeros', 0o644, block * count),
+                   ('mixed', 0o600, b'x' + block[1:] + block * count + b'y'),
+                   ('next', 0o755, b'after'),
+                   ('tail', 0o644, b'z' + block[1:] + bytes(count))]
+        tar = work / f'holes-{count}.tar'
+        image = work / f'holes-{count}.img'
+        fixture(tar, entries)
+        reply = subprocess.check_output([writer, tar, image], text=True)
+        assert reply.startswith('OK '), reply
+        with image.open('rb') as f:
+            header = f.read(96)
+        if struct.unpack_from('<H', header, 20)[0] != 6:
+            print('SKIP zstd holes (libzstd unavailable)')
+            return
+        offsets.append(struct.unpack_from('<Q', header, 64)[0])
+        for path, _, contents in entries:
+            got = subprocess.check_output(['unsquashfs', '-processors', '1',
+                                           '-cat', image, path])
+            assert got == contents, path
+    assert offsets[0] == offsets[1], offsets
+    print('PASS zstd zero blocks, partial tails and following data')
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as directory:
         check(Path(sys.argv[1]).resolve(), Path(directory))
+        check_holes(Path(sys.argv[1]).resolve(), Path(directory))

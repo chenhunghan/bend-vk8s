@@ -1,5 +1,33 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## Zero blocks and zstd workspace reuse, 2026-12-12
+
+The zstd writer stores the first block of each nonempty file so that
+the offset used by `Sqfs.z.key` remains unique except for shared data.
+For each subsequent all-zero block, including a partial tail, it emits
+a zero block word and skips compression and the write. Multi-block files
+reuse one zstd workspace on their IO worker. Each block remains an
+independent frame. Missing context functions or a failed allocation
+fall back to the original single-call compressor.
+
+Six alternating runs per implementation compared the C worker with
+762a670 on macOS arm64. Each input was 8 MiB plus 777 bytes in 65
+blocks. The test read the file and copied output into memory. The table
+counts data payload only, excluding metadata, filesystem allocation and
+sync. Times are median process CPU per file.
+
+| Input | Previous bytes | New bytes | Previous ms | New ms |
+| --- | ---: | ---: | ---: | ---: |
+| All zero | 1,427 | 22 | 0.858 | 0.594 |
+| Start of kubelet v1.36.6 | 3,497,337 | 3,497,337 | 10.182 | 10.227 |
+
+The sparse case avoided 64 writes. The kubelet sample showed no clear
+CPU change. No whole-cluster reduction follows from these numbers.
+`tests/layer_duplicates.py` checks the inode table offset and reads
+the files back with unsquashfs. It passed under AddressSanitizer using
+the cached generated test C with the updated native effect. A fresh
+Bend compile exceeded the local memory guard.
+
 ## Identical file data in a layer, 2026-12-12
 
 The writer can point separate regular-file inodes at one set of
