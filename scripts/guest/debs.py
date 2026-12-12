@@ -148,6 +148,19 @@ def ar_members(data):
         yield name, data[i+60:i+60+size]
         i += 60 + size + (size & 1)
 
+# Keep ip, bridge, tc and ss. The guest has no use for the extra
+# iproute2 statistics and hardware tools or cpio's tape controller.
+# Drop both links to lnstat with their target.
+OMIT = {
+    "iproute2": {
+        "usr/bin/ctstat", "usr/bin/lnstat", "usr/bin/nstat", "usr/bin/rdma",
+        "usr/bin/routel", "usr/bin/rtstat", "usr/sbin/arpd", "usr/sbin/dcb",
+        "usr/sbin/devlink", "usr/sbin/genl", "usr/sbin/rtacct", "usr/sbin/rtmon",
+        "usr/sbin/tipc", "usr/sbin/vdpa",
+    },
+    "cpio": {"usr/bin/mt-gnu"},
+}
+
 def build():
     dest, names = sys.argv[1], sys.argv[2:]
     triplet = {"arm64": "aarch64-linux-gnu", "amd64": "x86_64-linux-gnu"}[ARCH]
@@ -159,13 +172,14 @@ def build():
         if n not in pinned: sys.exit(f"{n} ({ARCH}) has no pin in {LOCK} (scripts/guest/debs.py --lock)")
         version, pool, want = pinned[n]
         deb = fetch(n, version, pool, want)
+        omit = OMIT.get(n, ())
         for name, body in ar_members(deb):
             if name.startswith("data.tar"):
                 mode = "r:xz" if name.endswith(".xz") else ("r:zst" if name.endswith(".zst") else "r:*")
                 with tarfile.open(fileobj=io.BytesIO(body), mode=mode) as t:
                     for m in t.getmembers():
                         name = m.name.lstrip("./")
-                        if not name or name in seen: continue
+                        if not name or name in seen or name in omit: continue
                         if any(name.startswith(x) for x in ("usr/share/doc", "usr/share/man", "usr/share/locale",
                                                            "usr/share/i18n", f"usr/lib/{triplet}/gconv")): continue
                         seen.add(name); m.name = name

@@ -91,7 +91,8 @@ zig cc -target "$zarch-linux-gnu.2.38" "$opt" -w -s out/build/init.c -lm -ldl -l
 # glibc runtime (vk8s-guest's libssl) and the iptables/conntrack userland,
 # each .deb pinned by scripts/guest/debs.lock
 deb=out/build/debroot$sfx.tar
-[ -f "$deb" ] && [ "$deb" -nt scripts/guest/debs.txt ] && [ "$deb" -nt scripts/guest/debs.lock ] \
+[ -f "$deb" ] && [ "$deb" -nt scripts/guest/debs.py ] \
+  && [ "$deb" -nt scripts/guest/debs.txt ] && [ "$deb" -nt scripts/guest/debs.lock ] \
   || DEB_ARCH=$arch VK8S_INPUTS_MIRROR=$INPUTS_MIRROR python3 scripts/guest/debs.py "$deb" $(cat scripts/guest/debs.txt)
 # CA roots for image pulls (Mozilla's bundle, as curl.se publishes it),
 # the dated file of pins.sh, from curl.se ($CACERT_URL), else our mirror

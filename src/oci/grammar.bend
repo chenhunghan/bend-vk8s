@@ -147,16 +147,20 @@ def Gram.hex.char(c: Char) -> Bool:
     case Chr{+x}:
       Bool.or(Bool.and(U32.is_ge(x, 48), U32.is_le(x, 57)), Bool.and(U32.is_ge(x, 97), U32.is_le(x, 102)))
 
-def Gram.hex.all(s: String) -> Bool:
-  match s:
-    case SNil{}:
+# Check length and digits together. A record can carry three digests,
+# and a bad reference can have an arbitrarily long suffix.
+def Gram.hex.exact(n: Nat, s: String, ok: Bool) -> Bool:
+  match n s ok:
+    case 0n SNil{} True{}:
       True{}
-    case SCon{c, t}:
-      Bool.and(Gram.hex.char(c), Gram.hex.all(t))
+    case 1n+k SCon{c, t} True{}:
+      Gram.hex.exact(k, t, Gram.hex.char(c))
+    case _ _ _:
+      False{}
 
 # 64 lowercase hex digits: a sha256 encoded part.
 def Gram.hex64(+s: String) -> Bool:
-  Bool.and(Nat.is_eq(String.length(s), 64n), Gram.hex.all(s))
+  Gram.hex.exact(64n, s, True{})
 
 # A sha256 digest; hex holds the 64 lowercase hex digits only.
 type Digest is Data:

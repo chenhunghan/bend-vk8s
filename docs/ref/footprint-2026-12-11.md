@@ -821,3 +821,57 @@ the node stayed Ready and system pods retained their identities and
 restart counts. After the last wake a fresh pod acquired an IPv4
 address and resolved the Kubernetes service. These are sleeping
 samples and do not enter the awake comparison.
+
+### Layer records and base image tools, 2026-12-12
+
+The OCI digest validator checks length and lowercase hexadecimal digits
+together, stopping after at most 64 digits. The layer parser takes the
+remaining text directly from a successful field match. These changes
+apply to the image store and to repeated snapshotter Usage requests.
+
+On macOS arm64, a native Bend fixture generated and parsed 6,000
+version 2 records. Each had chain, diff and parent digests, a varying
+last-use counter, a size of 5,368,709,120 bytes and 70,000 inodes.
+All parsed successfully. With one Bend thread, median process CPU
+over ten alternating runs per build changed as follows.
+
+| Clang flags | 5ccf696 | Single pass |
+|---|---:|---:|
+| -O1 | 38.87 ms | 33.90 ms |
+| -Oz | 60.52 ms | 51.86 ms |
+
+These times include fixture generation and exclude filesystem and
+RPC work. They measure the parser in isolation.
+
+We also removed 13 programs and two symlinks from the pinned Debian
+root. The guest keeps ip, bridge, tc, ss and cpio. With the guest
+executable held fixed within each pair, the Zstd base disk changed
+from 11,616 to 11,072 KiB on arm64 and 12,152 to 11,644 KiB on
+amd64. Both initramfs archives shrank by 2,560 bytes. We compared
+decoded SquashFS and cpio entries on each architecture. Every
+retained file had identical contents and permissions, including
+the case-sensitive netfilter plugins.
+
+For the live run we rebuilt the size-optimized host and guest with
+these changes and local bend-vmm 61be8f9. One isolated arm64 VM used
+two vCPUs, 2,048 MiB, Kubernetes v1.36.6, SQLite, Zstd role disks,
+`VK8S_GOMAXPROCS=1` and `VK8S_IDLE_SLEEP=0`. The ordinary initramfs
+had no procfs observer. After 120 seconds of settling from CoreDNS
+rollout we measured CPU over 600 seconds and sampled memory and disk
+at the end.
+
+| Awake metric | Original build above | This run | Reduction |
+|---|---:|---:|---:|
+| Host physical footprint | 1,332 MiB | 948 MiB | 28.8% |
+| CPU, one core | 9.555% | 7.556% | 20.9% |
+| Allocated disk | 433.9 MiB | 275.6 MiB | 36.5% |
+
+The isolated home took 106,236 KiB, including 85,164 KiB for shared
+layers. The host executable and attached assets took 175,964 KiB.
+The API returned ready, the node was Ready and the three system pods
+had no restarts. Ten pod lists took 0.277 seconds at the median of
+three batches. A new pod received an IPv4 address and resolved the
+Kubernetes service. This comparison covers all changes since the
+original build. The VMM and observer also differ from the earlier
+loop read-ahead trial, so the numbers cannot isolate the effect of
+the new parser on VM idle CPU or memory.

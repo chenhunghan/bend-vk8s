@@ -5,6 +5,15 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+The [December 12 awake run](ref/footprint-2026-12-11.md#layer-records-and-base-image-tools-2026-12-12)
+used 948 MiB of host physical memory, 7.556% of one core and
+275.6 MiB of allocated disk. That is down 28.8%, 20.9% and 36.5%
+from the original build in the same ten-minute protocol. This run
+used the small build, local bend-vmm 61be8f9, two vCPUs and
+`VK8S_GOMAXPROCS=1`. Removing unused utilities saved 544 KiB on the
+arm64 base disk and 508 KiB on amd64. Parsing layer records took
+14.3% less process CPU in an isolated size-optimized native test.
+
 With [read-ahead capped on layer loops](ref/footprint-2026-12-11.md#read-ahead-on-pack-loops-2026-12-12),
 a two-vCPU VM used 1,001 MiB of host physical memory, 7.721% of
 one core and 277.1 MiB of allocated disk. The matched control used

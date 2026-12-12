@@ -340,15 +340,19 @@ def Fill.rec.render(l: Y.Layer) -> String:
     case Y.Layer{c, d, p, hs, u}:
       "layer-meta 1\nchain " ++ c ++ "\ndiff " ++ d ++ "\nparent " ++ p ++ "\nlast-use " ++ U32.show(u) ++ "\n" ++ Fill.rec.holders(hs)
 
-def Fill.field.if(ok: Bool, +n: Nat, line: String) -> Maybe<&2, String>:
-  match ok:
-    case True{}:
-      Some{String.drop(line, n)}
-    case False{}:
+# Return the tail reached while matching the key. Each layer record
+# has at least four fields, and Usage reads it on every poll.
+def Fill.field.match(key: String, line: String, ok: Bool) -> Maybe<&2, String>:
+  match key line ok:
+    case SNil{} rest True{}:
+      Some{rest}
+    case SCon{a, k} SCon{b, t} True{}:
+      Fill.field.match(k, t, Char.is_eq(a, b))
+    case _ _ _:
       None{}
 
 def Fill.field(+key: String, +line: String) -> Maybe<&2, String>:
-  Fill.field.if(String.starts_with(line, key), String.length(key), line)
+  Fill.field.match(key, line, True{})
 
 def Fill.digest_ok(+s: String) -> Bool:
   Maybe.is_some(&2, G.Digest, G.Gram.digest(s))
