@@ -1312,3 +1312,11 @@ law cli.cache_status_v3.default:
 law cli.thp_flags.kept:
   for +flags: +List<String>
   {C.Cli.thp_flags.go(True{}, flags) == flags : +List<String>}
+
+# Proposed: guest Go scheduling is opt-in and preserves a caller's limit.
+law cli.go_flags.default:
+  for +flags: +List<String>
+  {C.Cli.go_flags("", flags) == flags : +List<String>}
+law cli.go_flags.kept:
+  for +flags: +List<String>
+  {C.Cli.go_flags.add(True{}, flags) == flags : +List<String>}

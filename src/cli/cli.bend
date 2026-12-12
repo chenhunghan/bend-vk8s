@@ -2082,6 +2082,22 @@ def Cli.thp_flags.go(configured: Bool, flags: +List<String>) -> +List<String>:
 def Cli.thp_flags(+flags: +List<String>) -> +List<String>:
   Cli.thp_flags.go(String.contains(" " ++ Cli.cmdline_of(flags), " transparent_hugepage="), flags)
 
+# Linux passes a bare GOMAXPROCS assignment to PID 1. Limit parallel
+# Go execution per process only on request. The VM keeps all its vCPUs.
+def Cli.go_flags.add(configured: Bool, flags: +List<String>) -> +List<String>:
+  match configured:
+    case True{}:
+      flags
+    case False{}:
+      Cli.cmdline_add(flags, " GOMAXPROCS=1")
+
+def Cli.go_flags(setting: String, +flags: +List<String>) -> +List<String>:
+  match setting:
+    case "1":
+      Cli.go_flags.add(String.contains(" " ++ Cli.cmdline_of(flags), " GOMAXPROCS="), flags)
+    case _:
+      flags
+
 def Cli.port_word(dflt: Bool, +name: String, +v: U32) -> String:
   match dflt:
     case True{}:

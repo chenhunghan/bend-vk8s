@@ -279,6 +279,16 @@ def main() -> IO(Unit):
         "--cmdline|transparent_hugepage=always quiet"))
     T.check("restore flags pass through THP tuning",
       String.eq(String.join(C.Cli.thp_flags(["--restore", "/d/snap"]), "|"), "--restore|/d/snap"))
+    T.check("Go scheduling is opt-in and keeps the VM CPU count",
+      String.eq(String.join(C.Cli.go_flags("1", ["--cpus", "2", "--cmdline", "quiet"]), "|"),
+        "--cpus|2|--cmdline|quiet GOMAXPROCS=1"))
+    T.check("Go scheduling keeps the explicit guest setting",
+      String.eq(String.join(C.Cli.go_flags("1", ["--cmdline", "GOMAXPROCS=4 quiet"]), "|"),
+        "--cmdline|GOMAXPROCS=4 quiet"))
+    T.check("Go scheduling never forwards unrecognized settings",
+      String.eq(String.join(C.Cli.go_flags("1 x=y", ["--cmdline", "quiet"]), "|"), "--cmdline|quiet"))
+    T.check("Go scheduling leaves snapshot restore alone",
+      String.eq(String.join(C.Cli.go_flags("1", ["--restore", "/d/snap"]), "|"), "--restore|/d/snap"))
     T.check("flags without a kernel command line pass unchanged",
       String.eq(String.join(C.Cli.power_flags(["--restore", "/d/snap", "--control", "/d/ctl.sock"]), "|"), "--restore|/d/snap|--control|/d/ctl.sock"))
     T.check("only the kernel command line decides: a path that names the parameter does not",

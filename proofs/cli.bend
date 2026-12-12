@@ -1033,3 +1033,9 @@ def L.cli.cache_status_v3.default(running, text, store, kib, old):
 
 def L.cli.thp_flags.kept(flags):
   {==}
+
+def L.cli.go_flags.default(flags):
+  {==}
+
+def L.cli.go_flags.kept(flags):
+  {==}

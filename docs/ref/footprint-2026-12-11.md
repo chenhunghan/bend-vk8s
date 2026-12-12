@@ -267,3 +267,55 @@ mksqfs.sh the rebuilt files matched byte for byte and occupied 72,300
 and 11,680 KiB respectively. The buffered run counted 181,836 KiB of
 fixed files and 110,988 KiB under the isolated home. The effect depends
 on filesystem allocation and may be absent on downloaded assets.
+
+### Matched baseline and guest Go scheduling
+
+Two more fresh homes ran sequentially under the December 12 protocol.
+The reference used the saved December 9 host and guest assets from the
+original baseline. The scheduling experiment used the buffered candidate
+above with one change in its private initramfs. Stage 0 exported
+`GOMAXPROCS=1` before switching root. Each Go process could still use
+multiple OS threads but normally ran Go code on only one CPU at a time.
+The VM retained two vCPUs. All system pods stayed Ready with no restarts.
+
+| Single ten-minute window | CPU, one core | Physical footprint | Allocated disk |
+|---|---:|---:|---:|
+| Original build | 9.555% | 1,332 MiB | 433.9 MiB |
+| Buffered candidate | 10.378% | 1,097 MiB | 286.0 MiB |
+| Buffered with stage 0 export | 8.335% | 1,120 MiB | 285.9 MiB |
+
+The scheduling trial used 19.7% less CPU and 23 MiB more memory than the
+buffered candidate. Relative to the original build the differences were
+12.8% less CPU, 15.9% less memory and 34.1% less disk. These are single
+observations. The old 4.766% reference came from concurrent runs and
+should not be compared directly with these sequential samples. The
+original build's two vCPU threads accounted for 29.4 CPU seconds over
+322 seconds of this window. The main thread used about 0.75 seconds.
+
+To try the limit on a fresh VM with the updated host, run
+`VK8S_GOMAXPROCS=1 vk8s create demo --connect=false`. The host appends
+a fixed assignment to the kernel command line for PID 1 to inherit.
+An existing GOMAXPROCS assignment wins. Other values of the host
+switch have no effect. Set it again for subsequent cold boots.
+Restoring a running VM snapshot retains the saved environment.
+
+The trial used the stage 0 export because a full host rebuild hit the
+memory limit. The older CLI lacked the guest exec command used to
+inspect individual daemon environments after sampling. The new host
+path and loaded-cluster throughput still need live verification.
+Keep this setting opt-in, especially on larger clusters.
+
+A focused host check used the environment lookup and flag composition
+from `Vk8s.vmm` with a printer in place of the VMM. Only the exact value
+`1` appended `GOMAXPROCS=1`. The two-CPU flag, power-efficient workqueues
+and THP policy were unchanged. All 109 CLI checks and the CLI kernel
+verdict passed.
+
+For the full proof check on this Mac, the following process-local
+settings for Bend 2.0.40 kept peak resident memory near 2.1 GiB.
+The check took 431 seconds. These settings affect the compiler only.
+
+```sh
+BUN_JSC_forceMiniVMMode=true BUN_JSC_miniVMHeapGrowthFactor=1.6 \
+  BUN_JSC_numberOfGCMarkers=2 bend PROOF.bend
+```

@@ -6825,7 +6825,9 @@ def Vk8s.delete.any(+name: String, ctx: Bool) -> IO(Unit):
     +msg : String = LW.LanWire.vmm_check(env)
     Vk8s.unless(String.is_empty(msg), Vk8s.die(msg))
     +ports : PT.Ports <- Vk8s.ports()
-    V.Vmm.run(["vk8s", "vmm"], Vk8s.lin(C.Cli.port_flags(ports, C.Cli.thp_flags(C.Cli.power_flags(flags)))))
+    go_limit : String <- Vk8s.getenv("VK8S_GOMAXPROCS", "")
+    +tuned : +List<String> = C.Cli.go_flags(go_limit, C.Cli.thp_flags(C.Cli.power_flags(flags)))
+    V.Vmm.run(["vk8s", "vmm"], Vk8s.lin(C.Cli.port_flags(ports, tuned)))
 
 @unsafe def Vk8s.run.go(c: C.Cmd, conn: Bool) -> IO(Unit):
   match c:
