@@ -171,6 +171,19 @@ host/layers/serve.bend, host/effs/pack_loop.c).
   losetup has no size limit, and its mount takes offset= only for a
   regular file). It first waits, up to 2 s, until the device has grown
   to hold the range (the guest takes the new capacity in a work item).
+- For a pack offset and length divisible by 4096, the guest requests
+  direct I/O from the loop device to the backing block device. This
+  avoids caching compressed data on both devices when supported.
+  [Linux 6.18](https://github.com/torvalds/linux/blob/v6.18/drivers/block/loop.c)
+  can clear the flag. On EINVAL or EOPNOTSUPP the guest retries with
+  buffered reads. The regular file mount from the share stays buffered.
+  `scripts/bench/pack-read.sh` records the effective flag counts from
+  sysfs and guest-wide Buffers after the warm read. To isolate the
+  change compare pack rows across guest builds with the same host,
+  kernel, images and VM size. Buffers includes unrelated block devices,
+  so also measure host physical footprint and cold-read latency.
+  `tests/pack_loop.py` checks ioctl requests and failures offline.
+  Actual memory savings and latency remain unmeasured.
 - Any other outcome (no answer, a "no", a failed mount) ends in the
   loop mount from the share. A filler from before the pack answers "no
   not a valid ask".

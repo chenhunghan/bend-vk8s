@@ -16,7 +16,9 @@
 # read path, not a pull.
 # Prints one CSV line per run on stdout; progress on stderr. A run
 # whose loop devices do not read from where its mode says prints
-# "wrong" in the backing column.
+# "wrong" in the backing column. The final fields report the effective
+# direct I/O flag count, number of mounted loop images and guest-wide
+# Buffers in KiB after the warm read. An absent sysfs flag is unknown.
 # It runs in the HOME it is given: with another HOME (a short path:
 # macOS limits a Unix socket path to 103 bytes) nothing of ~/.vk8s is
 # touched, but the image cache (ports 15001-15004) and the layer filler
@@ -48,7 +50,7 @@ read_ms() {
 }
 
 run() { # run MODE
-  local mode=$1 off="" t0 up first r2 r3 back c1 c2 c3 warm want
+  local mode=$1 off="" t0 up first r2 r3 back c1 c2 c3 warm want cache
   [ "$mode" = share ] && off=0
   scripts/bench/guard.sh check >&2 || { say "short of room: stopping"; exit 1; }
   say "$mode: create"
@@ -70,11 +72,27 @@ run() { # run MODE
     eval "c$i=\$(read_ms)"
   done
   warm=$(read_ms)
-  echo "$mode,$up,$first,$r2,$r3,$c1,$c2,$c3,$warm,${back% }"
+  cache=$(k exec peek -- sh -c '
+    direct=0; loops=0; unknown=0
+    for l in /sys/block/loop*/loop; do
+      [ -r "$l/backing_file" ] || continue
+      loops=$((loops + 1))
+      case $(cat "$l/dio" 2>/dev/null) in
+        1) direct=$((direct + 1)) ;;
+        0) ;;
+        *) unknown=1 ;;
+      esac
+    done
+    [ "$unknown" = 0 ] || direct=unknown
+    while read -r key kb rest; do
+      if [ "$key" = Buffers: ]; then echo "$direct,$loops,$kb"; exit 0; fi
+    done < /proc/meminfo
+    exit 1') || cache=unknown,unknown,unknown
+  echo "$mode,$up,$first,$r2,$r3,$c1,$c2,$c3,$warm,${back% },$cache"
   "$v" delete "$name" >/dev/null 2>&1
 }
 
-echo "mode,ready_ms,first_pod_ms,repeat_pod_ms,repeat_pod_ms,cold_read_ms,cold_read_ms,cold_read_ms,warm_read_ms,loop_backing"
+echo "mode,ready_ms,first_pod_ms,repeat_pod_ms,repeat_pod_ms,cold_read_ms,cold_read_ms,cold_read_ms,warm_read_ms,loop_backing,direct_loops,loops,buffers_kib"
 for p in $(seq 0 $((pairs - 1))); do
   if [ $((p % 2)) = 0 ]; then run pack; run share; else run share; run pack; fi
 done

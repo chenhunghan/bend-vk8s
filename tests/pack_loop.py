@@ -1,0 +1,70 @@
+"""Test the guest loop configuration without privileges, mounts or a VM."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+source = (Path(__file__).resolve().parents[1] / "host/effs/pack_loop.c").read_text()
+start = source.index("static int packdev_configure(")
+configure = source[start:source.index("\n}", start) + 2]
+stub = r"""
+#include <assert.h>
+#include <errno.h>
+#include <stdio.h>
+enum { LO_FLAGS_READ_ONLY = 1, LO_FLAGS_AUTOCLEAR = 4,
+       LO_FLAGS_DIRECT_IO = 16, LOOP_CONFIGURE = 0x4c0a };
+struct loop_config {
+  unsigned fd;
+  struct {
+    unsigned long long lo_offset, lo_sizelimit;
+    unsigned lo_flags;
+  } info;
+};
+static unsigned attempts, flags[2];
+static int errors[2];
+static unsigned long long offset, length;
+static int ioctl(int fd, int op, struct loop_config *cfg) {
+  assert(fd == 7 && op == LOOP_CONFIGURE && attempts < 2);
+  assert(cfg->fd == 3 && cfg->info.lo_offset == offset);
+  assert(cfg->info.lo_sizelimit == length);
+  flags[attempts] = cfg->info.lo_flags;
+  errno = errors[attempts++];
+  return errno ? -1 : 0;
+}
+"""
+cases = r"""
+static void check(unsigned long long off, unsigned long long len,
+                  int first, int second, int direct, unsigned calls) {
+  unsigned common = LO_FLAGS_READ_ONLY | LO_FLAGS_AUTOCLEAR;
+  struct loop_config cfg = {3, {off, len, common}};
+  offset = off;
+  length = len;
+  attempts = 0;
+  errors[0] = first;
+  errors[1] = second;
+  int rc = packdev_configure(7, &cfg);
+  int expected = calls == 1 ? first : second;
+  assert(attempts == calls && rc == (expected ? -1 : 0));
+  assert(!rc || errno == expected);
+  assert(flags[0] == (common | (direct ? LO_FLAGS_DIRECT_IO : 0)));
+  if (calls == 2) assert(flags[1] == common);
+}
+int main(void) {
+  check(0, 0, 0, 0, 0, 1);
+  check(0, 4096, 0, 0, 1, 1);
+  check(512, 4096, 0, 0, 0, 1);
+  check(0, 4608, EINVAL, 0, 0, 1);
+  check(1ULL << 34, 8192, EINVAL, 0, 1, 2);
+  check(1048576, 4096, EOPNOTSUPP, 0, 1, 2);
+  check(1048576, 4096, EINVAL, EIO, 1, 2);
+  check(1048576, 4096, EBUSY, 0, 1, 1);
+  check(1048576, 4096, EACCES, 0, 1, 1);
+  puts("PASS pack direct reads, buffered fallback, whole files and loop errors");
+}
+"""
+with tempfile.TemporaryDirectory() as work:
+    path = Path(work) / "configure.c"
+    path.write_text(stub + configure + cases)
+    subprocess.run([os.environ.get("CC", "cc"), "-Wall", "-Wextra", "-Werror",
+                    "configure.c", "-o", "configure"], cwd=work, check=True)
+    subprocess.run(["./configure"], cwd=work, check=True)

@@ -49,6 +49,23 @@ static int packdev_wait(int fd, unsigned long long end) {
   return ENOSPC;
 }
 
+// A pack range is an immutable, 4 KiB-padded image on a block device.
+// Read it straight into the loop device's cache, avoiding a second copy
+// in the guest's backing disk cache. Linux may clear the request when
+// the backing device cannot support it (drivers/block/loop.c). Also
+// handle kernels rejecting it at configure time. A whole file on the
+// share (len == 0) keeps buffered I/O.
+static int packdev_configure(int fd, struct loop_config* cfg) {
+  unsigned long long len = cfg->info.lo_sizelimit;
+  if (len && !((cfg->info.lo_offset | len) & 4095)) {
+    cfg->info.lo_flags |= LO_FLAGS_DIRECT_IO;
+    int rc = ioctl(fd, LOOP_CONFIGURE, cfg);
+    if (!rc || (errno != EINVAL && errno != EOPNOTSUPP)) return rc;
+    cfg->info.lo_flags &= ~LO_FLAGS_DIRECT_IO;
+  }
+  return ioctl(fd, LOOP_CONFIGURE, cfg);
+}
+
 // back (which it closes) on a free loop device, read-only and autoclear,
 // with that offset and size limit (0: to the end), and squashfs on it at
 // target, read-only and nosuid.
@@ -71,7 +88,7 @@ static u32 packdev_loop(int back, unsigned long long off, unsigned long long len
     cfg.info.lo_offset = off;
     cfg.info.lo_sizelimit = len;
     cfg.info.lo_flags = LO_FLAGS_READ_ONLY | LO_FLAGS_AUTOCLEAR;
-    if (ioctl(fd, LOOP_CONFIGURE, &cfg) == 0) { lfd = fd; code = 0; }
+    if (packdev_configure(fd, &cfg) == 0) { lfd = fd; code = 0; }
     else { code = errno; close(fd); if (code != EBUSY) break; }
   }
   close(ctl);
