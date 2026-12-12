@@ -5,6 +5,24 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+The guest snapshotter stops searching at the first key match. Usage
+reuses that result for both the layer record probe and the answer.
+An empty parent skips lookup and chain counting. The two proposed
+laws in layers_snap cover stopping after a match and an empty parent.
+Kernel verdicts passed for layers_snap, layers_pb, layers_state,
+layers_pack, layers_ask and layers_place. The snap, pack and ask
+test programs passed 25, 28 and 20 checks respectively.
+
+On macOS arm64, ten alternating native runs per build compared 02a062a
+with the change. A synthetic list contained 64 local active snapshots
+keyed `k8s.io/<1..64>/fixture`. Median process CPU for 2,048 evenly
+distributed successful lookups fell from 11.38 to 6.16 ms. For 2,080
+usage decisions cycling through keys 0 to 64, including 32 misses,
+it fell from 30.19 to 9.29 ms. Both builds returned the same counts
+of measure and missing responses. This measures the pure lookup and
+response decisions only. It excludes gRPC, filesystem measurement
+and cluster idle CPU.
+
 The macOS host build strips local symbols before signing. Applying the
 same strip and signing commands to the existing arm64 vk8s executable
 built during the classic generation fix reduced it from 13,525,296 to

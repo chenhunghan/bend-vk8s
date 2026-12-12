@@ -987,8 +987,10 @@ def Snapd.decoded(r: Result<&2, &2, String, S.Op>, +name: String, t0: Nat, k: R.
       Snapd.poll(S.Sn.stat(sn, key), name, key, t0, k, c)
     case Done{S.OUsage{+key}}:
       do IO<S.Sn>:
-        us : List<&2, S.LUse> <- Snapd.uses(SnCfg.place(c), B.Spb.rec.probe(sn, S.OUsage{key}))
-        Snapd.poll(S.Sn.usage.v2(sn, key, us), name, key, t0, k, c)
+        # The probe and the answer use the same immutable snapshot.
+        +found : Maybe<&2, S.Snap> = S.Sn.find(S.Sn.snaps(sn), key)
+        us : List<&2, S.LUse> <- Snapd.uses(SnCfg.place(c), B.Spb.rec.of(found))
+        Snapd.poll(S.Sn.usage.v2.key(found, sn, us), name, key, t0, k, c)
     case Done{op}:
       Snapd.apply(op, name, t0, k, evs, c, sn)
 

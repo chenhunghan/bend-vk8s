@@ -248,3 +248,13 @@ def L.layers_snap.mixed_lower_unpacked_in_use():
 
 def L.layers_snap.mixed_middle_unpacked():
   {==}
+
+def L.layers_snap.lookup_hit(ss, key, s):
+  match ss:
+    case Nil{}:
+      {==}
+    case Con{h, t}:
+      {==}
+
+def L.layers_snap.empty_parent(ss):
+  {==}

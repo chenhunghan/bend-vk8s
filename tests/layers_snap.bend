@@ -118,8 +118,25 @@ def W.ask(m: Maybe<&2, A.Ask>) -> String:
     case Some{a}:
       A.Ask.render.v2(a)
 
+def T.lookup.id(m: Maybe<&2, S.Snap>) -> String:
+  match m:
+    case Some{s}:
+      U32.show(S.Snap.id(s))
+    case None{}:
+      "none"
+
+# Lookup order is observable for an input with repeated keys.
+def T.lookup(+key: String) -> String:
+  T.lookup.id(S.Sn.find([
+    S.Snap{"same", 11, S.KActive{}, "", "", [], 0, 0},
+    S.Snap{"same", 12, S.KActive{}, "", "", [], 0, 0},
+    S.Snap{"last", 13, S.KActive{}, "", "", [], 0, 0}], key))
+
 def main() -> IO(Unit):
   do IO<Unit>:
+    check("first matching snapshot wins", T.lookup("same"), "11")
+    check("last snapshot can match", T.lookup("last"), "13")
+    check("missing snapshot stays absent", T.lookup("absent"), "none")
     check("bind without parent", T.run([], [S.OPrepare{"k", "", []}]),
       "bind /var/lib/containerd/io.containerd.snapshotter.v1.bend/snapshots/1/fs rw,rbind;")
     check("overlay on a committed parent", T.run([], [S.OPrepare{"k", "", []}, S.OCommit{"base", "k", "", []}, S.OPrepare{"c", "base", []}]),

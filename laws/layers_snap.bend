@@ -476,3 +476,14 @@ law layers_snap.mixed_middle_unpacked:
         S.OPrepare{"extract-3 sha256:c6f988f4874bb0add23a778f753c65efe992244e148a1d2ec2a8b664fb66bbd1", "sha256:a893da35bd22286079f2f3931516d3423eb9b4945f2379e0f8a501ec3d665dd6", layers_snap.fx.ref("sha256:c6f988f4874bb0add23a778f753c65efe992244e148a1d2ec2a8b664fb66bbd1")},
         S.OPrepare{"ctr", "sha256:c6f988f4874bb0add23a778f753c65efe992244e148a1d2ec2a8b664fb66bbd1", []} ]))
     == S.RMounts{[S.Mount{"overlay", "overlay", ["workdir=/r/snapshots/4/work", "upperdir=/r/snapshots/4/fs", "lowerdir=/mnt/layers/c6f988f4874bb0add23a778f753c65efe992244e148a1d2ec2a8b664fb66bbd1:/r/snapshots/2/fs:/mnt/layers/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "index=off"]}]} : S.Res}
+
+# Proposed: a match fixes the lookup result regardless of the remaining
+# snapshots. An empty parent never refers to a snapshot.
+law layers_snap.lookup_hit:
+  for ss: List<&2, S.Snap>
+  for key: String
+  for +s: S.Snap
+  {S.Sn.find.go(ss, key, Some{s}) == Some{s} : Maybe<&2, S.Snap>}
+law layers_snap.empty_parent:
+  for ss: List<&2, S.Snap>
+  {S.Sn.find.p(ss, "") == None{} : Maybe<&2, S.Snap>}

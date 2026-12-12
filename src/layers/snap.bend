@@ -230,12 +230,19 @@ def Sn.lget(ls: List<&2, Label>, +k: String) -> String:
 # Lookups
 # -------
 
-def Sn.find(ss: List<&2, Snap>, +key: String) -> Maybe<&2, Snap>:
-  match ss:
-    case Nil{}:
+# Bool.pick evaluates both arguments. Carry a match into the next
+# step so Stat and Usage stop comparing keys at the first hit.
+def Sn.find.go(ss: List<&2, Snap>, +key: String, hit: Maybe<&2, Snap>) -> Maybe<&2, Snap>:
+  match ss hit:
+    case _ Some{s}:
+      Some{s}
+    case Nil{} None{}:
       None{}
-    case Con{+s, t}:
-      Bool.pick(Maybe<&2, Snap>, String.eq(Snap.key(s), key), Some{s}, Sn.find(t, key))
+    case Con{+s, t} None{}:
+      Sn.find.go(t, key, Bool.pick(Maybe<&2, Snap>, String.eq(Snap.key(s), key), Some{s}, None{}))
+
+def Sn.find(ss: List<&2, Snap>, +key: String) -> Maybe<&2, Snap>:
+  Sn.find.go(ss, key, None{})
 
 def Sn.exists(sn: Sn, +key: String) -> Bool:
   Maybe.is_some(&2, Snap, Sn.find(Sn.snaps(sn), key))
@@ -278,7 +285,11 @@ def Sn.mem(xs: List<&2, String>, +x: String) -> Bool:
       String.eq(y, x) || Sn.mem(t, x)
 
 def Sn.find.p(+ss: List<&2, Snap>, +p: String) -> Maybe<&2, Snap>:
-  Bool.pick(Maybe<&2, Snap>, String.is_empty(p), None{}, Sn.find(ss, p))
+  match p:
+    case "":
+      None{}
+    case _:
+      Sn.find(ss, p)
 
 # A snapshot's parents, nearest first.
 def Sn.chain(fuel: Nat, +ss: List<&2, Snap>, m: Maybe<&2, Snap>) -> List<&2, Snap>:
@@ -290,8 +301,16 @@ def Sn.chain(fuel: Nat, +ss: List<&2, Snap>, m: Maybe<&2, Snap>) -> List<&2, Sna
     case 1n+f Some{+s}:
       Con{s, Sn.chain(f, ss, Sn.find.p(ss, Snap.parent(s)))}
 
+# Only count the list for cycle protection when a parent exists.
+def Sn.parents.of(+ss: List<&2, Snap>, m: Maybe<&2, Snap>) -> List<&2, Snap>:
+  match m:
+    case None{}:
+      Nil{}
+    case Some{s}:
+      Sn.chain(List.length(&2, Snap, ss), ss, Some{s})
+
 def Sn.parents(+ss: List<&2, Snap>, s: Snap) -> List<&2, Snap>:
-  Sn.chain(List.length(&2, Snap, ss), ss, Sn.find.p(ss, Snap.parent(s)))
+  Sn.parents.of(ss, Sn.find.p(ss, Snap.parent(s)))
 
 # Paths
 # -----
@@ -380,7 +399,11 @@ def Sn.parent.of(m: Maybe<&2, Snap>, e: Err) -> Chk:
 # not (CreateSnapshot: ErrInvalidArgument, CommitActive:
 # ErrFailedPrecondition); a missing one is ErrNotFound.
 def Sn.parent.ok(+ss: List<&2, Snap>, +p: String, e: Err) -> Chk:
-  Bool.pick(Chk, String.is_empty(p), COk{}, Sn.parent.of(Sn.find(ss, p), e))
+  match p:
+    case "":
+      COk{}
+    case _:
+      Sn.parent.of(Sn.find(ss, p), e)
 
 def Sn.mkdirs(k: SKind, +root: String, +id: U32) -> List<&2, Act>:
   match k:
