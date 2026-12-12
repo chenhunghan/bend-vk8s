@@ -51,6 +51,7 @@ static void check(unsigned long long off, unsigned long long len,
 }
 int main(void) {
   check(0, 0, 0, 0, 0, 1);
+#ifdef VK8S_PACK_DIRECT_IO
   check(0, 4096, 0, 0, 1, 1);
   check(512, 4096, 0, 0, 0, 1);
   check(0, 4608, EINVAL, 0, 0, 1);
@@ -60,11 +61,17 @@ int main(void) {
   check(1048576, 4096, EBUSY, 0, 1, 1);
   check(1048576, 4096, EACCES, 0, 1, 1);
   puts("PASS pack direct reads, buffered fallback, whole files and loop errors");
+#else
+  check(0, 4096, 0, 0, 0, 1);
+  check(1048576, 4096, EINVAL, 0, 0, 1);
+  puts("PASS buffered pack reads by default");
+#endif
 }
 """
 with tempfile.TemporaryDirectory() as work:
     path = Path(work) / "configure.c"
     path.write_text(stub + configure + cases)
-    subprocess.run([os.environ.get("CC", "cc"), "-Wall", "-Wextra", "-Werror",
-                    "configure.c", "-o", "configure"], cwd=work, check=True)
-    subprocess.run(["./configure"], cwd=work, check=True)
+    for options in ([], ["-DVK8S_PACK_DIRECT_IO=1"]):
+        subprocess.run([os.environ.get("CC", "cc"), "-Wall", "-Wextra", "-Werror",
+                        *options, "configure.c", "-o", "configure"], cwd=work, check=True)
+        subprocess.run(["./configure"], cwd=work, check=True)

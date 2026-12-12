@@ -22,3 +22,24 @@ SQFSTAR=${SQFSTAR:-$(command -v sqfstar || echo /opt/homebrew/bin/sqfstar)}
 rm -f "$img"
 python3 "$here/disktar.py" - "$bin" "$@" |
   "$SQFSTAR" -processors "${SQFSTAR_PROCESSORS:-2}" -mem 32M -reproducible -comp zstd -Xcompression-level 19 -b 262144 -mkfs-time 0 -root-time 0 -root-mode 0755 -root-uid 0 -root-gid 0 -all-root -no-xattrs "$img" >/dev/null
+
+# On APFS, sqfstar can leave speculative allocations beyond EOF even
+# after close. Cloning releases them on the source inode. Use clonefile
+# directly so unsupported volumes never fall back to copying the image.
+if [[ $OSTYPE == darwin* ]]; then
+  python3 - "$img" <<'PY'
+import os
+import sys
+import tempfile
+
+image = sys.argv[1]
+info = os.stat(image)
+if info.st_blocks * 512 > info.st_size:
+    try:
+        import ctypes
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(image) or ".") as tmp:
+            ctypes.CDLL(None).clonefile(os.fsencode(image), os.fsencode(tmp + "/clone"), 0)
+    except (AttributeError, ImportError, OSError):
+        pass  # Optional space saving. The completed image is already valid.
+PY
+fi

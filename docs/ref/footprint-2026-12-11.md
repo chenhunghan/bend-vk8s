@@ -227,3 +227,43 @@ the raw-block flag. The other rows use file lengths. These figures
 combine local builds for budgeting. They do not measure a new cluster.
 Even a shared Kubernetes build would need additional reductions in the
 runtime and boot images to meet the target.
+
+## Sequential runs on December 12
+
+Two fresh isolated homes on the same Mac, one VM at a time, with the
+same sizing and sleep disabled as above. Each run settled for two
+minutes after rollout, then measured ten minutes of idle CPU and
+sampled memory and disk at the end. Both passed /readyz with all three
+system pods Running and zero restarts. There were no concurrent builds
+or test clusters. The December 11 baseline had concurrent activity.
+
+These runs used the saved stripped host and the guest generated for
+the earlier control-plane experiment, with the stripped CNI plugins and
+smaller data template. The first guest was rebuilt from the saved C
+with the loop configuration from e7b163f. The second used the original
+guest. Neither run includes subsequent Bend changes or the unpublished
+local bend-vmm changes. Full rebuilds exceeded the compiler memory cap.
+
+| Metric | Direct first | Buffered second |
+|---|---:|---:|
+| Loop devices reporting direct reads | 28/28 | 0/28 |
+| Guest Buffers, KiB | 3,212 | 50,816 |
+| Guest Cached, KiB | 595,120 | 503,456 |
+| Guest AnonPages, KiB | 344,340 | 344,072 |
+| Host physical footprint, MiB | 1,165 | 1,097 |
+| CPU, one core | 9.873% | 10.378% |
+| Allocated disk, MiB | 297.3 | 286.0 |
+
+The smaller buffer count did not translate into a smaller host
+footprint. Keep buffered reads by default. Both CPU results exceed
+the earlier 4.766% baseline. This pair cannot explain the difference
+or establish a CPU improvement. A quiet baseline and current build
+under matched conditions are still needed.
+
+Between runs, creating and removing temporary APFS clones released
+10,620 KiB of excess allocation on node.img and 616 KiB on base.img.
+That accounts for nearly all the disk difference. With this step in
+mksqfs.sh the rebuilt files matched byte for byte and occupied 72,300
+and 11,680 KiB respectively. The buffered run counted 181,836 KiB of
+fixed files and 110,988 KiB under the isolated home. The effect depends
+on filesystem allocation and may be absent on downloaded assets.

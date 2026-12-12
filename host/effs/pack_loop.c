@@ -56,6 +56,7 @@ static int packdev_wait(int fd, unsigned long long end) {
 // handle kernels rejecting it at configure time. A whole file on the
 // share (len == 0) keeps buffered I/O.
 static int packdev_configure(int fd, struct loop_config* cfg) {
+#if defined(VK8S_PACK_DIRECT_IO) && VK8S_PACK_DIRECT_IO
   unsigned long long len = cfg->info.lo_sizelimit;
   if (len && !((cfg->info.lo_offset | len) & 4095)) {
     cfg->info.lo_flags |= LO_FLAGS_DIRECT_IO;
@@ -63,6 +64,7 @@ static int packdev_configure(int fd, struct loop_config* cfg) {
     if (!rc || (errno != EINVAL && errno != EOPNOTSUPP)) return rc;
     cfg->info.lo_flags &= ~LO_FLAGS_DIRECT_IO;
   }
+#endif
   return ioctl(fd, LOOP_CONFIGURE, cfg);
 }
 
