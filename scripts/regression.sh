@@ -183,7 +183,19 @@ classic() {
 
 t0=$(date +%s)
 del=; $st && del="st"; $cl && del="$del vc hc"
+# Retry homes use distinct directories but share logs and host resources.
+# Keep the lock in this shell only, so surviving VMs cannot inherit it.
+guard=false
+if [ "$backend" = vm ] && [ -n "${VK8S_ISOLATED_FROM:-}" ] && [ "$(uname -s)" = Darwin ]; then
+  guard=true
+  exec 9>>out/regression.lock || exit 2
+  selected=()
+  for c in $del; do selected+=("$clusters/$c"); done
+  python3 scripts/lib/regression-guard.py "${selected[@]}" || exit 2
+fi
+{
 for c in $del; do "$B" delete "$c" >/dev/null 2>&1; done
+if $guard; then python3 scripts/lib/regression-guard.py --after-delete "${selected[@]}" || exit 2; fi
 rm -f out/reg-st.sum out/reg-vc.sum out/reg-hc.sum out/reg-st.log out/reg-vc.log
 fail=0
 st_ok=false; hc_ok=false
@@ -203,3 +215,4 @@ table="| cluster | step | result |"$'\n'"|---|---|---|"$'\n'"$(cat out/reg-st.su
 echo "$head"; echo "$table"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n\n%s\n' "$head" "$table" >> "$GITHUB_STEP_SUMMARY"; fi
 exit $fail
+} 9>&-
