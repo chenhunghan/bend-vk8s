@@ -666,19 +666,18 @@ def Sn.update(+sn: Sn, +name: String, labels: List<&2, Label>, paths: List<&2, S
 # List and Cleanup
 # ----------------
 
-def Sn.insert(+s: Snap, ss: List<&2, Snap>) -> List<&2, Snap>:
-  match ss:
-    case Nil{}:
-      [s]
-    case Con{+x, +t}:
-      Bool.pick(List<&2, Snap>, String.is_le(Snap.key(s), Snap.key(x)), Con{s, Con{x, t}}, Con{x, Sn.insert(s, t)})
+# Compare the names returned to the caller. Sorting the result lets Walk
+# discard nonmatches before the merge passes of List.sort.
+def Info.name(i: Info) -> String:
+  match i:
+    case Info{kd, name, p, ls, c, u}:
+      name
 
-def Sn.sort(ss: List<&2, Snap>) -> List<&2, Snap>:
-  match ss:
-    case Nil{}:
-      Nil{}
-    case Con{s, t}:
-      Sn.insert(s, Sn.sort(t))
+def Info.le(a: Info, b: Info) -> Bool:
+  String.is_le(Info.name(a), Info.name(b))
+
+def Sn.sorted(xs: List<&2, Info>) -> Res:
+  RList{List.sort(Info, Info.le, xs)}
 
 def Sn.infos(ss: List<&2, Snap>) -> List<&2, Info>:
   match ss:
@@ -689,7 +688,7 @@ def Sn.infos(ss: List<&2, Snap>) -> List<&2, Info>:
 
 # Every snapshot, in key order (WalkInfo walks bolt's sorted keys).
 def Sn.list(+sn: Sn) -> Out:
-  Out{sn, RList{Sn.infos(Sn.sort(Sn.snaps(sn)))}, Nil{}}
+  Out{sn, Sn.sorted(Sn.infos(Sn.snaps(sn))), Nil{}}
 
 def Sn.ids(ss: List<&2, Snap>) -> List<&2, String>:
   match ss:
@@ -846,12 +845,16 @@ def Sn.list.f(m: Maybe<&2, List<&2, List<&2, F.Sel>>>, +sn: Sn) -> Out:
     case None{}:
       Sn.err(sn, EInvalid{})
     case Some{xs}:
-      Out{sn, RList{Sn.keep(xs, Sn.infos(Sn.sort(Sn.snaps(sn))))}, Nil{}}
+      Out{sn, Sn.sorted(Sn.keep(xs, Sn.infos(Sn.snaps(sn)))), Nil{}}
 
 # The snapshots the filters fs match, in key order; a filter that does
 # not parse is ErrInvalidArgument (filters.ParseAll).
 def Sn.list.v2(+sn: Sn, fs: List<&2, String>) -> Out:
-  Sn.list.f(F.Flt.parse_all(fs), sn)
+  match fs:
+    case Nil{}:
+      Sn.list(sn)
+    case Con{f, t}:
+      Sn.list.f(F.Flt.parse_all(Con{f, t}), sn)
 
 # Calls
 # -----

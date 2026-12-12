@@ -40,8 +40,17 @@ def T.labels(ls: List<&2, S.Label>) -> String:
     case Con{S.Label{k, v}, t}:
       k ++ "=" ++ v ++ ";" ++ T.labels(t)
 
+def T.names(xs: List<&2, S.Info>) -> String:
+  match xs:
+    case Nil{}:
+      ""
+    case Con{S.Info{kd, name, p, ls, c, u}, t}:
+      name ++ ";" ++ T.names(t)
+
 def T.res(r: S.Res) -> String:
   match r:
+    case S.RList{xs}:
+      T.names(xs)
     case S.RMounts{ms}:
       T.mounts(ms)
     case S.RErr{e}:
@@ -134,6 +143,10 @@ def T.lookup(+key: String) -> String:
 
 def main() -> IO(Unit):
   do IO<Unit>:
+    +entries : List<&2, S.Op> = [S.OPrepare{"k2", "", []}, S.OView{"k1", "", []}, S.OPrepare{"k10", "", []}]
+    check("List uses key order", T.run([], List.append(&2, S.Op, entries, [S.OList{}])), "k1;k10;k2;")
+    check("Walk without filters includes all keys", T.run([], List.append(&2, S.Op, entries, [S.OWalk{[]}])), "k1;k10;k2;")
+    check("Walk orders matching keys", T.run([], List.append(&2, S.Op, entries, [S.OWalk{["kind==active"]}])), "k10;k2;")
     check("first matching snapshot wins", T.lookup("same"), "11")
     check("last snapshot can match", T.lookup("last"), "13")
     check("missing snapshot stays absent", T.lookup("absent"), "none")
