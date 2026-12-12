@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Build a size-optimized CPU-only Bend host in three serial clang jobs."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+
+def split(source):
+    # Bend 2.0.40 emits a table of functions for the CPU and a single
+    # switch for the GPU. Only split the former, between complete cases.
+    if "\n#define BANGS 0\n" not in source:
+        raise ValueError("expected CPU-only Bend C")
+    case = "#if !DEVICE\n  WL_CASE("
+    start = source.index(case)
+    end = source.index("// Monk\n", start)
+    head, tail = source[:start], source[end:]
+    if head.count("#define WL_FN      FAR PRESERVE") != 1:
+        raise ValueError("unknown Bend function declaration")
+    head = head.replace("#define WL_FN      FAR PRESERVE",
+                        "#define WL_FN      __attribute__((noinline)) PRESERVE")
+    # These forward declarations refer to the runtime after the segments.
+    for decl in ("Term f32_show(", "Term f32_read(", "bool corpus_grow("):
+        if head.count("static " + decl) != 1 or tail.count("static " + decl) != 1:
+            raise ValueError("unexpected Bend runtime definition for " + decl)
+        head = head.replace("static " + decl, decl)
+        tail = tail.replace("static " + decl, decl)
+
+    # Every translation unit must see the same allocator, pool, and tables.
+    # Only part zero owns storage, runtime entry points and foreign effects.
+    begin = head.index("static u64*    CORPUS;")
+    stop = head.index("static const char* CLI_HELP", begin)
+    globals_c = head[begin:stop]
+    tables = re.compile(r"^(?:CONSTV|static const) (\w+ (?:wl_tab|FID_T|CID_T|STAT_IMG)\[\]) = (.*);$", re.M)
+    if len(tables.findall(head)) != 4:
+        raise ValueError("unknown Bend table layout")
+    cuts = [start]
+    for i in (1, 2):
+        cuts.append(source.index(case, start + (end - start) * i // 3, end))
+    cuts.append(end)
+    if len(set(cuts)) != len(cuts):
+        raise ValueError("too few Bend segments")
+    for n in range(3):
+        shared = re.sub(r"^static (?!const)", "extern " if n else "", globals_c, flags=re.M)
+        if n:
+            shared = re.sub(r"^(extern [^;=]+?) = .*?;", r"\1;", shared, flags=re.M)
+        prefix = tables.sub(r"extern const \1;" if n else r"const \1 = \2;", head)
+        yield (prefix[:begin] + shared + prefix[stop:] +
+               source[cuts[n]:cuts[n+1]] + ("" if n else tail))
+
+
+def build(source, output):
+    with tempfile.TemporaryDirectory(prefix="vk8s-clang-") as tmp:
+        objects = []
+        for n, part in enumerate(split(Path(source).read_text())):
+            path = Path(tmp) / f"part{n}.c"
+            path.write_text(part)
+            obj = path.with_suffix(".o")
+            subprocess.run(["/usr/bin/clang", "-Xclang", "-clear-ast-before-backend",
+                            "-Xclang", "-no-disable-free", "-x", "objective-c",
+                            "-fobjc-arc", "-fmodules", "-std=c11", "-Oz",
+                            "-c", path, "-o", obj], check=True)
+            objects.append(obj)
+        # Dispatch functions were static in the single translation unit.
+        # Let the usual strip step discard their names after linking.
+        subprocess.run(["/usr/bin/clang", "-Wl,-dead_strip,-unexported_symbol,_WL_*",
+                        *objects, "-lpthread", "-lm", "-o", output], check=True)
+
+
+if __name__ == "__main__":
+    build(*sys.argv[1:])

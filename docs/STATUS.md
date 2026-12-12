@@ -32,6 +32,14 @@ kernel already ships compressed and is unchanged. The actual 16 KiB
 artifact and a guest boot remain untested. `python3 tests/guest_pack.py`
 checks reproducibility, pass-through and role selection offline.
 
+Set `VK8S_SMALL_BUILD=1` for `scripts/build-mac.sh`,
+`scripts/build-linux.sh` or `scripts/guest/build.sh` to try `-Oz`.
+On macOS this also splits Bend 2.0.40's CPU dispatch functions across
+three serial clang jobs. The split depends on the generated C layout.
+Run `python3 tests/compact_mac.py` when changing Bend versions.
+The [December 12 measurements](ref/footprint-2026-12-11.md#size-optimized-build-with-local-bend-vmm)
+cover an awake macOS arm64 VM using the local VMM and guest Go tuning.
+
 For development builds, set `VK8S_LOCAL_VMM=../bend-vmm` with
 `scripts/build-mac.sh` or `scripts/build-linux.sh` to include unpublished
 VMM changes. Both scripts resolve relative paths from the vk8s root.

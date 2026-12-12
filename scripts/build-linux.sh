@@ -53,7 +53,10 @@ fi
 CC=${CC:-$(command -v clang || command -v cc)} scripts/x11-lazy.sh "$c"
 # Zig otherwise emits debug info even at -O2. Skip generating it and
 # strip at link time so cross builds need no target-specific strip tool.
-opts=(-O2 -w)
+# VK8S_SMALL_BUILD=1 trades compiler inlining for smaller binaries.
+opt=-O2
+if [ "${VK8S_SMALL_BUILD:-0}" = 1 ]; then opt=-Oz; fi
+opts=("$opt" -w)
 if [ "${VK8S_KEEP_SYMBOLS:-0}" != 1 ]; then opts+=(-g0 -s); fi
 libs=(-lm -ldl -lpthread)
 xinc=$(dirname "$out")/x11-include

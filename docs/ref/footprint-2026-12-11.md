@@ -319,3 +319,44 @@ The check took 431 seconds. These settings affect the compiler only.
 BUN_JSC_forceMiniVMMode=true BUN_JSC_miniVMHeapGrowthFactor=1.6 \
   BUN_JSC_numberOfGCMarkers=2 bend PROOF.bend
 ```
+
+### Size-optimized build with local bend-vmm
+
+A fresh run used vk8s bac068c and the local bend-vmm 4c07f9d. Both
+host and guest were rebuilt. The earlier stripped CNI node image,
+control-plane disk, Alpine kernel and sparse data template stayed
+the same. Stage 0 was unmodified. With `VK8S_GOMAXPROCS=1` on the
+host, the guest's `/proc/cmdline` contained `GOMAXPROCS=1`,
+`transparent_hugepage=madvise` and `workqueue.power_efficient=1`.
+
+| Ten-minute awake window | Original build | Size-optimized build | Reduction |
+|---|---:|---:|---:|
+| Physical footprint | 1,332 MiB | 1,091 MiB | 18.1% |
+| CPU, one core | 9.555% | 8.210% | 14.1% |
+| Allocated disk | 433.9 MiB | 279.1 MiB | 35.7% |
+
+One sequential sample per build on December 12. The node became Ready
+and CoreDNS rolled out in 32 seconds from the start of create. At the
+end, /readyz succeeded and all three system pods were Running with
+zero restarts. The 285,796 KiB total includes 176,500 KiB of fixed
+files, 88,568 KiB in the layer store and 20,728 KiB of other state.
+Several changes landed together, so this comparison cannot isolate
+compiler effects or predict throughput under load. The local VMM
+changes are outside the published pin.
+
+The signed arm64 host occupied 6,484,240 bytes, 45.4% below the earlier
+stripped build's 11,879,888 bytes. The base image shrank from 11,680 to
+11,612 KiB. For the host, compiling all generated C at once exceeded
+the local 12 GiB guard. Compiling three parts serially kept each clang
+invocation below 3.1 GiB. The guest still compiled in one Zig invocation
+at about 7.8 GiB. These peaks exclude the separate Bend emission step.
+
+On this Mac the stock Bend executable exceeded the local memory guard
+during C emission. For this trial a local adapter ran the installed
+Bend 2.0.40 JavaScript compiler under Node with a 6,200 MiB old-space
+limit. It reproduced the saved 75863d7 guest C byte for byte. The
+adapter is local to the experiment. The build scripts use the normal
+`bend` command. The scripted compact build reproduced the trial host
+apart from its Mach-O UUID and ad hoc signature. The full Linux host
+was not tested. Linux cross-build checks used the CLI suite as input
+for both arm64 and amd64.

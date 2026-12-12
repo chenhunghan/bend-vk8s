@@ -3,6 +3,7 @@
 # the Hypervisor.framework entitlement (it embeds bend-vmm).
 #   scripts/build-mac.sh [out/vk8s]
 #   VK8S_LOCAL_VMM=../bend-vmm uses a local checkout for development.
+#   VK8S_SMALL_BUILD=1 compiles the CPU-only host in three parts with -Oz.
 #   VK8S_KEEP_SYMBOLS=1 retains local symbols for debugging.
 # Command Line Tools clang 17 cannot link against the macOS 27 SDK, so when
 # the default SDK fails this retries with the newest installed SDK that links.
@@ -17,7 +18,14 @@ mkdir -p "$(dirname "$out")"
 # build beside the target, then rename: running vk8s processes (VMMs)
 # keep the file they mapped
 tmp="$out.new"
-build() { "${compiler[@]}" -o "$tmp" > "$out.log" 2>&1; }
+if [ "${VK8S_SMALL_BUILD:-0}" = 1 ]; then
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  "${compiler[@]}" -o "$work/host.c" > "$out.log" 2>&1 || { cat "$out.log" >&2; exit 1; }
+  build() { python3 scripts/compact-mac.py "$work/host.c" "$tmp" > "$out.log" 2>&1; }
+else
+  build() { "${compiler[@]}" -o "$tmp" > "$out.log" 2>&1; }
+fi
 # The SDK that last linked is remembered in out/.sdkroot and tried first,
 # so a build compiles once instead of once per installed SDK (each try is
 # a full compile: minutes of CPU and its temporary files). SDKROOT from the
