@@ -5,6 +5,13 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+VM guests now ask Linux to release cached compressed layer bytes
+once at tick 120. In a [single awake run](ref/footprint-2026-12-11.md#releasing-compressed-layer-buffers-2026-12-12)
+with VK8S_GOMAXPROCS=1, host physical memory was 1,003 MiB, CPU
+was 7.826% of one core and allocated disk was 276.6 MiB. A fresh pod
+started and resolved DNS after the idle window. The 80% reductions
+and a current market lead remain unverified.
+
 PID 1 skips /proc/meminfo when reclaim is ineligible. It reads
 only the first 512 bytes of /proc/stat for memory chores and stops
 parsing counters after the first match. An isolated native check of

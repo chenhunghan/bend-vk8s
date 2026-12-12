@@ -68,6 +68,11 @@ def Gsys.advise_unused(path: String) -> IO(Result<&1, &1, U32 & String, U32 & U3
   import "./effs/gsys.c"
   import "./effs/gsys.js"
 
+# Same hint for a read-only block device identified as the layer pack.
+def Gsys.advise_pack(path: String) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
+  import "./effs/gsys.c"
+  import "./effs/gsys.js"
+
 # A regular file read to its end, its bytes dropped, on a helper thread:
 # the bytes read, as (high, low).
 def Gsys.drain(path: String) -> IO(Result<&1, &1, U32 & String, U32 & U32>):

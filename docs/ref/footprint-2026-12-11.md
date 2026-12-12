@@ -573,3 +573,45 @@ the two disks used by an ordinary standalone VM, node grew from
 72,300 to 72,304 KiB and control-plane remained 74,084 KiB. New
 release builds need new role image hashes. The change saves build
 memory and does not establish any reduction in running VM memory.
+
+### Releasing compressed layer buffers, 2026-12-12
+
+Linux cached compressed SquashFS data on the pack disk that backs
+the read-only loop mounts. In a diagnostic VM, mincore on the loop
+devices reported zero resident pages. Advising the loops at 210 s
+left guest Buffers at 49,568 KiB by 720 s. In a second VM we used
+LOOP_GET_STATUS64 to locate the same 28 ranges on the backing disk.
+Advising those ranges at 210 s reduced their summed residency from
+44,336 to 196 KiB. Buffers reached 6,604 KiB at 720 s.
+
+PID 1 now uses the snapshotter's serial lookup at the end of the
+existing VM-only asset pass at tick 120. It issues one best-effort
+POSIX_FADV_DONTNEED covering the whole read-only pack. A passive
+observer saw 43,600 KiB resident across 28 ranges at 105 s, zero at
+135 s and 6,192 KiB at 720 s. Guest Buffers reached 7,796 KiB at
+720 s. These counts describe the guest cache. They do not measure
+the host memory returned by the VMM.
+
+| Single ten-minute awake sample | Host physical MiB | One core | Allocated MiB |
+|---|---:|---:|---:|
+| Original baseline from above | 1,332 | 9.555% | 433.9 |
+| 60107e3 assets, diagnostic on loops | 1,060 | 7.983% | 276.8 |
+| Same build, diagnostic on backing ranges | 1,000 | 7.560% | 276.9 |
+| Guest with whole-pack advice, passive observer | 1,003 | 7.826% | 276.6 |
+
+The three new samples ran sequentially in fresh homes on the M5 Pro
+with the same size-optimized host, bend-vmm 4c07f9d, Zstd role disks
+without fragments, SQLite, two vCPUs, 2048 MiB, VK8S_GOMAXPROCS=1
+and sleep disabled. Each private initramfs included a small probe.
+Sampling began 120 s after CoreDNS rolled out. The host totals include
+the VMM, image cache and layer server. Disk includes the host binary,
+attached assets and isolated state. Compaction work varied between
+boots. These single samples cannot isolate a CPU or disk benefit from
+the advice. Cold reads can fetch released pages again.
+
+All three runs passed /readyz and 30 API reads after sampling. A
+fresh pod using the cached Flannel image acquired an IPv4 address
+and resolved the Kubernetes service to 10.96.0.1. All three system
+pods stayed Ready with zero restarts. The whole-pack run used 24.7%
+less host physical memory, 18.1% less CPU and 36.2% less allocated
+disk than the original baseline. The 80% target remains open.

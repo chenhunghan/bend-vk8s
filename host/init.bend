@@ -15,6 +15,7 @@ import ../src/cli/nodehost.bend as HN
 import ../src/cli/ctr.bend as RC
 import ../src/cli/ports.bend as PT
 import ./snapshotter.bend as SD
+import ../src/layers/pack.bend as PK
 import ../src/guest/netpol.bend as NP
 import ./gsys.bend as GS
 import ../src/guest/sysop.bend as SO
@@ -912,12 +913,35 @@ def Init.request(classic: Bool, +c: P.Cfg, +svcs: +List<S.Svc>) -> IO(+List<S.Sv
     +text : String <- Init.read(P.Plan.requests_dir() ++ "/request")
     Init.request.go(String.is_empty(String.trim(text)), text, classic, c, svcs)
 
+# Buffered loop reads cache the compressed bytes on the pack's backing
+# disk. Give those pages back once after boot. Use the same serial
+# lookup as the snapshotter because the number of role disks varies.
+def Init.assets.pack_disk(+dev: String) -> IO(Unit):
+  match dev:
+    case "":
+      IO.pure(Unit, Unit{})
+    case path:
+      do IO<Unit>:
+        _ : Result<&1, &1, U32 & String, U32 & U32> <- GS.Gsys.advise_pack(path)
+        return Unit{}
+
+def Init.assets.pack(vm: String) -> IO(Unit):
+  match vm:
+    case "":
+      IO.pure(Unit, Unit{})
+    case _:
+      do IO<Unit>:
+        +dev : String <- SD.Snapd.pack.disk(PK.Pack.disks.v7())
+        Init.assets.pack_disk(dev)
+
 # Queue one advisory operation at a time off the supervision loop.
 # Missing assets and unsupported kernels leave the normal cache intact.
 def Init.assets.release(paths: +List<String>) -> IO(Unit):
   match paths:
     case Nil{}:
-      IO.pure(Unit, Unit{})
+      do IO<Unit>:
+        r : Result<&1, &1, U32 & String, String> <- IO.get_env(PK.Pack.env.v7())
+        Init.assets.pack(PK.Pack.guest.v7(Init.env_str(r)))
     case Con{+path, rest}:
       do IO<Unit>:
         _ : Result<&1, &1, U32 & String, U32 & U32> <- GS.Gsys.advise_unused(path)

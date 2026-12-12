@@ -283,6 +283,36 @@ Term gsys_advise_unused_run(Env e, Term* f, IoWork* w) {
 }
 #endif
 
+#ifdef CID(Gsys.advise_pack)
+static void gsys_advise_pack_call(IoWork* w) {
+  GsysJob* j = (GsysJob*)w->data;
+#ifdef __linux__
+  int fd = open(j->path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+  if (fd < 0) { j->code = (u32)errno; return; }
+  struct stat st;
+  int ro = 0;
+  uint64_t size = 0;
+  if (fstat(fd, &st)) j->code = (u32)errno;
+  else if (!S_ISBLK(st.st_mode)) j->code = EINVAL;
+  else if (ioctl(fd, BLKROGET, &ro)) j->code = (u32)errno;
+  else if (!ro) j->code = EINVAL;
+  else if (ioctl(fd, BLKGETSIZE64, &size)) j->code = (u32)errno;
+  else {
+    // Length zero covers the disk, including all mounted layer ranges.
+    j->code = (u32)posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+    if (!j->code) j->count = size;
+  }
+  close(fd);
+#else
+  j->code = ENOSYS;
+#endif
+}
+
+Term gsys_advise_pack_run(Env e, Term* f, IoWork* w) {
+  return gsys_job_run(e, f, w, gsys_advise_pack_call);
+}
+#endif
+
 // Gsys.drain(path): reads a regular file to its end and drops the bytes
 // (what tar to /dev/null did: the file is then in the page cache), on a
 // helper thread: the bytes read, as (high, low). Never through a
@@ -346,6 +376,9 @@ static void __attribute__((constructor)) gsys_use(void) {
 #endif
 #ifdef CID(Gsys.advise_unused)
   io_eff(CID(Gsys.advise_unused), gsys_advise_unused_run);
+#endif
+#ifdef CID(Gsys.advise_pack)
+  io_eff(CID(Gsys.advise_pack), gsys_advise_pack_run);
 #endif
 #ifdef CID(Gsys.drain)
   io_eff(CID(Gsys.drain), gsys_drain_run);
