@@ -2,6 +2,7 @@
 # Builds the vk8s host binary (host/vk8s.bend) for macOS and signs it with
 # the Hypervisor.framework entitlement (it embeds bend-vmm).
 #   scripts/build-mac.sh [out/vk8s]
+#   VK8S_KEEP_SYMBOLS=1 retains local symbols for debugging.
 # Command Line Tools clang 17 cannot link against the macOS 27 SDK, so when
 # the default SDK fails this retries with the newest installed SDK that links.
 set -euo pipefail
@@ -34,6 +35,12 @@ if [ $ok = 0 ] && [ -z "${SDKROOT:-}" ]; then
   fi
 fi
 if [ $ok = 0 ]; then cat "$out.log" >&2; exit 1; fi
+# Strip the new executable before signing it with the VM entitlement.
+# Keep external symbols. The compiler may have already signed ad hoc.
+if [ "${VK8S_KEEP_SYMBOLS:-0}" != 1 ]; then
+  if codesign -d "$tmp" 2>/dev/null; then codesign --remove-signature "$tmp"; fi
+  /usr/bin/strip -S -x "$tmp"
+fi
 codesign -s - --entitlements host/hv.entitlements -f "$tmp" 2>/dev/null
 mv -f "$tmp" "$out"
 rm -f "$out.log"

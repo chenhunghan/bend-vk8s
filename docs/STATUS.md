@@ -5,6 +5,20 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+The macOS host build strips local symbols before signing. Applying the
+same strip and signing commands to the existing arm64 vk8s executable
+built during the classic generation fix reduced it from 13,525,296 to
+11,879,888 bytes (12.2%). Both had the same external definitions,
+hypervisor entitlement and version output. Strict signature verification
+passed. The Linux host build disables debug info and strips at link
+time. Both scripts accept `VK8S_KEEP_SYMBOLS=1` for debugging.
+
+The build scripts were exercised with tests/oci_blob_echo.bend as a
+small input. Both signed macOS builds passed its native check. The
+Zig Linux cross builds for arm64 and amd64 preserved their dynamic
+symbols and required libraries, with seven debug sections reduced to
+zero. Full Linux host sizes and VM behavior still need verification.
+
 Fresh guest builds reserve ext4 group descriptors for growth from
 16 GiB to 64 GiB. This affects the blank template and its future
 clones. Existing cluster disks are unchanged. On macOS arm64 with

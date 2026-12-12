@@ -10,6 +10,7 @@
 # native clang (D1 a); the glibc floor is then the build host's.
 # The last line on stderr says which toolchain built the binary.
 #   scripts/build-linux.sh [out/vk8s] [aarch64|x86_64]
+#   VK8S_KEEP_SYMBOLS=1 retains compiler defaults for debugging.
 #   VK8S_CC=zig or VK8S_CC=clang forces one; VK8S_GLIBC sets the floor.
 #   No build links libX11: scripts/x11-lazy.sh (from bend-vmm) makes Xlib
 #   load at run time, so the binary starts on a headless server.
@@ -46,6 +47,10 @@ fi
 # binary starts on a server without libX11. `bend -o` links -lX11, so it is
 # not used; zig's glibc target sees only X11's system headers.
 CC=${CC:-$(command -v clang || command -v cc)} scripts/x11-lazy.sh "$c"
+# Zig otherwise emits debug info even at -O2. Skip generating it and
+# strip at link time so cross builds need no target-specific strip tool.
+opts=(-O2 -w)
+if [ "${VK8S_KEEP_SYMBOLS:-0}" != 1 ]; then opts+=(-g0 -s); fi
 libs=(-lm -ldl -lpthread)
 xinc=$(dirname "$out")/x11-include
 if [ -d /usr/include/X11 ]; then mkdir -p "$xinc"; ln -sfn /usr/include/X11 "$xinc/X11"; libs=(-I"$xinc" "${libs[@]}"); fi
@@ -54,7 +59,7 @@ if [ -z "$how" ] && [ "$want" != clang ]; then
   glibc=${VK8S_GLIBC:-2.36}
   if ! command -v zig >/dev/null 2>&1; then
     echo "build-linux: zig not found" >&2
-  elif zig cc -target "$arch-linux-gnu.$glibc" -O2 -w "$c" "${libs[@]}" -o "$tmp" > "$log" 2>&1; then
+  elif zig cc -target "$arch-linux-gnu.$glibc" "${opts[@]}" "$c" "${libs[@]}" -o "$tmp" > "$log" 2>&1; then
     how="zig cc -target $arch-linux-gnu.$glibc"
   else
     echo "build-linux: zig cc -target $arch-linux-gnu.$glibc failed:" >&2
@@ -64,7 +69,7 @@ fi
 if [ -z "$how" ] && [ "$want" != zig ]; then
   if [ "$arch" != "$here" ]; then
     echo "build-linux: no native fallback for $arch on $here" >&2
-  elif clang -O2 -w "$c" "${libs[@]}" -o "$tmp" > "$log" 2>&1; then
+  elif clang "${opts[@]}" "$c" "${libs[@]}" -o "$tmp" > "$log" 2>&1; then
     how="native clang ($(clang --version | head -1); glibc floor of this host)"
   else
     echo "build-linux: native clang failed:" >&2

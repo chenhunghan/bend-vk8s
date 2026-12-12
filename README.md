@@ -503,6 +503,10 @@ the host (docs/DESIGN.md).
 
 ## Building from source
 
+Host builds omit local symbols by default. Set `VK8S_KEEP_SYMBOLS=1`
+when running `scripts/build-mac.sh` or `scripts/build-linux.sh` to
+keep the compiler's symbols for debugging.
+
 Guest assembly uses `llvm-strip` from LLVM to remove debug symbols from
 kube-router, konnectivity-server and gVisor after archive verification.
 Set `LLVM_STRIP` if the tool is outside PATH and the Homebrew LLVM prefix.
