@@ -1,5 +1,40 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## Identical file data in a layer, 2026-12-12
+
+The writer can point separate regular-file inodes at one set of
+compressed data blocks. The names, permissions, timestamps, attributes
+and link counts still come from each tar entry. The layer's recorded
+logical size and inode count stay unchanged. Old images remain readable.
+
+A per-layer index has 257 slots keyed by file length modulo 257. It
+keeps one candidate per slot, only for files of at least 32 KiB.
+A slot hit with a different length is a miss. For equal lengths the
+native worker compares both ranges in the immutable input tar. Two
+32 KiB buffers keep the comparison off the Bend heap. Only a complete
+byte match reuses blocks. A short read, failed comparison or different
+byte takes the usual copy path. This bounds the number of comparisons
+to one per file, including for a tar full of equal-sized files.
+
+For a real arm64 example, the kube-proxy v1.36.6 layer with digest
+`sha256:bb3c11070dc9944f9bd3288eae188ced5844db1cd99261eecd08de838a7ff9af`
+contains libraries under both lib and usr/lib. Its zstd image fell
+from 11,816 to 10,324 KiB (12.6%). Both writers reported 34,408,639
+logical bytes and 1,785 inodes. The 34,535,112-byte pseudo-file exports
+from `unsquashfs -pf` matched byte for byte, including case-sensitive
+paths that cannot coexist on the test Mac's default filesystem.
+
+Six alternating runs per build on macOS arm64 compared fa757c3 with
+the new writer, starting with the local tar. Median CPU rose from
+377 to 384 ms, median elapsed time was 234 ms for both and median
+peak RSS rose from 18,000 to 18,072 KiB. These numbers include image
+creation and sync. They exclude pulling, decompression and guest boot.
+
+Run `python3 tests/layer_duplicates.py PATH_TO_LAYER_IMAGE` with the
+native tests/layer_image.bend binary. This exercises the default and
+forced LZ4 paths without mounting anything. The test also runs in
+tests/layers_sqfs.sh.
+
 ## Native zstd writer, 2026-12-12
 
 The shared store now uses zstd level 1 for new layers when libzstd is

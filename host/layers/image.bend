@@ -58,21 +58,21 @@ def Li.stored(ws: List<&2, U32>) -> U32:
 # One file's blocks stored: the next entries with how many bytes that
 # took and the blocks' words, or the failure.
 def Li.copied.r(r: L.LayerFs.Res(List<&2, U32>), f: File, g: File,
-  again: File -> File -> U32 -> List<&2, U32> -> IO(Li.R(List<&2, Q.Zput> & U32))) -> IO(Li.R(List<&2, Q.Zput> & U32)):
+  again: File -> File -> U32 -> List<&2, U32> -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
   match r:
     case Done{+ws}:
       again(f, g, Li.stored(ws), ws)
     case Fail{e}:
-      Li.fail(List<&2, Q.Zput> & U32, f, g, U.Lu.why("storing a file's data in the image", e))
+      Li.fail(Q.Packed & U32, f, g, U.Lu.why("storing a file's data in the image", e))
 
 def Li.copied.g(p: File & L.LayerFs.Res(List<&2, U32>), f: File,
-  again: File -> File -> U32 -> List<&2, U32> -> IO(Li.R(List<&2, Q.Zput> & U32))) -> IO(Li.R(List<&2, Q.Zput> & U32)):
+  again: File -> File -> U32 -> List<&2, U32> -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
   match p:
     case (g, r):
       Li.copied.r(r, f, g, again)
 
 def Li.copied(q: File & (File & L.LayerFs.Res(List<&2, U32>)),
-  again: File -> File -> U32 -> List<&2, U32> -> IO(Li.R(List<&2, Q.Zput> & U32))) -> IO(Li.R(List<&2, Q.Zput> & U32)):
+  again: File -> File -> U32 -> List<&2, U32> -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
   match q:
     case (f, p):
       Li.copied.g(p, f, again)
@@ -92,103 +92,130 @@ def Li.blocks(zstd: Bool, f: File, g: File, +at: N.Size, +size: N.Size, +cur: U3
     case False{}:
       ZP.Zip.blocks(ZP.Zip.lz4(), f, U.Lu.hi(at), U.Lu.lo(at), U.Lu.hi(size), U.Lu.lo(size), Q.Sqfs.block(), g, 0, cur)
 
-def Li.copy(+zstd: Bool, fits: Bool, f: File, g: File, +at: N.Size, +size: N.Size, +cur: U32,
-  again: File -> File -> U32 -> List<&2, U32> -> IO(Li.R(List<&2, Q.Zput> & U32))) -> IO(Li.R(List<&2, Q.Zput> & U32)):
+# Reuse only the payload, never the entry's name, inode or metadata.
+def Li.compared(r: File & U32, +x: Q.Extent) -> File & Maybe<&2, Q.Extent>:
+  (f, same) = r
+  (f, Bool.pick(Maybe<&2, Q.Extent>, U32.is_eq(same, 1), Some{x}, None{}))
+
+def Li.check(m: Maybe<&2, Q.Extent>, f: File, +at: N.Size) -> IO(File & Maybe<&2, Q.Extent>):
+  match m:
+    case None{}:
+      IO.pure(File & Maybe<&2, Q.Extent>, (f, None{}))
+    case Some{Q.Extent{+prev, +len, start, ws}}:
+      do IO<File & Maybe<&2, Q.Extent>>:
+        r : File & U32 <- L.LayerFs.equal_at(f, U.Lu.hi(prev), U.Lu.lo(prev), U.Lu.hi(at), U.Lu.lo(at), len)
+        return Li.compared(r, Q.Extent{prev, len, start, ws})
+
+def Li.store(r: File & Maybe<&2, Q.Extent>, +zstd: Bool, g: File, +at: N.Size, +size: N.Size,
+  +cur: U32, e: T.Ent, acc: Q.Packed,
+  again: File -> File -> U32 -> Q.Packed -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
+  match r:
+    case (f, Some{Q.Extent{prev, len, start, ws}}):
+      again(f, g, cur, Q.Sqfs.add(acc, Q.Zput{e, start, ws}))
+    case (f, None{}):
+      do IO<Li.R(Q.Packed & U32)>:
+        q : File & (File & L.LayerFs.Res(List<&2, U32>)) <- Li.blocks(zstd, f, g, at, size, cur)
+        Li.copied(q, f2 => g2 => n => ws => again(f2, g2, (cur + n : U32),
+          Q.Sqfs.record(acc, e, at, U.Lu.lo(size), cur, ws)))
+
+def Li.copy(fits: Bool, +zstd: Bool, f: File, g: File, +at: N.Size, +size: N.Size,
+  +cur: U32, e: T.Ent, +acc: Q.Packed,
+  again: File -> File -> U32 -> Q.Packed -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
   match fits:
     case False{}:
-      Li.fail(List<&2, Q.Zput> & U32, f, g, "the layer's image would pass " ++ U32.show(Li.max()) ++ " bytes of data")
+      Li.fail(Q.Packed & U32, f, g, "the layer's image would pass " ++ U32.show(Li.max()) ++ " bytes of data")
     case True{}:
-      do IO<Li.R(List<&2, Q.Zput> & U32)>:
-        q : File & (File & L.LayerFs.Res(List<&2, U32>)) <- Li.blocks(zstd, f, g, at, size, cur)
-        Li.copied(q, again)
+      do IO<Li.R(Q.Packed & U32)>:
+        r : File & Maybe<&2, Q.Extent> <- Li.check(Q.Sqfs.candidate(acc, U.Lu.lo(size)), f, at)
+        Li.store(r, zstd, g, at, size, cur, e, acc, again)
 
 # One step's entries (es, with Fill.ops' operation for each, in order):
 # a regular file's data stored in the image at cur (OCopy), every entry
 # kept with where its data went and its blocks' words.
-def Li.put(+zstd: Bool, es: List<&2, T.Ent>, ops: List<&2, F.Op>, f: File, g: File, +cur: U32, acc: List<&2, Q.Zput>) ->
-  IO(Li.R(List<&2, Q.Zput> & U32)):
+def Li.put(+zstd: Bool, es: List<&2, T.Ent>, ops: List<&2, F.Op>, f: File, g: File, +cur: U32, acc: Q.Packed) ->
+  IO(Li.R(Q.Packed & U32)):
   match es:
     case Nil{}:
-      IO.pure(Li.R(List<&2, Q.Zput> & U32), ((f, g), Done{(acc, cur)}))
+      IO.pure(Li.R(Q.Packed & U32), ((f, g), Done{(acc, cur)}))
     case Con{+e, et}:
       match ops:
         case Nil{}:
-          IO.pure(Li.R(List<&2, Q.Zput> & U32), ((f, g), Done{(Con{Q.Zput{e, 0, Nil{}}, acc}, cur)}))
+          IO.pure(Li.R(Q.Packed & U32), ((f, g), Done{(Q.Sqfs.add(acc, Q.Zput{e, 0, Nil{}}), cur)}))
         case Con{o, ot}:
           match o:
             case F.OCopy{p, +at, +size}:
-              Li.copy(zstd, Li.fits(cur, size), f, g, at, size, cur,
-                f2 => g2 => n => ws => Li.put(zstd, et, ot, f2, g2, (cur + n : U32), Con{Q.Zput{e, cur, ws}, acc}))
+              Li.copy(Li.fits(cur, size), zstd, f, g, at, size, cur, e, acc,
+                f2 => g2 => end => acc2 => Li.put(zstd, et, ot, f2, g2, end, acc2))
             case _:
-              Li.put(zstd, et, ot, f, g, cur, Con{Q.Zput{e, 0, Nil{}}, acc})
+              Li.put(zstd, et, ot, f, g, cur, Q.Sqfs.add(acc, Q.Zput{e, 0, Nil{}}))
 
 def Li.loop.read(p: File & L.LayerFs.Res(List<&2, U32>), g: File,
-  again: File -> File -> List<&2, U32> -> IO(Li.R(List<&2, Q.Zput> & U32))) -> IO(Li.R(List<&2, Q.Zput> & U32)):
+  again: File -> File -> List<&2, U32> -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
   match p:
     case (f, Fail{e}):
-      Li.fail(List<&2, Q.Zput> & U32, f, g, U.Lu.why("reading the layer's tar", e))
+      Li.fail(Q.Packed & U32, f, g, U.Lu.why("reading the layer's tar", e))
     case (f, Done{bs}):
       again(f, g, bs)
 
-def Li.loop.got(p: List<&2, Q.Zput> & U32, f: File, g: File,
-  again: File -> File -> List<&2, Q.Zput> -> U32 -> IO(Li.R(List<&2, Q.Zput> & U32))) -> IO(Li.R(List<&2, Q.Zput> & U32)):
+def Li.loop.got(p: Q.Packed & U32, f: File, g: File,
+  again: File -> File -> Q.Packed -> U32 -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
   match p:
     case (acc, cur):
       again(f, g, acc, cur)
 
-def Li.loop.res(r: U.Lu.R(List<&2, Q.Zput> & U32), f: File, g: File,
-  again: File -> File -> List<&2, Q.Zput> -> U32 -> IO(Li.R(List<&2, Q.Zput> & U32))) -> IO(Li.R(List<&2, Q.Zput> & U32)):
+def Li.loop.res(r: U.Lu.R(Q.Packed & U32), f: File, g: File,
+  again: File -> File -> Q.Packed -> U32 -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
   match r:
     case Done{p}:
       Li.loop.got(p, f, g, again)
     case Fail{e}:
-      IO.pure(Li.R(List<&2, Q.Zput> & U32), ((f, g), Fail{e}))
+      IO.pure(Li.R(Q.Packed & U32), ((f, g), Fail{e}))
 
-def Li.loop.files(fg: File & File, r: U.Lu.R(List<&2, Q.Zput> & U32),
-  again: File -> File -> List<&2, Q.Zput> -> U32 -> IO(Li.R(List<&2, Q.Zput> & U32))) -> IO(Li.R(List<&2, Q.Zput> & U32)):
+def Li.loop.files(fg: File & File, r: U.Lu.R(Q.Packed & U32),
+  again: File -> File -> Q.Packed -> U32 -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
   match fg:
     case (f, g):
       Li.loop.res(r, f, g, again)
 
-def Li.loop.made(q: Li.R(List<&2, Q.Zput> & U32),
-  again: File -> File -> List<&2, Q.Zput> -> U32 -> IO(Li.R(List<&2, Q.Zput> & U32))) -> IO(Li.R(List<&2, Q.Zput> & U32)):
+def Li.loop.made(q: Li.R(Q.Packed & U32),
+  again: File -> File -> Q.Packed -> U32 -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
   match q:
     case (fg, r):
       Li.loop.files(fg, r, again)
 
-def Li.loop.make(+zstd: Bool, over: Bool, es: List<&2, T.Ent>, ops: List<&2, F.Op>, f: File, g: File, +cur: U32, acc: List<&2, Q.Zput>,
-  again: File -> File -> List<&2, Q.Zput> -> U32 -> IO(Li.R(List<&2, Q.Zput> & U32))) -> IO(Li.R(List<&2, Q.Zput> & U32)):
+def Li.loop.make(+zstd: Bool, over: Bool, es: List<&2, T.Ent>, ops: List<&2, F.Op>, f: File, g: File, +cur: U32, acc: Q.Packed,
+  again: File -> File -> Q.Packed -> U32 -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
   match over:
     case True{}:
-      Li.fail(List<&2, Q.Zput> & U32, f, g, "the layer's tar has more than " ++ U32.show(F.Fill.max_ents()) ++ " entries")
+      Li.fail(Q.Packed & U32, f, g, "the layer's tar has more than " ++ U32.show(F.Fill.max_ents()) ++ " entries")
     case False{}:
-      do IO<Li.R(List<&2, Q.Zput> & U32)>:
-        q : Li.R(List<&2, Q.Zput> & U32) <- Li.put(zstd, es, ops, f, g, cur, acc)
+      do IO<Li.R(Q.Packed & U32)>:
+        q : Li.R(Q.Packed & U32) <- Li.put(zstd, es, ops, f, g, cur, acc)
         Li.loop.made(q, again)
 
 # The unpack loop (src/layers/fill.bend) over the tar f, each regular
 # file's data stored in the image g from cur: every entry with where
 # its data went and its words (reversed), and where the data ends.
-def Li.loop(fuel: Nat, +zstd: Bool, a: F.Act, f: File, g: File, acc: List<&2, Q.Zput>, +cur: U32, +seen: U32) ->
-  IO(Li.R(List<&2, Q.Zput> & U32)):
+def Li.loop(fuel: Nat, +zstd: Bool, a: F.Act, f: File, g: File, acc: Q.Packed, +cur: U32, +seen: U32) ->
+  IO(Li.R(Q.Packed & U32)):
   match fuel a:
     case 0n _:
-      Li.fail(List<&2, Q.Zput> & U32, f, g, "the layer's tar has too many entries")
+      Li.fail(Q.Packed & U32, f, g, "the layer's tar has too many entries")
     case 1n+k F.AHead{st, +at}:
-      do IO<Li.R(List<&2, Q.Zput> & U32)>:
+      do IO<Li.R(Q.Packed & U32)>:
         p : File & L.LayerFs.Res(List<&2, U32>) <- L.LayerFs.read(f, U.Lu.hi(at), U.Lu.lo(at), 512)
         Li.loop.read(p, g, f2 => g2 => bs => Li.loop(k, zstd, F.Fill.head(st, at, bs, ""), f2, g2, acc, cur, seen))
     case 1n+k F.AExt{st, +at, +n, next}:
-      do IO<Li.R(List<&2, Q.Zput> & U32)>:
+      do IO<Li.R(Q.Packed & U32)>:
         p : File & L.LayerFs.Res(List<&2, U32>) <- L.LayerFs.read(f, U.Lu.hi(at), U.Lu.lo(at), n)
         Li.loop.read(p, g, f2 => g2 => bs => Li.loop(k, zstd, F.Fill.ext(st, n, next, bs, ""), f2, g2, acc, cur, seen))
     case 1n+k F.AMake{st, +es, ops, next}:
       Li.loop.make(zstd, F.Fill.too_many(F.Fill.ents(seen, es)), es, ops, f, g, cur, acc,
         f2 => g2 => acc2 => cur2 => Li.loop(k, zstd, F.AHead{st, next}, f2, g2, acc2, cur2, F.Fill.ents(seen, es)))
     case 1n+k F.ADone{}:
-      IO.pure(Li.R(List<&2, Q.Zput> & U32), ((f, g), Done{(acc, cur)}))
+      IO.pure(Li.R(Q.Packed & U32), ((f, g), Done{(acc, cur)}))
     case 1n+k F.ABad{why}:
-      Li.fail(List<&2, Q.Zput> & U32, f, g, why)
+      Li.fail(Q.Packed & U32, f, g, why)
 
 # The image's tables and super block written, then an fsync.
 def Li.write.synced(q: File & L.LayerFs.Res(Unit)) -> File & U.Lu.R(Unit):
@@ -241,15 +268,15 @@ def Li.closed(q: File & U.Lu.R(Unit), +use: F.Use) -> IO(U.Lu.R(F.Use)):
         File.close(g)
         return U.Lu.used(r, use)
 
-def Li.tables.got(+zstd: Bool, p: List<&2, Q.Zput> & U32, g: File) -> IO(U.Lu.R(F.Use)):
+def Li.tables.got(+zstd: Bool, p: Q.Packed & U32, g: File) -> IO(U.Lu.R(F.Use)):
   match p:
     case (acc, +cur):
       do IO<U.Lu.R(F.Use)>:
-        +puts : List<&2, Q.Zput> = List.reverse(&2, Q.Zput, acc)
+        +puts : List<&2, Q.Zput> = List.reverse(&2, Q.Zput, Q.Sqfs.puts(acc))
         w : File & U.Lu.R(Unit) <- Li.write(g, Q.Sqfs.compressed(zstd, puts, cur), cur)
         Li.closed(w, Li.use(puts))
 
-def Li.tables.res(+zstd: Bool, r: U.Lu.R(List<&2, Q.Zput> & U32), f: File, g: File) -> IO(U.Lu.R(F.Use)):
+def Li.tables.res(+zstd: Bool, r: U.Lu.R(Q.Packed & U32), f: File, g: File) -> IO(U.Lu.R(F.Use)):
   match r:
     case Fail{e}:
       do IO<U.Lu.R(F.Use)>:
@@ -261,12 +288,12 @@ def Li.tables.res(+zstd: Bool, r: U.Lu.R(List<&2, Q.Zput> & U32), f: File, g: Fi
         File.close(f)
         Li.tables.got(zstd, p, g)
 
-def Li.tables.files(+zstd: Bool, fg: File & File, r: U.Lu.R(List<&2, Q.Zput> & U32)) -> IO(U.Lu.R(F.Use)):
+def Li.tables.files(+zstd: Bool, fg: File & File, r: U.Lu.R(Q.Packed & U32)) -> IO(U.Lu.R(F.Use)):
   match fg:
     case (f, g):
       Li.tables.res(zstd, r, f, g)
 
-def Li.tables(+zstd: Bool, q: Li.R(List<&2, Q.Zput> & U32)) -> IO(U.Lu.R(F.Use)):
+def Li.tables(+zstd: Bool, q: Li.R(Q.Packed & U32)) -> IO(U.Lu.R(F.Use)):
   match q:
     case (fg, r):
       Li.tables.files(zstd, fg, r)
@@ -285,7 +312,7 @@ def Li.of_tar.open(+zstd: Bool, r: Result<&1, &1, U32 & String, File>, s: L.Laye
         return Fail{U.Lu.why("making the layer's image", x)}
     case Done{f} Done{g}:
       do IO<U.Lu.R(F.Use)>:
-        q : Li.R(List<&2, Q.Zput> & U32) <- Li.loop(U.Lu.forever(), zstd, F.AHead{T.Tar.start(), N.Size.zero()}, f, g, Nil{}, Q.Sqfs.data_start(zstd), 0)
+        q : Li.R(Q.Packed & U32) <- Li.loop(U.Lu.forever(), zstd, F.AHead{T.Tar.start(), N.Size.zero()}, f, g, Q.Sqfs.packed(), Q.Sqfs.data_start(zstd), 0)
         Li.tables(zstd, q)
 
 # The image of the layer tar at tar, written to a new file at img (made

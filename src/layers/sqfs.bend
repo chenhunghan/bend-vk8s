@@ -1094,3 +1094,60 @@ def Sqfs.compressed(zstd: Bool, +puts: List<&2, Zput>, +e0: U32) -> Img:
 
 def Sqfs.image_z(puts: List<&2, Zput>, +e0: U32) -> Img:
   Sqfs.compressed(False{}, puts, e0)
+
+# A bounded index of earlier data in one immutable tar. A size collision
+# can evict a candidate, but only equal lengths and a complete byte
+# comparison let two distinct inodes share their compressed blocks.
+type Extent is Data:
+  Extent{at: N.Size, len: U32, start: U32, words: List<&2, U32>}
+
+type Packed is Data:
+  Packed{puts: List<&2, Zput>, recent: Map<&2, Maybe<&2, Extent>>}
+
+def Sqfs.packed() -> Packed:
+  Packed{[], Map.new(&2, Maybe<&2, Extent>)}
+
+def Sqfs.slot(len: U32) -> String:
+  U32.show(U32.mod(len, 257))
+
+def Sqfs.candidate.of(m: Maybe<&2, Extent>, +len: U32) -> Maybe<&2, Extent>:
+  match m:
+    case None{}:
+      None{}
+    case Some{Extent{at, +n, start, words}}:
+      Bool.pick(Maybe<&2, Extent>, U32.is_eq(n, len), Some{Extent{at, n, start, words}}, None{})
+
+# Keep the normal path for small files. A separate IO job per possible
+# duplicate costs more than compressing a small buffer.
+def Sqfs.large(len: U32) -> Bool:
+  U32.is_le(32768, len)
+
+def Sqfs.candidate.if(large: Bool, p: Packed, +len: U32) -> Maybe<&2, Extent>:
+  match large p:
+    case False{} _:
+      None{}
+    case True{} Packed{puts, recent}:
+      Sqfs.candidate.of(T.Tar.lk.get(Extent, recent, Sqfs.slot(len)), len)
+
+def Sqfs.candidate(p: Packed, +len: U32) -> Maybe<&2, Extent>:
+  Sqfs.candidate.if(Sqfs.large(len), p, len)
+
+def Sqfs.add(p: Packed, z: Zput) -> Packed:
+  match p:
+    case Packed{puts, recent}:
+      Packed{z <> puts, recent}
+
+def Sqfs.record.if(large: Bool, p: Packed, e: T.Ent, at: N.Size, +len: U32, +start: U32, +ws: List<&2, U32>) -> Packed:
+  match large p:
+    case False{} acc:
+      Sqfs.add(acc, Zput{e, start, ws})
+    case True{} Packed{puts, recent}:
+      Packed{Zput{e, start, ws} <> puts, T.Tar.lk.put(Extent, recent, Sqfs.slot(len), Extent{at, len, start, ws})}
+
+def Sqfs.record(p: Packed, e: T.Ent, at: N.Size, +len: U32, start: U32, ws: List<&2, U32>) -> Packed:
+  Sqfs.record.if(Sqfs.large(len), p, e, at, len, start, ws)
+
+def Sqfs.puts(p: Packed) -> List<&2, Zput>:
+  match p:
+    case Packed{puts, recent}:
+      puts

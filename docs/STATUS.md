@@ -5,6 +5,14 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+[Identical file data within a layer](ref/layers-compress.md) now
+shares compressed blocks after an exact byte comparison. A kube-proxy
+layer saved 1,492 KiB. The duplicate tests passed with both codecs
+and AddressSanitizer. The Linux arm64 and amd64 writer objects compiled.
+The layers_sqfs kernel verdict passed with three proposed laws for
+candidate selection. The full proof collection hit the local memory
+cap. Linux kernel mount tests and live cluster measurements are pending.
+
 The guest snapshotter stops searching at the first key match. Usage
 reuses that result for both the layer record probe and the answer.
 An empty parent skips lookup and chain counting. The two proposed

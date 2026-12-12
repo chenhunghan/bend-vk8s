@@ -1,4 +1,5 @@
 import Base
+import ../src/oci/size.bend as N
 import ../src/layers/sqfs.bend as Q
 
 # Spec for src/layers/sqfs.bend: one uncompressed squashfs 4.0 image per
@@ -185,3 +186,21 @@ law layers_sqfs.image_raw_rest:
 law layers_sqfs.compressed_start:
   for +zstd: Bool
   {Q.Sqfs.len(layers_sqfs.fx.sb(Q.Sqfs.compressed(zstd, [], Q.Sqfs.data_start(zstd)))) == Q.Sqfs.data_start(zstd) : U32}
+
+# Proposed: an equal size is required even if two lengths map to the
+# same slot. A candidate is only a request to compare the tar bytes.
+law layers_sqfs.extent_collision:
+  for at: N.Size
+  for start: U32
+  for ws: List<&2, U32>
+  {Q.Sqfs.candidate.of(Some{Q.Extent{at, 33025, start, ws}}, 32768)
+    == None{} : Maybe<&2, Q.Extent>}
+law layers_sqfs.extent_candidate:
+  for +at: N.Size
+  for +start: U32
+  for +ws: List<&2, U32>
+  {Q.Sqfs.candidate.of(Some{Q.Extent{at, 32768, start, ws}}, 32768)
+    == Some{Q.Extent{at, 32768, start, ws}} : Maybe<&2, Q.Extent>}
+law layers_sqfs.extent_small:
+  for p: Q.Packed
+  {Q.Sqfs.candidate(p, 32767) == None{} : Maybe<&2, Q.Extent>}

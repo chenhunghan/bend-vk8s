@@ -22,3 +22,6 @@ io_eff(CID(LayerFs.zstd_ready), function () { return 0; });
 io_eff(CID(LayerFs.zstd_blocks), function (file, hi, lo, len, block, dst, at) {
   return io_tup(file, io_tup(dst, io_fail(LAYER_FS_ENOSYS)));
 });
+io_eff(CID(LayerFs.equal_at), function (file, hi, lo, other_hi, other_lo, len) {
+  return io_tup(file, 0);
+});

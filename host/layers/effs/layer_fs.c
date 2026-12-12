@@ -378,6 +378,47 @@ static __attribute__((unused)) u32 lfs_pwrite_all(int fd, const char* p, u64 n, 
   return 0;
 }
 
+// Two ranges in one tar. Base has no range comparison effect and
+// copying into Bend byte lists would outweigh the saved compression.
+// Only a full match enables sharing. Any failure takes the usual
+// copy path, including its normal error handling for truncated input.
+#ifdef CID(LayerFs.equal_at)
+static void lfs_equal_call(IoWork* w) {
+  LfsJob* j = (LfsJob*)w->data;
+  size_t cap = 32768;
+  j->buf = malloc(cap * 2);
+  if (!j->buf) return;
+  while (j->len) {
+    size_t n = j->len < cap ? (size_t)j->len : cap;
+    if (pread(j->file, j->buf, n, (off_t)j->at) != (ssize_t)n ||
+        pread(j->file, j->buf + cap, n, (off_t)j->dat) != (ssize_t)n ||
+        memcmp(j->buf, j->buf + cap, n) != 0) return;
+    j->at += n;
+    j->dat += n;
+    j->len -= n;
+  }
+  j->got = 1;
+}
+
+static Term lfs_equal_pack(Env e, IoWork* w) {
+  LfsJob* j = (LfsJob*)w->data;
+  Term out = io_tup(e, io_hand(j->file), (Term)j->got);
+  lfs_free(j);
+  return out;
+}
+
+Term lfs_equal_run(Env e, Term* f, IoWork* w) {
+  LfsJob* j = lfs_job();
+  w->data = (char*)j;
+  j->file = (int)io_hand_v(f[0]);
+  j->at = ((u64)(u32)f[1] << 32) | (u32)f[2];
+  j->dat = ((u64)(u32)f[3] << 32) | (u32)f[4];
+  j->len = (u32)f[5];
+  if (j->at > INT64_MAX - j->len || j->dat > INT64_MAX - j->len) return lfs_equal_pack(e, w);
+  return io_work(w, lfs_equal_call, lfs_equal_pack);
+}
+#endif
+
 // LayerFs.zstd_blocks. Bend has no libzstd effect for file ranges. Keep
 // bulk data on the IO worker, returning just the same words as Zip.blocks.
 // Probe once per process, before choosing a codec for the entire image.
@@ -912,6 +953,9 @@ Term lfs_remove_run(Env e, Term* f, IoWork* w) {
 // Each effect registers only when the program uses it: an unused def has
 // no id.
 static void __attribute__((constructor)) lfs_use(void) {
+#ifdef CID(LayerFs.equal_at)
+  io_eff(CID(LayerFs.equal_at), lfs_equal_run);
+#endif
 #ifdef CID(LayerFs.zstd_ready)
   io_eff(CID(LayerFs.zstd_ready), lfs_zstd_ready_run);
 #endif

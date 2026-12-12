@@ -67,6 +67,8 @@ tarf(d + '/mix.tar', [e('a-empty', tarfile.REGTYPE), e('b-noise', tarfile.REGTYP
 open(d + '/noise', 'wb').write(noise)
 EOF
 
+check "identical files share data and retain distinct inodes" python3 tests/layer_duplicates.py "$tmp/limg"
+
 echo "== images"
 check "the upper layer's image" eq "$("$tmp/limg" "$tmp/upper.tar" "$tmp/upper.sqfs")" "OK 401429 320"
 check "the lower layer's image" eq "$("$tmp/limg" "$tmp/lower.tar" "$tmp/lower.sqfs")" "OK 13 8"

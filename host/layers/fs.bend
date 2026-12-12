@@ -132,3 +132,9 @@ def LayerFs.zstd_blocks(file: File, hi: U32, lo: U32, len: U32, block: U32, dst:
   IO(File & (File & LayerFs.Res(List<&2, U32>))):
   import "./effs/layer_fs.c"
   import "./effs/layer_fs.js"
+
+# Compare two verified tar ranges without constructing byte lists.
+# A nonzero answer requires an exact match. A failed read is a miss.
+def LayerFs.equal_at(file: File, hi: U32, lo: U32, other_hi: U32, other_lo: U32, len: U32) -> IO(File & U32):
+  import "./effs/layer_fs.c"
+  import "./effs/layer_fs.js"

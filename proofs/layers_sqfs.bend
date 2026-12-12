@@ -136,3 +136,12 @@ def L.layers_sqfs.compressed_start(zstd):
       {==}
     case False{}:
       {==}
+
+def L.layers_sqfs.extent_collision(at, start, ws):
+  {==}
+
+def L.layers_sqfs.extent_candidate(at, start, ws):
+  {==}
+
+def L.layers_sqfs.extent_small(p):
+  {==}
