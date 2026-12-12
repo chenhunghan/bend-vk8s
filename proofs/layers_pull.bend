@@ -189,3 +189,18 @@ def L.layers_pull.prefetch_v5_image():
 
 def L.layers_pull.prefetch_v5_small():
   {==}
+
+def L.layers_pull.pre_missing():
+  {==}
+
+def L.layers_pull.pre_empty():
+  {==}
+
+def L.layers_pull.pre_present():
+  {==}
+
+def L.layers_pull.pre_mismatch():
+  {==}
+
+def L.layers_pull.pre_ties():
+  {==}

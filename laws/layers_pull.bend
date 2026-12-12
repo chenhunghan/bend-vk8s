@@ -295,3 +295,23 @@ law layers_pull.prefetch_v5_image:
 law layers_pull.prefetch_v5_small:
   {P.Pull.prefetch.v5(P.MImage{P.Desc{"m", "sha256:c", N.Size.of(1)}, [layers_pull.fx.d("sha256:1", 5)]})
     == [P.Pre{"sha256:c", True{}}, P.Pre{"sha256:1", True{}}] : List<&2, P.Pre>}
+
+# Proposed: speculative layer downloads only. Missing images and empty
+# files cannot satisfy a pull. A present image leaves real GETs alone.
+law layers_pull.pre_missing:
+  {P.Pull.pre.skip(None{}) == False{} : Bool}
+law layers_pull.pre_empty:
+  {P.Pull.pre.skip(Some{N.Size.zero()}) == False{} : Bool}
+law layers_pull.pre_present:
+  {P.Pull.pre.skip(Some{N.Size.of(4096)}) == True{} : Bool}
+
+# Proposed: an incomplete list of diffIDs gives no prefetch hints.
+law layers_pull.pre_mismatch:
+  {P.Pull.pre.from(Some{[]}, [layers_pull.fx.d("a", 9)]) == [] : List<&2, P.Fill>}
+
+# Proposed: keep earlier ties at the cutoff even when a larger layer
+# arrives after the first five (same stable ordering as prefetch.v5).
+law layers_pull.pre_ties:
+  {P.Pull.pre.layers([layers_pull.fx.d("a", 2), layers_pull.fx.d("b", 2), layers_pull.fx.d("c", 2),
+    layers_pull.fx.d("d", 2), layers_pull.fx.d("e", 2), layers_pull.fx.d("f", 2), layers_pull.fx.d("g", 3)])
+    == [P.Pre{"g", True{}}, P.Pre{"a", True{}}, P.Pre{"b", True{}}, P.Pre{"c", True{}}, P.Pre{"d", True{}}] : List<&2, P.Pre>}

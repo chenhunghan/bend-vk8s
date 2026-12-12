@@ -535,12 +535,14 @@ def Pull.pre.ins(+d: Desc, ds: List<&2, Desc>) -> List<&2, Desc>:
     case Con{+k, +t}:
       Pull.pre.ins.at(N.Size.is_lt(Desc.size(k), Desc.size(d)), d, k, t, Pull.pre.ins(d, t))
 
-def Pull.pre.sort(ds: List<&2, Desc>, acc: List<&2, Desc>) -> List<&2, Desc>:
+# Discard the tail after each insertion. No later descriptor can
+# promote an item below the cutoff, and equal sizes retain input order.
+def Pull.pre.top(ds: List<&2, Desc>, acc: List<&2, Desc>) -> List<&2, Desc>:
   match ds:
     case Nil{}:
       acc
     case Con{d, t}:
-      Pull.pre.sort(t, Pull.pre.ins(d, acc))
+      Pull.pre.top(t, List.take(&2, Desc, Pull.pre.ins(d, acc), Pull.prefetch.max.v5()))
 
 def Pull.pre.blobs(n: Nat, ds: List<&2, Desc>) -> List<&2, Pre>:
   match n ds:
@@ -551,6 +553,9 @@ def Pull.pre.blobs(n: Nat, ds: List<&2, Desc>) -> List<&2, Pre>:
     case 1n+k Con{d, t}:
       Con{Pre{Desc.digest(d), True{}}, Pull.pre.blobs(k, t)}
 
+def Pull.pre.layers(ls: List<&2, Desc>) -> List<&2, Pre>:
+  Pull.pre.blobs(Pull.prefetch.max.v5(), Pull.pre.top(ls, Nil{}))
+
 # What to prefetch after manifest m: an index's platform manifest; an
 # image's config, then its Pull.prefetch.max.v5 biggest layers (equal
 # sizes in manifest order); nothing for anything else.
@@ -559,6 +564,59 @@ def Pull.prefetch.v5(m: Man) -> List<&2, Pre>:
     case MIndex{d}:
       [Pre{d, False{}}]
     case MImage{c, ls}:
-      Con{Pre{Desc.digest(c), True{}}, Pull.pre.blobs(Pull.prefetch.max.v5(), Pull.pre.sort(ls, Nil{}))}
+      Con{Pre{Desc.digest(c), True{}}, Pull.pre.layers(ls)}
     case MBad{w}:
       Nil{}
+
+# A repeated manifest can outlive its blobs. If a small, verified config
+# is still cached, its diffIDs tell the mirror which published images
+# could satisfy the pull. No config, invalid bytes or unequal counts
+# leave the ordinary prefetch plan intact.
+def Pull.pre.skip(m: Maybe<&2, N.Size>) -> Bool:
+  match m:
+    case None{}:
+      False{}
+    case Some{n}:
+      Bool.not(N.Size.is_zero(n))
+
+def Pull.pre.config_max() -> U32:
+  65536
+
+def Pull.pre.from(ds: Maybe<&2, List<&2, String>>, ls: List<&2, Desc>) -> List<&2, Fill>:
+  match ds:
+    case None{}:
+      Nil{}
+    case Some{ids}:
+      Maybe.default(&2, List<&2, Fill>, Pull.fills(ids, ls), Nil{})
+
+def Pull.pre.checked(ok: Bool, bs: +List<U32>, ls: List<&2, Desc>) -> List<&2, Fill>:
+  match ok:
+    case False{}:
+      Nil{}
+    case True{}:
+      Pull.pre.from(Pull.config(T.Tar.s(bs)), ls)
+
+def Pull.pre.cached(d: String, +bs: +List<U32>, ls: List<&2, Desc>) -> List<&2, Fill>:
+  Pull.pre.checked(Pull.verified(d, bs), bs, ls)
+
+# Look up at most the five candidates picked by prefetch.v5. Only a
+# validated chain ID may become a file name. The cache's sibling store
+# is known only for the standard <home>/cache/store layout.
+def Pull.pre.image.go(fs: List<&2, Fill>, +root: String, +d: String, found: Maybe<&2, String>) -> Maybe<&2, String>:
+  match fs found:
+    case _ Some{c}:
+      Y.Lay.img.v3(root, c)
+    case Nil{} None{}:
+      None{}
+    case Con{Fill{c, diff, parent, b, comp}, t} None{}:
+      Pull.pre.image.go(t, root, d, Bool.pick(Maybe<&2, String>, String.eq(d, Desc.digest(b)), Some{c}, None{}))
+
+def Pull.pre.image.at(ok: Bool, +store: String, fs: List<&2, Fill>, d: String) -> Maybe<&2, String>:
+  match ok:
+    case False{}:
+      None{}
+    case True{}:
+      Pull.pre.image.go(fs, String.take(store, Nat.sub(String.length(store), String.length("/cache/store"))), d, None{})
+
+def Pull.pre.image(+store: String, fs: List<&2, Fill>, d: String) -> Maybe<&2, String>:
+  Pull.pre.image.at(String.ends_with(store, "/cache/store"), store, fs, d)

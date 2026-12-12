@@ -60,7 +60,8 @@ import ../../src/layers/tar.bend as T
 # - Prefetch (src/layers/pull.bend Pull.prefetch.v5): once a manifest is
 #   fetched and its bytes match its digest, an index's manifest for this
 #   host's platform, or an image's config and biggest layers, are filled
-#   before anyone asks, as if a client had asked and left.
+#   before anyone asks, as if a client had asked and left. A cached
+#   config can suppress a speculative fetch for a published layer.
 # - A fill: the upstream's answer head goes to every waiting client as
 #   soon as it arrives (containerd gives a mirror 30 s); its body lands in
 #   tmp/<hex>.<n> while OciBlob.fetch hashes it; each follower streams
@@ -344,6 +345,13 @@ def Mir.fetch.got(r: UP.Upc.R(Socket & UP.Resp), +tmp: String, +d: String, +c: M
     case Done{(s, x)}:
       Mir.fetch.resp(x, s, tmp, d, c, inbox)
 
+def Mir.when(ok: Bool, act: IO(Unit)) -> IO(Unit):
+  match ok:
+    case True{}:
+      act
+    case False{}:
+      IO.pure(Unit, Unit{})
+
 # Prefetching (v5)
 # ----------------
 
@@ -356,10 +364,50 @@ def Mir.pre.tell(ps: List<&2, P.Pre>, +repo: String, +inbox: Chan(MEv)) -> IO(Un
         Mir.tell(inbox, MPre{d, b, repo})
         Mir.pre.tell(t, repo, inbox)
 
+# Only speculative MPre events use this hint. The normal client path
+# still serves a requested blob even if the image is present or the
+# layer store disappears between this probe and the pull.
+def Mir.pre.probe(path: Maybe<&2, String>, +d: String, +repo: String, +inbox: Chan(MEv)) -> IO(Unit):
+  match path:
+    case None{}:
+      Mir.tell(inbox, MPre{d, True{}, repo})
+    case Some{p}:
+      do IO<Unit>:
+        size : Maybe<&2, N.Size> <- Mir.size(p)
+        Mir.when(Bool.not(P.Pull.pre.skip(size)), Mir.tell(inbox, MPre{d, True{}, repo}))
+
+def Mir.pre.layers(ps: List<&2, P.Pre>, +fs: List<&2, P.Fill>, +root: String, +repo: String, +inbox: Chan(MEv)) -> IO(Unit):
+  match ps:
+    case Nil{}:
+      IO.pure(Unit, Unit{})
+    case Con{P.Pre{+d, b}, t}:
+      do IO<Unit>:
+        Mir.pre.probe(P.Pull.pre.image(root, fs, d), d, repo, inbox)
+        Mir.pre.layers(t, fs, root, repo, inbox)
+
+def Mir.pre.config(r: BF.BinFile.Res(List<&2, U32>), +d: String, ls: List<&2, P.Desc>, ps: List<&2, P.Pre>,
+  +root: String, +repo: String, +inbox: Chan(MEv)) -> IO(Unit):
+  match r:
+    case Fail{e}:
+      Mir.pre.tell(ps, repo, inbox)
+    case Done{bs}:
+      Mir.pre.layers(ps, P.Pull.pre.cached(d, bs, ls), root, repo, inbox)
+
+def Mir.pre.plan(m: P.Man, +c: MCfg, +inbox: Chan(MEv), +repo: String) -> IO(Unit):
+  match m:
+    case P.MImage{+desc, +ls}:
+      do IO<Unit>:
+        +d : String = P.Desc.digest(desc)
+        r : BF.BinFile.Res(List<&2, U32>) <- BF.BinFile.read_all(Mir.blob_path(c, d), P.Pull.pre.config_max())
+        Mir.tell(inbox, MPre{d, True{}, repo})
+        Mir.pre.config(r, d, ls, P.Pull.pre.layers(ls), MCfg.root(c), repo, inbox)
+    case other:
+      Mir.pre.tell(P.Pull.prefetch.v5(other), repo, inbox)
+
 def Mir.pre.of(ok: Bool, +bs: List<&2, U32>, +c: MCfg, +inbox: Chan(MEv), +repo: String) -> IO(Unit):
   match ok:
     case True{}:
-      Mir.pre.tell(P.Pull.prefetch.v5(P.Pull.manifest(MCfg.arch(c), T.Tar.s(bs))), repo, inbox)
+      Mir.pre.plan(P.Pull.manifest(MCfg.arch(c), T.Tar.s(bs)), c, inbox, repo)
     case False{}:
       IO.pure(Unit, Unit{})
 
@@ -897,13 +945,6 @@ def Mir.drop_back(st: MSt, +conn: U32) -> MSt:
 
 # Sweeping
 # --------
-
-def Mir.when(ok: Bool, act: IO(Unit)) -> IO(Unit):
-  match ok:
-    case True{}:
-      act
-    case False{}:
-      IO.pure(Unit, Unit{})
 
 # Removes the store's expired objects (Store.sweep): unused for 72 h, or
 # a lapsed layer blob past its 10 minutes (Store.lapse). How many files.

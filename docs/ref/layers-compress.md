@@ -438,19 +438,31 @@ the lapsed sidecar written as a tmp file and renamed over the cache's.
 The blob's two removals (blob and sidecar) happen at the sweep after
 10 minutes instead of the one after 72 h; their number is the same.
 
+### Mirror refreshes, 2026-12-12
+
+The mirror now schedules an earlier sweep after a fill, allowing one
+minute for publishing plus the ten-minute grace. A client hit still
+renews the blob's full lifetime.
+
+When a manifest is fetched again, the mirror checks for a locally
+cached config of at most 64 KiB. If its SHA-256 matches and its diffIDs
+match the layer count, the mirror can derive each chain ID. It probes
+up to five corresponding SquashFS paths and skips speculative requests
+for nonempty images. For example, a two-layer image whose base remains
+in the store needs only the new top layer prefetched. No extra metadata
+is stored. Actual GET requests still work independently of these hints,
+including after layer GC or when the snapshotter cannot mount an image.
+
+Keeping just the five largest descriptors during selection bounds
+the sorted list even for long manifests. Ties keep manifest order.
+The new laws in `laws/layers_pull.bend` are proposed.
+
 ### Left
 
-- The sweep is hourly, per registry, so the blob goes 10 to 70 minutes
-  after the layer is published, not at 10. A sweep a few minutes after
-  a lapse would need the filler to tell the cache, or a shorter tick.
-- The cache's prefetch (Pull.prefetch.v5) fetches an image's biggest
-  layers when it fetches the manifest, also when the layer store
-  already holds those layers (a new image on a base the store has, or
-  a manifest that expired while its layers were held). Such a blob is fetched for nothing and stays 72 h,
-  because only a publish lapses. The fix is for the prefetch to ask the
-  layer store first (the cache has the manifest and the config, so
-  Pull.fills gives it the chain IDs); not done here, it changes the
-  prefetch's decision and its laws.
+- Without a usable cached config the mirror still prefetches the usual
+  layers immediately. This includes a new config on a shared base.
+  A redundant blob can then stay for 72 h because only publication
+  lapses it.
 - On a cold pull the blob is still written to the cache's store, linked
   or streamed by the filler, and removed later. Filling straight from
   the registry stream would write it nowhere, at the cost of the

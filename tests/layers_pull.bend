@@ -1,4 +1,5 @@
 import Base
+import ../src/oci/size.bend as N
 import ../src/layers/pull.bend as P
 import ../src/layers/tar.bend as T
 
@@ -54,8 +55,23 @@ def X.got(g: P.Got) -> String:
     case P.GHead{s, l, b}:
       "head " ++ U32.show(s) ++ " " ++ U32.show(U32.from_nat(List.length(&2, U32, b)))
 
+# OCI image-spec rootfs.md, ChainID(A|B) = Digest(ChainID(A) + " " + DiffID(B)).
+# The two diffIDs are SHA256 of "first" and "second", computed with hashlib.
+def X.config() -> +List<U32>:
+  T.Tar.b("{\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e\",\"sha256:16367aacb67a4a017c8da8ab95682ccb390863780f7114dda0a0e0c55644c7c4\"]}}")
+
+def X.probe(+root: String, digest: String, d: String) -> String:
+  +ls : List<&2, P.Desc> = [P.Desc{"m", "blob-a", N.Size.of(10)}, P.Desc{"m", "blob-b", N.Size.of(20)}]
+  Maybe.default(&2, String, P.Pull.pre.image(root, P.Pull.pre.cached(digest, X.config(), ls), d), "fetch")
+
 def main() -> IO(Unit):
   do IO<Unit>:
+    +config : String = "sha256:6f5fcae9f4a651e48063d7612aefe1f88780d090c996cd92ad75d50f692f4ce2"
+    check("base image probe", X.probe("/v/cache/store", config, "blob-a"), "/v/layers/a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e.sqfs")
+    check("second image probe includes parent", X.probe("/v/cache/store", config, "blob-b"), "/v/layers/346b0db932528b3bef9d4ffefd66a9b502b0f4590ef26a74d8a8d8ed0a78cdae.sqfs")
+    check("config digest mismatch", X.probe("/v/cache/store", "incorrect", "blob-a"), "fetch")
+    check("unrelated cache layout", X.probe("/tmp/store", config, "blob-a"), "fetch")
+    check("unmatched blob", X.probe("/v/cache/store", config, "other"), "fetch")
     check("official image", X.ref(P.Pull.ref("busybox")), "docker.io/library/busybox:latest")
     check("tag and digest", X.ref(P.Pull.ref("gcr.io/library/busybox:latest@sha256:e6693c20186f837fc393390135d8a598a96a833917917789d63766cab6c59582")),
       "gcr.io/library/busybox@sha256:e6693c20186f837fc393390135d8a598a96a833917917789d63766cab6c59582")
