@@ -3155,13 +3155,13 @@ def Pods.sync.secret.if(on: Bool, s: Maybe<&2, J.Json>, +cfg: Cfg, +h: J.Json) -
 def Pods.sync.patches(+nv: J.Json, +nh: J.Json, +v: J.Json, +h: J.Json) -> List<&2, Write>:
   List.append(&2, Write, Pods.patch_w(Pods.same(nv, v), WPatchVirtual{Pods.norm(nv)}), Pods.patch_w(Pods.same(nh, h), WPatchHost{Pods.norm(nh)}))
 
-def Pods.sync.go(+cfg: Cfg, +sin: SInp, +h: J.Json, +v: J.Json, d: J.Json & J.Json) -> List<&2, Write>:
+def Pods.sync.go(+cfg: Cfg, +sin: SInp, +h: J.Json, +v: J.Json, d: J.Json & J.Json, project: J.Json -> J.Json) -> List<&2, Write>:
   (nv, nh) = d
   List.append(&2, Write, Pods.sync.secret.if(Pods.cfg.sa_secrets(cfg), Pods.sinp.secret(sin), cfg, h),
-    List.append(&2, Write, Pods.maybe_w(Pods.resize(cfg, v, h), True{}), Pods.sync.patches(nv, nh, v, h)))
+    List.append(&2, Write, Pods.maybe_w(Pods.resize(cfg, v, h), True{}), Pods.sync.patches(project(nv), nh, v, h)))
 
-def Pods.sync.main(+cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json) -> List<&2, Write>:
-  Pods.sync.go(cfg, sin, h, v, Pods.diff(cfg, Pods.sinp.din(sin), ho, h, vo, v))
+def Pods.sync.main(+cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json, project: J.Json -> J.Json) -> List<&2, Write>:
+  Pods.sync.go(cfg, sin, h, v, Pods.diff(cfg, Pods.sinp.din(sin), ho, h, vo, v), project)
 
 def Pods.new_ephs.if(has: Bool, c: J.Json, rec: List<&2, J.Json>) -> List<&2, J.Json>:
   match has:
@@ -3195,34 +3195,34 @@ def Pods.sync.eph.dns(missing: Bool, nw: List<&2, J.Json>, +cfg: Cfg, +sin: SInp
       [WEphemeral{Pods.norm(Pods.with("spec", Pods.with("ephemeralContainers", Pods.arr(List.append(&2, J.Json, Pods.items(Pods.get(Pods.spec(h), "ephemeralContainers")),
         Pods.env_only(Pods.cfg.vc(cfg), Pods.ns_of(v), env, nw))), Pods.spec(h)), h))}, WRequeue{0}]
 
-def Pods.sync.eph.if(none: Bool, nw: List<&2, J.Json>, +cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json) -> List<&2, Write>:
+def Pods.sync.eph.if(none: Bool, nw: List<&2, J.Json>, +cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json, project: J.Json -> J.Json) -> List<&2, Write>:
   match none:
     case True{}:
-      Pods.sync.main(cfg, sin, ho, h, vo, v)
+      Pods.sync.main(cfg, sin, ho, h, vo, v, project)
     case False{}:
       Pods.sync.eph.dns(String.is_empty(Pods.inp.dns_ip(Pods.sinp.inp(sin))), nw, cfg, sin, h, v)
 
 # syncEphemeralContainers: new virtual ephemeral containers go to the host
 # (env translated only) and the reconcile requeues.
-def Pods.sync.eph(+cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json) -> List<&2, Write>:
+def Pods.sync.eph(+cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json, project: J.Json -> J.Json) -> List<&2, Write>:
   +nw = Pods.new_ephs(Pods.items(Pods.get(Pods.spec(v), "ephemeralContainers")), Pods.names(Pods.items(Pods.get(Pods.spec(h), "ephemeralContainers"))))
-  Pods.sync.eph.if(List.is_empty(&2, J.Json, nw), nw, cfg, sin, ho, h, vo, v)
+  Pods.sync.eph.if(List.is_empty(&2, J.Json, nw), nw, cfg, sin, ho, h, vo, v, project)
 
-def Pods.sync.psa(ok: Bool, +cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json) -> List<&2, Write>:
+def Pods.sync.psa(ok: Bool, +cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json, project: J.Json -> J.Json) -> List<&2, Write>:
   match ok:
     case False{}:
       []
     case True{}:
-      Pods.sync.eph(cfg, sin, ho, h, vo, v)
+      Pods.sync.eph(cfg, sin, ho, h, vo, v, project)
 
-def Pods.sync.node.if(hempty: Bool, differ: Bool, exists: Bool, same: Bool, nh: String, +cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json) -> List<&2, Write>:
+def Pods.sync.node.if(hempty: Bool, differ: Bool, exists: Bool, same: Bool, nh: String, +cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json, project: J.Json -> J.Json) -> List<&2, Write>:
   match hempty:
     case True{}:
       match differ:
         case True{}:
           [WDeleteVirtual{"30", ""}]
         case False{}:
-          Pods.sync.psa(Pods.sinp.psa_ok(sin), cfg, sin, ho, h, vo, v)
+          Pods.sync.psa(Pods.sinp.psa_ok(sin), cfg, sin, ho, h, vo, v, project)
     case False{}:
       match differ:
         case True{}:
@@ -3236,21 +3236,21 @@ def Pods.sync.node.if(hempty: Bool, differ: Bool, exists: Bool, same: Bool, nh: 
                 case False{}:
                   [WBind{nh}, WRequeue{0}]
                 case True{}:
-                  Pods.sync.psa(Pods.sinp.psa_ok(sin), cfg, sin, ho, h, vo, v)
+                  Pods.sync.psa(Pods.sinp.psa_ok(sin), cfg, sin, ho, h, vo, v, project)
 
 # The node checks (ensureNode, and a virtual node name the host lacks).
-def Pods.sync.node(+cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json) -> List<&2, Write>:
+def Pods.sync.node(+cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json, project: J.Json -> J.Json) -> List<&2, Write>:
   +nh = Pods.node_of(h)
   +nv = Pods.node_of(v)
   Pods.sync.node.if(String.is_empty(nh), Bool.and(Bool.not(String.eq(nv, nh)), Bool.not(String.is_empty(nv))),
-    M.Meta.elem(nh, Pods.sinp.nodes(sin)), String.eq(nv, nh), nh, cfg, sin, ho, h, vo, v)
+    M.Meta.elem(nh, Pods.sinp.nodes(sin)), String.eq(nv, nh), nh, cfg, sin, ho, h, vo, v, project)
 
-def Pods.sync.vdel(vd: Bool, +cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json) -> List<&2, Write>:
+def Pods.sync.vdel(vd: Bool, +cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json, project: J.Json -> J.Json) -> List<&2, Write>:
   match vd:
     case True{}:
       [WDeleteHost{Pods.dgps(v), Pods.uid_of(h)}]
     case False{}:
-      Pods.sync.node(cfg, sin, ho, h, vo, v)
+      Pods.sync.node(cfg, sin, ho, h, vo, v, project)
 
 def Pods.sync.hdel.w(vd: Bool, +h: J.Json, +v: J.Json) -> List<&2, Write>:
   match vd:
@@ -3260,27 +3260,32 @@ def Pods.sync.hdel.w(vd: Bool, +h: J.Json, +v: J.Json) -> List<&2, Write>:
       Pods.patch_w(String.eq(Pods.dgps(v), Pods.dgps(h)), WDeleteVirtual{Pods.dgps(h), Pods.uid_of(v)})
 
 # While the host pod is deleting, its status keeps reaching the virtual pod.
-def Pods.sync.status_w(+cfg: Cfg, +h: J.Json, +v: J.Json) -> List<&2, Write>:
+def Pods.sync.status_w(+cfg: Cfg, +h: J.Json, +v: J.Json, project: J.Json -> J.Json) -> List<&2, Write>:
   +d = Pods.desired_status(cfg, Pods.status(h), Pods.status(v))
-  Pods.patch_w(Pods.same(Pods.status(v), d), WVirtualStatus{Pods.norm(Pods.with("status", d, v))})
+  +nv = project(Pods.with("status", d, v))
+  Pods.patch_w(Pods.same(Pods.status(v), Pods.status(nv)), WVirtualStatus{Pods.norm(nv)})
 
-def Pods.sync.hdel(hd: Bool, +cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json) -> List<&2, Write>:
+def Pods.sync.hdel(hd: Bool, +cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json, project: J.Json -> J.Json) -> List<&2, Write>:
   match hd:
     case True{}:
-      List.append(&2, Write, Pods.sync.hdel.w(Pods.deleting(v), h, v), Pods.sync.status_w(cfg, h, v))
+      List.append(&2, Write, Pods.sync.hdel.w(Pods.deleting(v), h, v), Pods.sync.status_w(cfg, h, v, project))
     case False{}:
-      Pods.sync.vdel(Pods.deleting(v), cfg, sin, ho, h, vo, v)
+      Pods.sync.vdel(Pods.deleting(v), cfg, sin, ho, h, vo, v, project)
 
-def Pods.sync.blocked(b: Bool, +cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json) -> List<&2, Write>:
+def Pods.sync.blocked(b: Bool, +cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json, project: J.Json -> J.Json) -> List<&2, Write>:
   match b:
     case True{}:
       []
     case False{}:
-      Pods.sync.hdel(Pods.deleting(h), cfg, sin, ho, h, vo, v)
+      Pods.sync.hdel(Pods.deleting(h), cfg, sin, ho, h, vo, v, project)
 
-# Sync: both pods exist.
+# Project only the desired virtual pod, before the equality check.
+# The host patch and the inputs to the bidirectional diff stay unchanged.
+def Pods.sync_mapped(+cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json, project: J.Json -> J.Json) -> List<&2, Write>:
+  Pods.sync.blocked(Pods.sinp.blocked(sin), cfg, sin, ho, h, vo, v, project)
+
 def Pods.sync_both(+cfg: Cfg, +sin: SInp, +ho: J.Json, +h: J.Json, +vo: J.Json, +v: J.Json) -> List<&2, Write>:
-  Pods.sync.blocked(Pods.sinp.blocked(sin), cfg, sin, ho, h, vo, v)
+  Pods.sync_mapped(cfg, sin, ho, h, vo, v, x => x)
 
 def Pods.sth.sched(+cfg: Cfg, +p: J.Json) -> List<&2, Write>:
   Pods.patch_w(Bool.and(Pods.cfg.virtual_scheduler(cfg), String.is_empty(Pods.node_of(p))), WCreateHost{Pods.norm(p)})

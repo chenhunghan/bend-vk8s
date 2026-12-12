@@ -748,33 +748,6 @@ def Classic.managed(+core: C.Cfg, +hname: String, h: Maybe<&2, J.Json>) -> Bool:
     case Some{+o}:
       C.Core.is_managed_to_host(core, False{}, Some{hname}, o)
 
-def Classic.pods_dispatch(d: C.Decision, +pc: P.Cfg, +sin: P.SInp) -> List<&2, P.Write>:
-  match d:
-    case C.DSkip{}:
-      []
-    case C.DRequeue{}:
-      [P.WRequeue{0}]
-    case C.DRequeueAfter{ms}:
-      [P.WRequeue{ms}]
-    case C.DDeleteHost{h, reason}:
-      [P.WDeleteHost{"", ""}]
-    case C.DToHost{ho, v}:
-      P.Pods.sync_to_host(pc, sin, ho, v)
-    case C.DToVirtual{vo, h}:
-      P.Pods.sync_to_virtual(pc, vo, h)
-    case C.DSync{vo, +v, ho, +h}:
-      P.Pods.sync_both(pc, sin, Maybe.default(&2, J.Json, ho, h), h, Maybe.default(&2, J.Json, vo, v), v)
-
-# One pod reconcile: the generic framework's decision, then the pod
-# syncer's SyncToHost, SyncToVirtual or Sync.
-def Classic.pods_step(+pc: P.Cfg, +c: S.Cfg, +sin: P.SInp, +hname: String,
-  vo: Maybe<&2, J.Json>, +v: Maybe<&2, J.Json>, ho: Maybe<&2, J.Json>, +h: Maybe<&2, J.Json>) -> List<&2, P.Write>:
-  Classic.pods_dispatch(C.Core.decide(Classic.pod_core(c), Classic.managed(Classic.pod_core(c), hname, h), vo, v, ho, h), pc, sin)
-
-def Classic.pods(+pc: P.Cfg, +c: S.Cfg, +sin: P.SInp, +vns: String, +vname: String, +hname: String,
-  vo: Maybe<&2, J.Json>, +v: Maybe<&2, J.Json>, ho: Maybe<&2, J.Json>, +h: Maybe<&2, J.Json>) -> Act:
-  Classic.pods_act(vns, vname, S.Svc.target(c), hname, Classic.pods_step(pc, c, sin, hname, vo, v, ho, h))
-
 # vk8s: the virtual pod's status.observedGeneration counts virtual
 # generations. vcluster copies the host's (DesiredVirtualStatus), which
 # matches while both generations move together, but the two API servers
@@ -946,31 +919,44 @@ def Classic.gen_obj(hit: Bool, +t: J.Json, +x: J.Json) -> J.Json:
     case False{}:
       x
 
+def Classic.pods_dispatch(d: C.Decision, +pc: P.Cfg, +sin: P.SInp) -> List<&2, P.Write>:
+  match d:
+    case C.DSkip{}:
+      []
+    case C.DRequeue{}:
+      [P.WRequeue{0}]
+    case C.DRequeueAfter{ms}:
+      [P.WRequeue{ms}]
+    case C.DDeleteHost{h, reason}:
+      [P.WDeleteHost{"", ""}]
+    case C.DToHost{ho, v}:
+      P.Pods.sync_to_host(pc, sin, ho, v)
+    case C.DToVirtual{vo, h}:
+      P.Pods.sync_to_virtual(pc, vo, h)
+    case C.DSync{vo, +v, ho, +h}:
+      # Compare in virtual generations. At equal raw statuses a virtual
+      # update can still be due, and at different raw statuses the virtual
+      # pod can already be current.
+      +t = Classic.obs_target_r(pc, Some{v}, Some{h})
+      P.Pods.sync_mapped(pc, sin, Maybe.default(&2, J.Json, ho, h), h, Maybe.default(&2, J.Json, vo, v), v,
+        x => Classic.gen_obj(Bool.not(U32.is_zero(t)), J.JNum{U32.show(t)}, x))
+
+# One pod reconcile: the generic framework's decision, then the pod
+# syncer's SyncToHost, SyncToVirtual or Sync.
+def Classic.pods_step(+pc: P.Cfg, +c: S.Cfg, +sin: P.SInp, +hname: String,
+  vo: Maybe<&2, J.Json>, +v: Maybe<&2, J.Json>, ho: Maybe<&2, J.Json>, +h: Maybe<&2, J.Json>) -> List<&2, P.Write>:
+  Classic.pods_dispatch(C.Core.decide(Classic.pod_core(c), Classic.managed(Classic.pod_core(c), hname, h), vo, v, ho, h), pc, sin)
+
+def Classic.pods(+pc: P.Cfg, +c: S.Cfg, +sin: P.SInp, +vns: String, +vname: String, +hname: String,
+  vo: Maybe<&2, J.Json>, +v: Maybe<&2, J.Json>, ho: Maybe<&2, J.Json>, +h: Maybe<&2, J.Json>) -> Act:
+  Classic.pods_act(vns, vname, S.Svc.target(c), hname, Classic.pods_step(pc, c, sin, hname, vo, v, ho, h))
+
 def Classic.gen_op(+t: J.Json, o: Op) -> Op:
   match o:
     case OStatus{+h, +r, +x}:
       OStatus{h, r, Classic.gen_obj(Bool.and(Bool.not(h), String.eq(r, "pods")), t, x)}
     case other:
       other
-
-def Classic.gen_ops(+t: J.Json, os: List<&2, Op>) -> List<&2, Op>:
-  match os:
-    case Nil{}:
-      []
-    case Con{o, r}:
-      Classic.gen_op(t, o) <> Classic.gen_ops(t, r)
-
-def Classic.gen_act.if(none: Bool, +t: U32, a: Act) -> Act:
-  match none:
-    case True{}:
-      a
-    case False{}:
-      match a:
-        case Act{os, rq, e}:
-          Act{Classic.gen_ops(J.JNum{U32.show(t)}, os), rq, e}
-
-def Classic.gen_act(+t: U32, a: Act) -> Act:
-  Classic.gen_act.if(U32.is_zero(t), t, a)
 
 # vk8s: a virtual pod being deleted whose host pod is gone ends terminal:
 # its phase becomes Failed (kept: Succeeded or Failed), conditions such as
@@ -1075,7 +1061,7 @@ def Classic.keep_conds(v: Maybe<&2, J.Json>, a: Act) -> Act:
 
 def Classic.pods_g(+pc: P.Cfg, +c: S.Cfg, +sin: P.SInp, +vns: String, +vname: String, +hname: String,
   vo: Maybe<&2, J.Json>, +v: Maybe<&2, J.Json>, ho: Maybe<&2, J.Json>, +h: Maybe<&2, J.Json>) -> Act:
-  Classic.keep_conds(v, Classic.with_ops(Classic.fail_ops(v, h), Classic.gen_act(Classic.obs_target_r(pc, v, h), Classic.pods(pc, c, sin, vns, vname, hname, vo, v, ho, h))))
+  Classic.keep_conds(v, Classic.with_ops(Classic.fail_ops(v, h), Classic.pods(pc, c, sin, vns, vname, hname, vo, v, ho, h)))
 
 def Classic.first_str(xs: List<&2, String>) -> String:
   match xs:

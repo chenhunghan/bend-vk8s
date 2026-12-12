@@ -499,3 +499,6 @@ def L.classic.obs_resize_keeps():
 
 def L.classic.obs_hold_free(vg, cur, t):
   {==}
+
+def L.classic.no_generation_projection(o):
+  {==}

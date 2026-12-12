@@ -923,3 +923,8 @@ law classic.obs_hold_free:
   for cur: U32
   for t: U32
   {K.Classic.obs_hold(False{}, vg, cur, t) == t : U32}
+
+# Proposed: virtual generation projection with no target is the identity.
+law classic.no_generation_projection:
+  for +o: J.Json
+  {K.Classic.gen_obj(False{}, J.JNum{"0"}, o) == o : J.Json}
