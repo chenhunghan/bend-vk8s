@@ -12,7 +12,8 @@
 # SQFSTAR_PROCESSORS overrides the worker count.
 # usage: mksqfs.sh OUT_IMG BIN_DIR [GUEST_TAR | --entries NAME ...]
 # Needs python3 and sqfstar (squashfs-tools 4.6+: brew install squashfs;
-# apt-get install squashfs-tools); $SQFSTAR overrides it.
+# apt-get install squashfs-tools); $SQFSTAR overrides it. Role images
+# also need unsquashfs to check their contents before installation.
 set -euo pipefail
 [ $# = 2 ] || [ $# = 3 ] || [ "${3:-}" = --entries ] || { sed -n 's/^# usage: //p' "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
@@ -30,17 +31,25 @@ case "$compression" in
       amd64|x86_64) bcj=x86 ;;
       *) echo "mksqfs.sh: unknown target architecture for XZ" >&2; exit 2 ;;
     esac
-    # sqfstar 4.7.5 with fragment packing produced an unreadable kubectl
-    # block on arm64. Keep tail blocks with their file and verify below.
     block=262144
     if [ "$compression" = xz-1m ]; then block=1048576; fi
-    codec=(-comp xz -Xbcj "$bcj" -no-fragments -b "$block")
+    codec=(-comp xz -Xbcj "$bcj" -b "$block")
     ;;
   *) echo "mksqfs.sh: VK8S_ROLE_COMPRESSION must be zstd, xz or xz-1m" >&2; exit 2 ;;
 esac
+# sqfstar 4.7.5 produced unreadable kubectl blocks with fragment packing
+# under both codecs. Keep role tails with each file. The base image has
+# many small files and retains its original layout and cache budget.
+cache=32M
+if [ "${1:-}" = --entries ]; then
+  codec+=(-no-fragments)
+  cache=8M
+  # The 1 MiB block mode requires at least 16 MiB in sqfstar.
+  if [ "$compression" = xz-1m ]; then cache=16M; fi
+fi
 rm -f "$img"
 python3 "$here/disktar.py" - "$bin" "$@" |
-  "$SQFSTAR" -processors "${SQFSTAR_PROCESSORS:-2}" -mem 32M -reproducible "${codec[@]}" -mkfs-time 0 -root-time 0 -root-mode 0755 -root-uid 0 -root-gid 0 -all-root -no-xattrs "$img" >/dev/null
+  "$SQFSTAR" -processors "${SQFSTAR_PROCESSORS:-2}" -mem "$cache" -reproducible "${codec[@]}" -mkfs-time 0 -root-time 0 -root-mode 0755 -root-uid 0 -root-gid 0 -all-root -no-xattrs "$img" >/dev/null
 
 # On APFS, sqfstar can leave speculative allocations beyond EOF even
 # after close. Cloning releases them on the source inode. Use clonefile
@@ -63,7 +72,8 @@ if info.st_blocks * 512 > info.st_size:
 PY
 fi
 
-if [ "$compression" != zstd ]; then
+# Check the decoded bytes before mksets.sh installs any role.
+if [ "${1:-}" = --entries ]; then
   shift
   python3 "$here/verify-role.py" "$img" "$bin" "$@"
 fi

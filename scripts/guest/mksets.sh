@@ -10,7 +10,7 @@
 # VK8S_ROLE_COMPRESSION=xz or xz-1m uses XZ with the target BCJ filter and
 # requires matching sqfstar and unsquashfs support.
 # usage: mksets.sh ASSETS_BIN OUT_DIR
-# Needs python3 and sqfstar (squashfs-tools 4.6+).
+# Needs python3, sqfstar and unsquashfs (squashfs-tools 4.6+).
 set -euo pipefail
 [ $# = 2 ] || { sed -n 's/^# usage: //p' "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)

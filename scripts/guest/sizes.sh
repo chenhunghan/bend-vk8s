@@ -7,7 +7,7 @@
 # size.
 #
 # usage: sizes.sh ASSETS_BIN
-# Needs python3, gzip and sqfstar (squashfs-tools 4.6+).
+# Needs python3, gzip, sqfstar and unsquashfs (squashfs-tools 4.6+).
 set -euo pipefail
 [ $# = 1 ] || { sed -n 's/^# usage: //p' "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)

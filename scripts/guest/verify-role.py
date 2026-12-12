@@ -15,7 +15,7 @@ def verify(image, root, entry):
             verify(image, root, entry / name)
         return
     tool = os.environ.get("UNSQUASHFS", "unsquashfs")
-    args = [tool, "-processors", "1", "-mem", "32M", "-no-wildcards", "-cat", image, entry]
+    args = [tool, "-processors", "1", "-mem", "8M", "-no-wildcards", "-cat", image, entry]
     with source.open("rb") as original, subprocess.Popen(args, stdout=subprocess.PIPE) as reader:
         while True:
             chunk = original.read(128 * 1024)

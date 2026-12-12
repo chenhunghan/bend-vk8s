@@ -56,7 +56,7 @@ def check_roles(work):
     subprocess.run([guest / "mksets.sh", source, out], env=env, check=True)
     assert sorted(p.name for p in out.iterdir()) == ["control-plane.img", "node.img"]
     reference = work / "reference.img"
-    subprocess.run([guest / "mksqfs.sh", reference, staged], env=env, check=True)
+    subprocess.run([guest / "mksqfs.sh", reference, staged, "--entries", "kubelet", "cni"], env=env, check=True)
     assert reference.read_bytes() == (out / "node.img").read_bytes()
     assert shutil.which("unsquashfs")
     assert subprocess.check_output(["unsquashfs", "-processors", "1", "-cat",
@@ -65,20 +65,21 @@ def check_roles(work):
 
     # Exercise XZ on a non-native target too. Use x86 BCJ, available
     # even with squashfs-tools that predate the arm64 filter.
+    subprocess.run([guest / "mksqfs.sh", reference, staged], env=env, check=True)
     env.update(ARCH="amd64", VK8S_ROLE_COMPRESSION="xz")
     base = work / "base.img"
     subprocess.run([guest / "mksqfs.sh", base, staged], env=env, check=True)
     assert base.read_bytes() == reference.read_bytes()
     (source / "kubelet").write_bytes(b"node" * 300001)
     build = [guest / "mksets.sh", source, out]
-    for codec, size in (("xz", 262144), ("xz-1m", 1048576)):
+    for codec, size, method in (("zstd", 262144, 6), ("xz", 262144, 4), ("xz-1m", 1048576, 4)):
         env["VK8S_ROLE_COMPRESSION"] = codec
         subprocess.run(build, env=env, check=True)
         node = out / "node.img"
         header = node.read_bytes()[:96]
         assert int.from_bytes(header[12:16], "little") == size
         assert int.from_bytes(header[16:20], "little") == 0  # no fragments
-        assert int.from_bytes(header[20:22], "little") == 4  # XZ
+        assert int.from_bytes(header[20:22], "little") == method
         first = {f.name: f.read_bytes() for f in out.iterdir()}
         subprocess.run(build, env=env, check=True)
         assert first == {f.name: f.read_bytes() for f in out.iterdir()}
@@ -95,10 +96,12 @@ exec unsquashfs "$@"
     reader.chmod(0o755)
     (source / "kubelet").write_bytes(b"replacement")
     env["UNSQUASHFS"] = str(reader)
-    failed = subprocess.run(build, env=env, capture_output=True)
-    assert failed.returncode and b"contents differ for kubectl" in failed.stderr, failed.stderr
-    assert first == {f.name: f.read_bytes() for f in out.iterdir()}
-    print("PASS XZ role round trip, reproducibility and rejection before replacement")
+    for codec in ("zstd", "xz", "xz-1m"):
+        env["VK8S_ROLE_COMPRESSION"] = codec
+        failed = subprocess.run(build, env=env, capture_output=True)
+        assert failed.returncode and b"contents differ for kubectl" in failed.stderr, failed.stderr
+        assert first == {f.name: f.read_bytes() for f in out.iterdir()}
+    print("PASS role round trip, reproducibility and rejection before replacement for Zstd and XZ")
 
 
 with tempfile.TemporaryDirectory() as tmp:

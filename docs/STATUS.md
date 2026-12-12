@@ -20,10 +20,12 @@ across the last two backoff ticks.
 Role packaging streams selected assets directly to sqfstar. On the
 cached v1.36.6 arm64 inputs this skips staging 956,666,589 bytes of
 regular files across six sets. The largest set is 336,751,962 bytes.
-Actual avoided writes depend on filesystem cloning. All six fixture
-images matched d3e8472 byte for byte with one worker. sqfstar now uses
-a 32 MiB cache budget and two workers by default. Compression workspaces
-are additional. Set `SQFSTAR_PROCESSORS` to change the worker count.
+Actual avoided writes depend on filesystem cloning. Role images now
+[avoid fragment packing and verify decoded contents](ref/footprint-2026-12-11.md#role-image-read-back).
+This changes their compressed hashes. sqfstar budgets 8 MiB for role
+caches, 16 MiB for xz-1m and 32 MiB for the base image. Compression
+workspaces are additional. Set `SQFSTAR_PROCESSORS` to change the
+default of two workers.
 
 New shared layers use Zstd level 2 when libzstd is available. The
 [28-layer comparison](ref/footprint-2026-12-11.md#shared-layer-compression)

@@ -22,13 +22,13 @@
 #                optional gvisor and etcd sets (docs/GOAL.md section 11)
 #   data.img     the data disk template, sparse ext4
 # VK8S_ROLE_COMPRESSION=xz (256 KiB blocks) or xz-1m (1 MiB blocks)
-# builds smaller role images with slower
-# decompression. Requires sqfstar with the target BCJ filter, unsquashfs
+# builds smaller role images with slower decompression.
+# Requires sqfstar and unsquashfs with the target BCJ filter
 # and a guest kernel with SquashFS XZ and the corresponding XZ decoder.
 # ARCH picks the arch: arm64/aarch64 or amd64/x86_64 (default uname -m).
 # scripts/guest/fetch-assets.sh with the same ARCH fetches the binaries.
 # Needs: bend, zig, python3, curl, squashfs-tools 4.6+ (brew install
-# squashfs: sqfstar) and e2fsprogs for the data disk (brew install e2fsprogs).
+# squashfs: sqfstar and unsquashfs) and e2fsprogs for the data disk (brew install e2fsprogs).
 # Every downloaded input is pinned by SHA-256 (scripts/guest/pins.sh,
 # scripts/guest/debs.lock; docs/ref/review-bend-vk8s-pr-48.md #2), and a
 # cached one whose pin changed is fetched again.

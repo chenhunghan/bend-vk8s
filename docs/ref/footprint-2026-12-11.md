@@ -496,3 +496,80 @@ context grew from 549,912 to 648,216 bytes during the write. It is
 released at the end of the file. The store can continue to read older
 images. Savings apply to newly written Zstd layers. We have no new
 whole-cluster measurements with this change.
+
+### Service timer slack experiment
+
+Two fresh VMs ran sequentially with one build of the host and guest.
+The experimental setting increased timer slack from 1 to 5 ms at
+launch for kube-apiserver, kube-controller-manager, kube-scheduler,
+kine and kubelet. A probe read the process timers from procfs and
+confirmed that PID 1, containerd, the container shims and the system
+pods kept 1 ms. Both runs used two vCPUs, 2 GiB and GOMAXPROCS=1.
+
+| Ten-minute awake window | 1 ms | 5 ms |
+|---|---:|---:|
+| Physical footprint | 1,061 MiB | 1,072 MiB |
+| CPU, one core | 8.150% | 8.518% |
+| Median time for ten pod lists, five batches | 0.283 s | 0.270 s |
+
+The short trials with temporary launchers had shown lower CPU at
+5 ms. The rebuilt guest showed fewer context switches but higher
+host CPU. In particular, PID 1 used 1.75 and 4.93 CPU seconds in
+the windows around the first scheduled memory compaction. These
+single runs cannot separate the effects. The timer setting stays
+at 1 ms. No launcher or timer override ships.
+
+### CNI plugin residency
+
+We tested a writable overlay at /opt/cni/bin, using /sets/node/cni/bin
+as the lower directory. Only Flannel wrote to the upper directory.
+Each fresh two-vCPU 2 GiB VM ran alone, with the same size-optimized
+host built from fe0a454 and local bend-vmm 4c07f9d, Zstd role images,
+GOMAXPROCS=1 and sleep disabled. Measurements followed a two-minute
+settling period after CoreDNS rollout. The second pair reversed the order
+and added mincore checks to the guest probe in both builds.
+
+| Ten awake minutes | Guest Shmem KiB | Physical MiB | CPU, one core | Allocated MiB |
+|---|---:|---:|---:|---:|
+| Overlay 1 | 7,372 | 1,037 | 8.175% | 276.4 |
+| Copy 1 | 19,804 | 1,025 | 7.696% | 277.4 |
+| Copy 2 | 19,808 | 1,022 | 7.540% | 276.6 |
+| Overlay 2 | 7,376 | 1,065 | 7.925% | 277.4 |
+
+In pair 2 the four copied plugins occupied 12,432 KiB of resident
+memory. The overlay retained zero pages for those files. In all four
+runs the node was Ready, the three system pods had zero restarts,
+and a fresh pod using the cached Flannel image acquired an IPv4
+address and resolved kubernetes.default.svc.cluster.local to 10.96.0.1.
+Both overlay runs recorded higher host CPU and physical footprint.
+We kept the original copy step.
+
+### Role image read-back
+
+A Zstd build with temporary service launchers and fragment packing
+produced an unreadable kubectl block with sqfstar 4.7.5. We reproduced
+the failure on the regular arm64 control-plane set with one worker
+and a 32 MiB cache. Both failures were caught offline. The previously
+installed control-plane image still passed the same read-back check.
+
+All role builds now keep the final block with its file and compare
+each decoded regular file against the original before installing any
+set. This requires unsquashfs and adds build-time reads. The common
+boot disk keeps fragment packing and the original 32 MiB cache.
+
+Using the same cached arm64 input tree for all runs, we packed all
+six sets without fragments and read them back. The table shows the
+peak sum of process RSS sampled every 0.8 seconds and elapsed time.
+Each combination ran once. The cache budget excludes codec workspaces.
+
+| Zstd workers | sqfstar cache | Peak sampled KiB | Seconds |
+|---|---:|---:|---:|
+| 2 | 32 MiB | 67,136 | 52.7 |
+| 2 | 8 MiB | 60,944 | 52.8 |
+| 1 | 8 MiB | 54,688 | 98.8 |
+
+All six images matched byte for byte across the three builds. For
+the two disks used by an ordinary standalone VM, node grew from
+72,300 to 72,304 KiB and control-plane remained 74,084 KiB. New
+release builds need new role image hashes. The change saves build
+memory and does not establish any reduction in running VM memory.
