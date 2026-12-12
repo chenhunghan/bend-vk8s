@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Makes one read-only disk per role set (docs/ref/footprint-decisions.md
 # D1) from ASSETS_BIN as scripts/guest/sets.txt lists the sets:
-# OUT_DIR/<set>.img, squashfs (zstd) by mksqfs.sh, so a rebuild from the
+# OUT_DIR/<set>.img, squashfs (zstd by default) by mksqfs.sh, so a rebuild from the
 # same inputs is the same bytes. A set none of whose entries ASSETS_BIN
 # holds (images, before scripts/guest/images.sh ran) is skipped, and its
 # old image removed. Every entry of ASSETS_BIN must be in exactly one set,
 # so a new asset cannot go missing from every VM.
 #
+# VK8S_ROLE_COMPRESSION=xz or xz-1m uses XZ with the target BCJ filter and
+# requires matching sqfstar and unsquashfs support.
 # usage: mksets.sh ASSETS_BIN OUT_DIR
 # Needs python3 and sqfstar (squashfs-tools 4.6+).
 set -euo pipefail
@@ -15,7 +17,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 a=$1 out=$2
 sets=$here/sets.txt
 mkdir -p "$out"
-w=$(mktemp -d)
+w=$(mktemp -d "$out/.sets.XXXXXXXX")
 trap 'rm -rf "$w"' EXIT
 for e in $(cd "$a" && ls); do
   n=$(awk -v e="$e" '!/^#/ { for (i = 2; i <= NF; i++) if ($i == e) c++ } END { print c + 0 }' "$sets")
@@ -29,11 +31,19 @@ while read -r s files <&3; do
     if [ -e "$a/$f" ]; then set -- "$@" "$f"; fi
   done
   if [ "$#" = 0 ]; then
-    rm -f "$out/$s.img"
     echo "set $s: none of its entries in $a; skipped"
     continue
   fi
-  "$here/mksqfs.sh" "$out/$s.img" "$a" --entries "$@"
+  "$here/mksqfs.sh" "$w/$s.img" "$a" --entries "$@"
   kib=$(cd "$a" && du -sk -- "$@" | awk '{sum += $1} END {print sum}')
-  echo "set $s: $kib KiB in $(( $(wc -c < "$out/$s.img") / 1024 )) KiB of squashfs"
+  echo "set $s: $kib KiB in $(( $(wc -c < "$w/$s.img") / 1024 )) KiB of squashfs"
+done 3< "$w/sets"
+
+# Only replace installed images after all sets build and pass their checks.
+while read -r s files <&3; do
+  if [ -f "$w/$s.img" ]; then
+    mv -f "$w/$s.img" "$out/$s.img"
+  else
+    rm -f "$out/$s.img"
+  fi
 done 3< "$w/sets"

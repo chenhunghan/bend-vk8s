@@ -408,3 +408,43 @@ The CPU and disk differences need repeated trials. After the new
 sample, /readyz succeeded, all three system pods were Running with
 zero restarts, and ten consecutive lists of /api/v1/pods succeeded.
 These checks do not measure throughput under load.
+
+### XZ role images
+
+On December 12 we changed only the two attached role disks from
+the 605654c run above. Each run used a fresh home, the same stripped
+node binaries and the same control-plane binaries. Before boot we
+compared the SquashFS listings and SHA-256 of every regular file
+against the Zstd build. The host, base disk, kernel, data template
+and initramfs were unchanged. We ran one VM at a time, waited two
+minutes after the CoreDNS rollout and measured ten awake minutes.
+
+| Build | Node KiB | Control plane KiB | Total allocated MiB | Physical MiB | CPU, one core | Ten pod lists |
+|---|---:|---:|---:|---:|---:|---:|
+| Original baseline | 98,056 | 74,084 | 433.9 | 1,332 | 9.555% | — |
+| 605654c Zstd | 72,300 | 74,084 | 279.0 | 1,043 | 7.616% | 0.283 s |
+| XZ 256 KiB | 57,432 | 58,444 | 249.4 | 1,045 | 8.291% | 1.220 s |
+| XZ 1 MiB | 53,684 | 54,032 | 240.9 | 1,067 | 8.571% | 0.326 s |
+
+Both XZ runs passed /readyz and ten consecutive lists of /api/v1/pods.
+All three system pods were Running with zero restarts. The list times
+include starting kubectl for each request. One trial per configuration
+cannot establish a latency or CPU trend. The smallest disk saved
+38.1 MiB over 605654c at a measured cost of 24 MiB physical memory
+and 0.955 percentage points of one core. The two role disks alone
+still use 105.2 MiB, above the 86.8 MiB target for the entire install.
+
+Set `VK8S_ROLE_COMPRESSION=xz` or `VK8S_ROLE_COMPRESSION=xz-1m` when
+running scripts/guest/build.sh. The common base always uses Zstd.
+For these trials sqfstar 4.7.5 used one worker, the arm64 BCJ filter
+and no fragments. A preliminary build with fragments enabled produced
+an unreadable kubectl block. The check rejected that image offline.
+For XZ, mksets.sh reads back each regular file with unsquashfs and
+compares it with the source. It stages the full set before replacing
+images one at a time. Allow space for both generations while rebuilding.
+
+An offline rebuild of all six roles with `xz-1m` passed read-back.
+The other four disks were gVisor (40,852 KiB), etcd (9,540 KiB),
+classic (21,756 KiB) and images (84,272 KiB). They were excluded
+from each single-node measurement. For both block sizes the rebuilt
+node and control-plane disks matched the live samples byte for byte.

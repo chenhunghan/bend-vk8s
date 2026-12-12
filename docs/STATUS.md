@@ -25,6 +25,13 @@ images matched d3e8472 byte for byte with one worker. sqfstar now uses
 a 32 MiB cache budget and two workers by default. Compression workspaces
 are additional. Set `SQFSTAR_PROCESSORS` to change the worker count.
 
+For smaller role images set `VK8S_ROLE_COMPRESSION=xz` (256 KiB blocks)
+or `xz-1m` (1 MiB blocks) during the guest build. The
+[arm64 trials](ref/footprint-2026-12-11.md#xz-role-images) used
+249.4 and 240.9 MiB total disk respectively, down from 279.0 MiB.
+Both recorded higher CPU use. Zstd remains the default. XZ requires
+the target BCJ filter in sqfstar, unsquashfs and the guest decoder.
+
 The optional 16 KiB kernel install now uses gzip. As a round-trip check,
 the raw 4 KiB-page Alpine payload compressed from 36,306,944 bytes to
 10,385,680 and decompressed to the original SHA-256. The default Alpine
