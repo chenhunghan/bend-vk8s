@@ -25,6 +25,12 @@ images matched d3e8472 byte for byte with one worker. sqfstar now uses
 a 32 MiB cache budget and two workers by default. Compression workspaces
 are additional. Set `SQFSTAR_PROCESSORS` to change the worker count.
 
+New shared layers use Zstd level 2 when libzstd is available. The
+[28-layer comparison](ref/footprint-2026-12-11.md#shared-layer-compression)
+saved 2.16 MiB with about 22 ms more total writer CPU. All decoded
+data and metadata matched. Existing images and the LZ4 fallback stay
+unchanged.
+
 For smaller role images set `VK8S_ROLE_COMPRESSION=xz` (256 KiB blocks)
 or `xz-1m` (1 MiB blocks) during the guest build. The
 [arm64 trials](ref/footprint-2026-12-11.md#xz-role-images) used

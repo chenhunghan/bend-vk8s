@@ -448,3 +448,51 @@ The other four disks were gVisor (40,852 KiB), etcd (9,540 KiB),
 classic (21,756 KiB) and images (84,272 KiB). They were excluded
 from each single-node measurement. For both block sizes the rebuilt
 node and control-plane disks matched the live samples byte for byte.
+
+### Mapped executable pages
+
+A temporary guest probe tested a one-time MADV_PAGEOUT on read-only
+executable file mappings under /var/lib/vcluster/bin. It ran after
+the normal tick 120 hints, between the first and second samples.
+Each sample measured 118 seconds in one awake VM with Zstd role disks.
+These short windows share a boot and are separate from the ten-minute
+comparisons above.
+
+| Window | Physical MiB | CPU, one core |
+|---|---:|---:|
+| Before | 986 | 7.186% |
+| First after | 1,065 | 8.415% |
+| Second after | 1,077 | 7.440% |
+| Third after | 1,082 | 7.338% |
+
+The API server's file PSS dropped from 43,076 KiB to 248 KiB and then
+rebounded to 46,428 KiB by the next probe. Guest Cached went from
+384,268 KiB just before the request to 482,796 KiB at the end. All
+three system pods kept running and the readiness check passed. The
+result gave no reason to evict mapped code. Only the earlier hints
+for unused executable pages remain in the guest.
+
+### Shared layer compression
+
+We rebuilt the 28 layers in the four cached arm64 system image archives
+from the v1.36.6 setup. Each decompressed tar matched its live layer
+record's SHA-256 diffID. The writer was tests/layer_image.bend compiled
+to C and built with clang -O1 on macOS. We timed one writer process
+per tar, summing user and system CPU time and elapsed time over all
+28 launches. Tar decompression, validation, networking and the VM are
+outside these numbers. Each row gives medians of six runs in alternating
+order. File sizes exclude layer records.
+
+| Zstd level | SquashFS bytes | Writer CPU | Elapsed |
+|---|---:|---:|---:|
+| 1 | 90,578,944 | 1.280 s | 0.962 s |
+| 2 | 88,317,952 | 1.302 s | 0.994 s |
+
+Level 1 reproduced every live image byte for byte. With level 2 the
+SHA-256 of each unsquashfs -pf stream matched the level 1 stream,
+including data and metadata. Level 2 saved 2.16 MiB (2.5%). In a
+separate libzstd check on a 128 KiB repeated input the compression
+context grew from 549,912 to 648,216 bytes during the write. It is
+released at the end of the file. The store can continue to read older
+images. Savings apply to newly written Zstd layers. We have no new
+whole-cluster measurements with this change.
