@@ -219,10 +219,17 @@ What is pinned:
   image are trixie's current ones, not a snapshot. Two builds on arm64
   compare by the `SHA256SUMS` file the script writes.
 
-Output: a raw arm64 `Image` (bend-vmm boots it as is; no EFI zboot) and
+Output of `kernel.sh` includes a raw arm64 `Image` and
 `lib/modules/6.18.65-0-virt16k` with the modules, stripped, and
 `modules.dep`. build.sh hands this tree to pack.sh as it does Alpine's,
 so modules.early.txt and modules.txt resolve through modules.py.
+
+For the optional 16 KiB build, `build.sh` installs the kernel as a
+gzip stream with no filename or timestamp. The original kernel tree
+and its SHA256SUMS stay intact. The VMM inflates the installed file
+directly into guest memory. An already compressed Image or EFI zboot
+input passes through unchanged. The default Alpine package already
+uses EFI zboot on arm64 and bzImage on amd64.
 
 CI (`kernel16k` job) builds the kernel on ubuntu-24.04-arm, caches it on
 kernel.sh's hash, and boots it under `qemu-system-aarch64 -M virt -cpu

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Builds the control-plane VM's boot files for one arch under out/guest
 # (arm64) or out/guest-amd64 (amd64):
-#   Image        Alpine's linux-virt kernel: on arm64 the raw Image unpacked
-#                from its EFI zboot, on amd64 its bzImage; with
-#                VK8S_KERNEL=16k (arm64 only), our own build of the same
+#   Image        Alpine's linux-virt kernel: on arm64 the EFI zboot
+#                with its gzip payload, on amd64 its bzImage; with
+#                VK8S_KERNEL=16k (arm64 only), a gzip Image of the same
 #                version with 16 KiB pages (scripts/guest/kernel.sh,
 #                footprint M5), from VK8S_KERNEL_DIR (default
 #                out/build/kernel16k) when it holds one, for example the
@@ -44,7 +44,8 @@ if [ "${VK8S_KERNEL:-alpine}" = 16k ]; then
   [ "$arch" = arm64 ] || { echo "build.sh: VK8S_KERNEL=16k is arm64 only" >&2; exit 2; }
   k=${VK8S_KERNEL_DIR:-out/build/kernel16k}
   [ -f "$k/Image" ] && [ -d "$k/lib/modules" ] || scripts/guest/kernel.sh "$k"
-  rm -f "$out/Image"; cp "$k/Image" "$out/Image"; echo 16k > "$out/kernel"
+  python3 scripts/guest/install-kernel.py "$k/Image" "$out/Image"
+  echo 16k > "$out/kernel"
 elif [ ! -f "$out/Image" ] || [ ! -d "$k/lib/modules" ] || [ "$(cat "$out/kernel" 2>/dev/null)" = 16k ] \
   || [ "$(cat "$k/apk" 2>/dev/null)" != "$(alpine_pin "$zarch" linux-virt)" ]; then
   rm -f "$out/kernel"

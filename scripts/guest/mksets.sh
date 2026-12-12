@@ -23,12 +23,17 @@ for e in $(cd "$a" && ls); do
 done
 awk '!/^#/ && NF' "$sets" > "$w/sets"
 while read -r s files <&3; do
-  rm -rf "$w/set" "$out/$s.img"; mkdir -p "$w/set"
-  any=""
+  # Stream the selected files from the original tree directly to sqfstar.
+  set --
   for f in $files; do
-    if [ -e "$a/$f" ]; then cp -R "$a/$f" "$w/set/"; any=1; fi
+    if [ -e "$a/$f" ]; then set -- "$@" "$f"; fi
   done
-  if [ -z "$any" ]; then echo "set $s: none of its entries in $a; skipped"; continue; fi
-  "$here/mksqfs.sh" "$out/$s.img" "$w/set"
-  echo "set $s: $(du -sk "$w/set" | cut -f1) KiB in $(( $(wc -c < "$out/$s.img") / 1024 )) KiB of squashfs"
+  if [ "$#" = 0 ]; then
+    rm -f "$out/$s.img"
+    echo "set $s: none of its entries in $a; skipped"
+    continue
+  fi
+  "$here/mksqfs.sh" "$out/$s.img" "$a" --entries "$@"
+  kib=$(cd "$a" && du -sk -- "$@" | awk '{sum += $1} END {print sum}')
+  echo "set $s: $kib KiB in $(( $(wc -c < "$out/$s.img") / 1024 )) KiB of squashfs"
 done 3< "$w/sets"

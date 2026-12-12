@@ -22,10 +22,16 @@ echo "== per asset, KiB uncompressed"
 entries() { awk -v s="$1" '!/^#/ && $1 == s { $1 = ""; print }' "$here/sets.txt"; }
 row() { # row NAME FILES...
   local name=$1; shift
-  rm -rf "$w/set"; mkdir -p "$w/set"
-  for f; do [ -e "$a/$f" ] && cp -R "$a/$f" "$w/set/"; done
-  "$here/mksqfs.sh" "$w/img" "$w/set"
-  printf '%-34s %8s %8s %8s\n' "$name" "$(du -sk "$w/set" | cut -f1)" \
+  local kib=0 f
+  local files=()
+  for f; do
+    if [ -e "$a/$f" ]; then files+=("$f"); fi
+  done
+  if [ "${#files[@]}" -gt 0 ]; then
+    kib=$(cd "$a" && du -sk -- "${files[@]}" | awk '{sum += $1} END {print sum}')
+  fi
+  "$here/mksqfs.sh" "$w/img" "$a" --entries ${files[@]+"${files[@]}"}
+  printf '%-34s %8s %8s %8s\n' "$name" "$kib" \
     "$(( $(wc -c < "$w/img") / 1024 ))" "$(( $(gzip -9 -c "$w/img" | wc -c) / 1024 ))"
 }
 echo "== per set, KiB: uncompressed, squashfs (zstd), squashfs gzip'd"

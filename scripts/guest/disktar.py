@@ -11,13 +11,26 @@ case-insensitive, and the Debian root has names that differ only in case
 is the same bytes on every build. Regular files of BIN_DIR are 0755 when
 executable, else 0644; GUEST_TAR keeps its modes.
 
-usage: disktar.py OUT BIN_DIR [GUEST_TAR]
+usage: disktar.py OUT BIN_DIR [GUEST_TAR | --entries NAME ...]
 """
 import os, sys, tarfile
 
-if len(sys.argv) not in (3, 4): sys.exit(__doc__.rsplit("usage: ", 1)[1].strip())
-out, bin_dir = sys.argv[1], sys.argv[2]
-guest = sys.argv[3] if len(sys.argv) == 4 else None
+if len(sys.argv) < 3:
+    sys.exit(__doc__)
+out, bin_dir, *args = sys.argv[1:]
+guest = None
+entries = None
+if args[:1] == ["--entries"]:
+    # Filter only at the root. Preserve the same sorted traversal and
+    # symlink handling as a separate tree containing the selected entries.
+    entries = set(args[1:])
+    missing = entries.difference(os.listdir(bin_dir))
+    if missing:
+        sys.exit("disktar: missing entries: " + ", ".join(sorted(missing)))
+elif len(args) == 1:
+    guest = args[0]
+elif args:
+    sys.exit(__doc__)
 f = sys.stdout.buffer if out == "-" else open(out, "wb")
 t = tarfile.open(fileobj=f, mode="w|", format=tarfile.GNU_FORMAT)
 dirs = set()
@@ -36,6 +49,8 @@ def mkdir(d):
 
 def walk(top, rel=""):
     for n in sorted(os.listdir(os.path.join(top, rel))):
+        if not rel and entries is not None and n not in entries:
+            continue
         r = os.path.join(rel, n)
         yield r
         p = os.path.join(top, r)

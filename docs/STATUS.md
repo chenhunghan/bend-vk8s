@@ -5,6 +5,21 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+Role packaging streams selected assets directly to sqfstar. On the
+cached v1.36.6 arm64 inputs this skips staging 956,666,589 bytes of
+regular files across six sets. The largest set is 336,751,962 bytes.
+Actual avoided writes depend on filesystem cloning. All six fixture
+images matched d3e8472 byte for byte with one worker. sqfstar now uses
+a 32 MiB cache budget and two workers by default. Compression workspaces
+are additional. Set `SQFSTAR_PROCESSORS` to change the worker count.
+
+The optional 16 KiB kernel install now uses gzip. As a round-trip check,
+the raw 4 KiB-page Alpine payload compressed from 36,306,944 bytes to
+10,385,680 and decompressed to the original SHA-256. The default Alpine
+kernel already ships compressed and is unchanged. The actual 16 KiB
+artifact and a guest boot remain untested. `python3 tests/guest_pack.py`
+checks reproducibility, pass-through and role selection offline.
+
 For development builds, set `VK8S_LOCAL_VMM=../bend-vmm` with
 `scripts/build-mac.sh` or `scripts/build-linux.sh` to include unpublished
 VMM changes. Both scripts resolve relative paths from the vk8s root.
