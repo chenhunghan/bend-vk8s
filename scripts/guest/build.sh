@@ -38,7 +38,6 @@ case ${ARCH:-$(uname -m)} in
   *) echo "build.sh: unknown arch ${ARCH:-$(uname -m)} (arm64 or amd64)" >&2; exit 2 ;;
 esac
 export ARCH=$arch
-MKFS=$(command -v mkfs.ext4 || echo /opt/homebrew/opt/e2fsprogs/sbin/mkfs.ext4)
 out=out/guest$sfx; mkdir -p "$out" out/build
 k=out/build/kernel$sfx
 if [ "${VK8S_KERNEL:-alpine}" = 16k ]; then
@@ -110,9 +109,11 @@ scripts/guest/pack.sh "$k" "$deb" "out/build/vk8s-guest$sfx" "$bb" \
   out/build/cacert.pem "$empty" "$out/vk8s.cpio" "$out/base-$K8S.img"
 scripts/guest/mksets.sh "$a" "$out/sets-$K8S"
 ls -la "$out" "$out/sets-$K8S"
-# data disk template: sparse ext4, cloned per cluster
-if [ ! -f "$out/data.img" ]; then
-  "$MKFS" -q -F -L vk8s-data -E lazy_itable_init=1,lazy_journal_init=1 "$out/data.img" 16G
+# Refresh a cached build template when its format changes. Existing
+# clusters have their own clones and keep their original filesystems.
+if [ ! -f "$out/data.img" ] || [ scripts/guest/data-template.sh -nt "$out/data.img" ]; then
+  scripts/guest/data-template.sh "$out/data.img.$$"
+  mv -f "$out/data.img.$$" "$out/data.img"
 fi
 # install for the CLI (VK8S_ASSETS defaults to ~/.vk8s/assets/<ver>, or
 # <ver>-amd64)

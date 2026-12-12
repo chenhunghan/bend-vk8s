@@ -5,6 +5,28 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+Fresh guest builds reserve ext4 group descriptors for growth from
+16 GiB to 64 GiB. This affects the blank template and its future
+clones. Existing cluster disks are unchanged. On macOS arm64 with
+e2fsprogs 1.47.4 and 4 KiB blocks, the old and new templates measured
+as follows before cloning.
+
+| Blank disk | Default reservation | Bounded reservation |
+| --- | ---: | ---: |
+| Host allocation (du -k) | 4,720 KiB | 656 KiB |
+| Reserved descriptor blocks | 1,024 | 6 |
+| Free filesystem blocks | 4,084,439 | 4,095,637 |
+| Inodes | 1,048,576 | 1,048,576 |
+
+That saves 3.97 MiB of host allocation for the template. Copy-on-write
+clones can share the original blocks. Do not multiply this saving by
+the number of VMs. The backup descriptor tables also need less space
+inside the filesystem. The journal and resize inode remain enabled.
+`tests/data_template.sh` uses debugfs and e2fsck without mounting the
+disk. In a separate offline test, resize2fs grew a populated image to
+64 GiB, e2fsck passed and the test file still matched. Growth beyond
+that reservation and guest boot with this template remain untested.
+
 The native image mirror caps each transfer and hash buffer at 128 KiB,
 down from 1 MiB. A transfer shorter than that allocates only its range.
 Linux plain sends use sendfile with no data buffer. On macOS arm64,

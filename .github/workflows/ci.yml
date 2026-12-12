@@ -219,6 +219,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq llvm libx11-dev clang squashfs-tools e2fsprogs cpio runc busybox-static iproute2 iptables zstd >/dev/null
+      - name: Check the sparse ext4 template without mounting it
+        run: tests/data_template.sh
       - uses: actions/cache@v4
         with:
           path: out/assets
