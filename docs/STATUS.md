@@ -69,6 +69,15 @@ Run `python3 tests/compact_mac.py` when changing Bend versions.
 The [December 12 measurements](ref/footprint-2026-12-11.md#size-optimized-build-with-local-bend-vmm)
 cover an awake macOS arm64 VM using the local VMM and guest Go tuning.
 
+Local bend-vmm 61be8f9 uses a fixed RAM offset for hibernation.
+In a [three-cycle macOS test](ref/footprint-2026-12-11.md#repeated-hibernation-with-a-fixed-ram-offset-2026-12-12),
+the second and third sleep files used 914 and 933 MiB, down from
+2,051 and 2,013 MiB at 4c07f9d. A separate automatic sleep run used
+48–49 MiB of host memory and 1,258–1,340 MiB of disk including the
+unlinked file. All three API wake requests succeeded. To build the
+tested macOS host with that checkout, run
+`VK8S_SMALL_BUILD=1 VK8S_LOCAL_VMM=../bend-vmm scripts/build-mac.sh out/vk8s`.
+
 For development builds, set `VK8S_LOCAL_VMM=../bend-vmm` with
 `scripts/build-mac.sh` or `scripts/build-linux.sh` to include unpublished
 VMM changes. Both scripts resolve relative paths from the vk8s root.

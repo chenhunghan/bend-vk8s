@@ -761,3 +761,63 @@ pages at 135 seconds. Most of the system pods' pages returned. Host
 physical memory was 1,010 MiB with the usual 256 KiB virtio window
 and 1,031 MiB with a 16 KiB window. Neither the probe nor the smaller
 virtio window ships.
+
+### Repeated hibernation with a fixed RAM offset, 2026-12-12
+
+On macOS arm64, vk8s b85fc49 embedded two revisions of bend-vmm.
+The control used 4c07f9d. The candidate used 61be8f9, which stores
+RAM 64 KiB from the start of each private sleep file. This lets the
+VMM reuse a clone when the machine state changes size across sleeps.
+The paused VMM retains its device state. Regular snapshots still
+contain the device state and use the original format.
+
+Both runs used the size-optimized build, two vCPUs, 2048 MiB,
+Kubernetes v1.36.6, SQLite, VK8S_GOMAXPROCS=1 and a fresh home. We
+disabled automatic sleep, waited 128 seconds after rollout, ran
+`vk8s pause` and confirmed hibernation on the control socket. Three
+seconds after each pause, we measured allocated 512-byte blocks on
+the open, unlinked RAM file with proc_pidfdinfo. We resumed, checked
+/readyz, node readiness and system pod UIDs and restart counts, then
+waited 38 seconds before pausing again.
+
+| Cycle | 4c07f9d RAM file MiB | 61be8f9 RAM file MiB | 4c07f9d pause s | 61be8f9 pause s |
+|---|---:|---:|---:|---:|
+| 1 | 869.6 | 866.4 | 1.977 | 1.873 |
+| 2 | 2,051.4 | 914.2 | 1.984 | 2.116 |
+| 3 | 2,012.7 | 933.3 | 2.236 | 2.432 |
+
+The new layout saved 55.4% and 53.6% of the sleep file on the second
+and third pauses. This is one sequence per build. The saving depends
+on how the guest changes between pauses. Both sequences passed every
+wake check. The upstream hibernate-test.py also passed through
+`vk8s vmm`, including checksum checks, a regular snapshot and restore
+after hibernating, and a guest reboot with LAN enabled.
+
+We separately tried reclaiming up to 256 MiB of guest file cache
+during the pause handshake. In the fixed layout, the sleep files used
+843.1, 893.8 and 877.1 MiB. The first /readyz after each resume took
+210, 673 and 444 ms, compared with 55, 138 and 129 ms above. An
+earlier probe with an extra three seconds between reclaim and pause
+had reached 773.0 and 753.3 MiB on cycles two and three. We left this
+reclaim out of the guest to avoid delaying wake.
+
+#### Automatic wake through the API
+
+A separate run used 61be8f9 with `--idle-sleep 45s` and the ordinary
+guest. Each time the cluster slept, we summed the VMM, idle proxy,
+image cache and layer server, then measured CPU over 25 seconds.
+Visible disk includes the host binary, attached assets and isolated
+home. The total also counts the unlinked file that du misses.
+Wake time includes launching kubectl and receiving /readyz.
+
+| Cycle | Physical MiB | CPU, one core | Visible MiB | RAM file MiB | Total MiB | Wake ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 48 | 0.120% | 360.1 | 897.4 | 1,257.5 | 69 |
+| 2 | 49 | 0.040% | 360.2 | 979.7 | 1,339.9 | 185 |
+| 3 | 49 | 0.080% | 360.3 | 908.6 | 1,268.9 | 188 |
+
+The CPU counters have 10 ms precision. All three requests succeeded,
+the node stayed Ready and system pods retained their identities and
+restart counts. After the last wake a fresh pod acquired an IPv4
+address and resolved the Kubernetes service. These are sleeping
+samples and do not enter the awake comparison.
