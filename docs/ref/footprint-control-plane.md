@@ -35,3 +35,24 @@ This is a comparison between local builds after API activity. Absolute
 footprints differ from the fresh-boot measurements in
 [the earlier report](footprint-2026-12-11.md). It does not measure
 total disk bytes written or establish a market ranking.
+
+## Fresh guest pair
+
+The [small cluster example](../examples/low-idle-cpu.yaml) sets
+`--watch-cache=false` through the usual values file. Both guests used
+the peer change, with sleep disabled. Sampling began two minutes after
+CoreDNS rolled out and lasted ten minutes. Both nodes were Ready at
+the end. Other tests were active on this host and some lost API
+connectivity, so treat these as exploratory results.
+
+| Metric | Default | Example |
+| --- | ---: | ---: |
+| Watch caches initialized | 57 | 0 |
+| CPU, % of one core | 3.756 | 3.086 |
+| Physical footprint, MiB | 1120 | 1106 |
+| Kine queries | 1690 | 2207 |
+| Allocated cluster home, KiB | 114060 | 114336 |
+
+The home measurement excludes the executable and shared guest assets.
+The example reduced idle CPU by 18% in this pair. There was no disk
+saving. The default retains the watch cache for LIST performance.

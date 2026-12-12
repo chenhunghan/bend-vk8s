@@ -1,0 +1,10 @@
+# For small clusters with few LIST requests. Reduces idle CPU at the
+# cost of more storage queries and slower large LISTs. Watches still
+# work. See docs/ref/footprint-control-plane.md for measurements.
+#   vk8s create small -f docs/examples/low-idle-cpu.yaml
+controlPlane:
+  distro:
+    k8s:
+      apiServer:
+        extraArgs:
+          - --watch-cache=false
