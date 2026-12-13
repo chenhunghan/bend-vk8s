@@ -392,6 +392,35 @@ the request and stores a timestamp only when waiting on the pipe.
 guest replies, including a snapshot arriving between checks. This test
 cannot measure Kubernetes CPU use. The table above predates this change.
 
+## Disk I/O after the last complete measurement
+
+The same build patch includes bend-vmm 116e5f6. It joins consecutive
+guest buffers in address order for disk, shared layer and filesystem
+transfers. A request that becomes a single buffer can use `pread` or
+`pwrite`. On macOS, the VMM records only pages actually written by a
+read or zero fill for later remapping. `python3 tests/disk_iov.py` checks
+short transfers, EOF, zero fill, overlapping ranges and ordering.
+
+We compared the disk read effect before and after this change on the
+ARM64 Mac with Clang `-Oz`, a warm local file and simulated guest buffers.
+Each sample read the same 128 KiB 8,192 times after an equal warmup.
+The table gives median process CPU time across eight samples per version
+in alternating order. Both versions used the real macOS page tracking
+code. The benchmark excludes VM execution and request decoding.
+
+| Buffers per read | Previous ms | Revised ms |
+| --- | ---: | ---: |
+| 1 | 22.31 | 23.27 |
+| 8 adjacent | 23.64 | 22.38 |
+| 32 adjacent | 26.59 | 24.22 |
+| 256 adjacent | 50.92 | 26.27 |
+| 32 in reverse order | 26.31 | 25.90 |
+| 256 in reverse order | 48.30 | 49.96 |
+
+The largest gain was on long runs of adjacent buffers. The single-buffer
+and reverse-order cases showed small changes in both directions. The
+frequency of each layout in an awake cluster remains unmeasured.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run

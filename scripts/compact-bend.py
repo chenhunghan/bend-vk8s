@@ -102,11 +102,11 @@ static const u64 vk8s_literals[] = {{ {', '.join(literals)} }};"""
     return (part[:image.start()] + data + part[image.end():]).replace(copy, decode)
 
 
-def backport_vcpu_wait(source):
-    """Adapt bend-vmm 35bd116 to the exact effect emitted by Bend 2.0.40.
+def backport_vmm(source):
+    """Apply bend-vmm 35bd116 (waits) and 116e5f6 (disk IO) to Bend 2.0.40.
 
-    Remove together with scripts/patches/vcpu-wait.patch on the next
-    VMM pin that includes the fix. Never edit the user's Bend cache.
+    Remove together with scripts/patches/bend-vmm.patch on the next
+    VMM pin that includes both fixes. Never edit the user's Bend cache.
     """
     start = "// bend-vmm host layer: hypervisor effects for Bend on arm64, over\n"
     end = ("  io_eff(CID_0x2324e729258ea5021b37b97947af4c3f_host_hvf_Hvf_inflate_disk, "
@@ -117,13 +117,13 @@ def backport_vcpu_wait(source):
     last = source.index(end, first) + len(end)
     effect = source[first:last].encode()
     before = "f06e5a1d9a891158b909419903f7d80a01b6c2ab82e85b312bc927f7cab2136e"
-    after = "5da151ee832b1c3d8cd74f8997b3b79e54203f33ecee6513d1980162f5576c03"
+    after = "c5e967ab346b0d43ac76cbb7bd117040ea1e34608850045652a99b5ec86e7db3"
     digest = hashlib.sha256(effect).hexdigest()
     if digest == after:
         return source
     if digest != before:
-        raise ValueError("unexpected pinned bend-vmm effect, review vcpu-wait.patch")
-    patch = Path(__file__).with_name("patches") / "vcpu-wait.patch"
+        raise ValueError("unexpected pinned bend-vmm effect, review bend-vmm.patch")
+    patch = Path(__file__).with_name("patches") / "bend-vmm.patch"
     with tempfile.TemporaryDirectory(prefix="vk8s-vmm-") as tmp:
         path = Path(tmp) / "hvf.c"
         path.write_bytes(effect)
@@ -131,7 +131,7 @@ def backport_vcpu_wait(source):
                        input=patch.read_bytes(), check=True)
         result = path.read_bytes()
     if hashlib.sha256(result).hexdigest() != after:
-        raise ValueError("unexpected result applying vcpu-wait.patch")
+        raise ValueError("unexpected result applying bend-vmm.patch")
     return source[:first] + result.decode() + source[last:]
 
 
@@ -156,7 +156,7 @@ def split_lan_storage(part):
 
 
 def host_runtime(part):
-    return split_lan_storage(backport_vcpu_wait(pack_static(part)))
+    return split_lan_storage(backport_vmm(pack_static(part)))
 
 
 def build(source, output, verify=False, parts=MAC_PARTS):
