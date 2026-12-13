@@ -648,6 +648,40 @@ These are offline measurements of decompression, hashing and file
 output. They exclude downloads and SquashFS packing. The peak RSS
 reduction cannot be subtracted from the idle VM footprint.
 
+## Sparse guest writes after the last complete measurement
+
+The compact host can skip a zero write of at least 128 KiB when the
+offset and size are 4 KiB aligned and the entire range is already a
+hole in a writable regular disk image. It checks the guest buffers,
+`SEEK_DATA`, the file length and access mode. Existing data, writes
+past EOF, short I/O tests and filesystems without hole reporting
+continue through the ordinary write path. This leaves the separate
+virtio write-zeroes and discard operations intact.
+
+An offline macOS ARM64 test compared the generated transfer code at
+4c57bec with this change. Each trial wrote 512 consecutive 128 KiB
+requests to a 64 MiB APFS file, synced it, checked its allocated
+blocks and read back every byte. The table gives medians over four
+pairs, alternating the order. The CPU timing includes preparing the
+write buffers and syncing the file. It excludes setup and read-back.
+
+| Workload | Allocated MiB before → after | Process CPU ms before → after |
+| --- | ---: | ---: |
+| Zeros into holes | 64 → 0 | 7.20 → 4.92 |
+| Nonzero data into holes | 64 → 64 | 6.03 → 6.13 |
+| Zeros replacing existing data | 64 → 64 | 5.65 → 7.21 |
+| Alternating zero and nonzero into holes | 64 → 32 | 6.21 → 9.34 |
+
+Checking for holes can cost CPU when a write still has to run. The
+frequency of qualifying writes in a default cluster is unmeasured.
+Small writes bypass the check.
+
+The disk and RAM snapshot writers also share a single 64 KiB zero
+buffer in loader-provided storage. Compiling the first of 128 parts
+of a saved macOS host with clang `-Oz` reduced the constant section
+from 502,712 to 302,008 bytes. Code grew by 312 bytes. The object
+size change does not establish a signed executable or VM disk saving.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run

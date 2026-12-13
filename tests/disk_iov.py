@@ -15,7 +15,7 @@ pack = source[source.index("// A pack's files", start):source.index("// Hvf.disk
 layer = (Path(__file__).resolve().parents[1] / "host/layers/effs/layer_fs.c").read_text()
 create = (layer[layer.index("static __attribute__((unused)) int lfs_create("):layer.index("// LayerFs.read\n")] +
           layer[layer.index("static void lfs_create_call("):layer.index("static Term lfs_create_pack(")])
-disk = source[source.index("Term hvf_disk_copy_run("):source.index("// Disk images by layout")]
+disk = source[source.index("// Shared read-only source for disk"):source.index("// Disk images by layout")]
 sync = (layer[layer.index("static __attribute__((unused)) u32 lfs_sync("):layer.index("// Writes all n bytes:")] +
         layer[layer.index("static void lfs_sync_file_call("):layer.index("static Term lfs_sync_file_pack(")])
 prelude = r"""
@@ -66,6 +66,16 @@ static u64 hvf_u64(Term hi, Term lo) { return hi << 32 | lo; }
 enum { block = 4096, pages = 32, size = pages * block };
 static uint8_t ram[size], data[size], marks[size];
 static int calls;
+#ifdef SEEK_DATA
+static int seek_calls, seek_error;
+static off_t seek_data(int fd, off_t off, int kind) {
+  assert(kind == SEEK_DATA);
+  seek_calls++;
+  if (seek_error) { errno = seek_error; return -1; }
+  return lseek(fd, off, kind);
+}
+#define lseek seek_data
+#endif
 static void hvf_wrote(const uint8_t* p, u64 n) {
   assert(p >= ram && p + n <= ram + size);
   if (n) calls++;
@@ -167,7 +177,57 @@ static void check_prefix(size_t n) {
     assert(ram[i] == (i < n ? data[i] : 0xaa));
   }
 }
+static void check_sparse(void) {
+  Term args[] = {0, 1, 0, 0, 0};
+  fd0 = open("sparse", O_CREAT | O_EXCL | O_RDWR, 0600);
+  assert(fd0 >= 0 && !ftruncate(fd0, size));
+  memset(ram, 0, size);
+  struct stat st;
+  assert(!hvf_disk_copy_run(0, args, NULL));
+  assert(!fstat(fd0, &st) && st.st_size == size);
+  struct iovec pieces[] = {{ram, block}, {ram + block, size - block}};
+#ifdef SEEK_DATA
+  assert(seek_calls == 1);
+  seek_error = EINVAL;
+  assert(!hvf_disk_copy_run(0, args, NULL));
+  assert(seek_calls == 2);
+  // Model a filesystem reporting a hole through EOF.
+  seek_error = ENXIO;
+  assert(hvf_sparse_write(fd0, 0, pieces, 2, size));
+  assert(!hvf_sparse_write(fd0, 0, pieces, 1, block));
+  assert(!hvf_sparse_write(fd0, block, pieces, 2, size));
+  seek_error = 0;
+#endif
+  // A nonzero byte inside a later piece, then zeros over existing data.
+  ram[size - 7] = 3;
+  assert(!hvf_sparse_write(fd0, 0, pieces, 2, size));
+  assert(!hvf_disk_copy_run(0, args, NULL));
+  uint8_t byte;
+  assert(pread(fd0, &byte, 1, size - 7) == 1 && byte == 3);
+  ram[size - 7] = 0;
+  assert(!hvf_disk_copy_run(0, args, NULL));
+  assert(pread(fd0, &byte, 1, size - 7) == 1 && !byte);
+
+  // A write past EOF must extend the file, even for zeros. Preserve
+  // short transfers and read-only errors on an otherwise empty file.
+  args[3] = size;
+  assert(!hvf_disk_copy_run(0, args, NULL));
+  assert(!fstat(fd0, &st) && st.st_size == 2 * size);
+  assert(!ftruncate(fd0, 0) && !ftruncate(fd0, 2 * size));
+  cap = block;
+  assert(hvf_disk_copy_run(0, args, NULL) == HVF_ERR);
+  assert(hvf_dshort.moved[0] == block);
+  cap = UINT64_MAX;
+  assert(!close(fd0));
+  fd0 = open("sparse", O_RDONLY);
+  args[3] = 0;
+  assert(fd0 >= 0 && hvf_disk_copy_run(0, args, NULL) == HVF_ERR);
+  assert(hvf_dshort.err[0] == EBADF);
+  assert(!close(fd0) && !unlink("sparse"));
+  puts("PASS zero writes, data replacement, EOF, unsupported seek and read-only disks");
+}
 int main(void) {
+  check_sparse();
   fd0 = open("image", O_CREAT | O_EXCL | O_RDWR, 0600);
   assert(fd0 >= 0);
   for (size_t i = 0; i < size; i++) data[i] = i % 251;

@@ -139,7 +139,7 @@ def backport_vmm(source):
     last = source.index(end, first) + len(end)
     effect = source[first:last].encode()
     before = "f06e5a1d9a891158b909419903f7d80a01b6c2ab82e85b312bc927f7cab2136e"
-    after = "7f5cbb8f668d9abd1b8ed1e1235c2bfda2cd5b3c4bbffb2992bce8c8d66863a6"
+    after = "f111f5b4bbf08bfc15e56a090c2f61038bbadbaba4147725c5acfdf0a5f0cb3f"
     digest = hashlib.sha256(effect).hexdigest()
     if digest == after:
         return source

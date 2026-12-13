@@ -228,7 +228,9 @@ with tempfile.TemporaryDirectory() as tmp:
     writer = source[write:source.index("\n}", write) + 2]
     hole = source[punch:source.index("\n}", punch) + 2]
     hole = hole.replace("hvf_punch(", "native_punch(")
-    path.write_text(prelude + writer + source[start:end] + hole + mock + linux_update + test)
+    zeros = source[source.index('__attribute__((visibility("hidden"))) uint8_t hvf_zero['):]
+    path.write_text(prelude + zeros.splitlines()[0] + "\n" + writer + source[start:end] +
+                    hole + mock + linux_update + test)
     subprocess.run([os.environ.get("CC", "cc"), "-Wall", "-Wextra", "-Werror",
                     "ram.c", "-o", "ram"], cwd=tmp, check=True)
     subprocess.run(["./ram"], cwd=tmp, check=True)
