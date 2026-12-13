@@ -14,6 +14,13 @@ settings now skip the API server watch cache. This reduced idle CPU
 but roughly doubled latency for lists of 300 ConfigMaps. Guest and VMM
 pins are unchanged. All three metrics remain above target.
 
+### Guest release builds
+
+With a compatible ARM64 kernel and sqfstar, scripts/guest/build.sh now
+chooses XZ for the base and role disks. The [offline comparison](ref/production-footprint.md#guest-packaging-for-a-future-release)
+saved 39.71 MiB for the same three disk inputs. The published guest
+downloads have not changed. The live figures above exclude these savings.
+
 ### Component measurements and development profiles
 
 [ARM64 XZ shared layers](ref/footprint-2026-12-11.md#arm64-xz-shared-layers-2026-12-13)
@@ -67,8 +74,7 @@ trial with the watch cache off. Several build settings changed.
 
 [Optional XZ compression of the common guest disk](ref/footprint-2026-12-11.md#common-guest-disk-2026-12-13)
 reduced base.img from 11,072 to 9,184 KiB with 256 KiB blocks on
-arm64. The node and control-plane disks can keep their default Zstd
-compression.
+arm64. The comparison kept the role disks on Zstd.
 
 The [macOS layer service](ref/footprint-2026-12-11.md#host-allocator-and-guest-memory-trials-2026-12-13)
 asks the allocator to return unused pages after scheduled cleanup.

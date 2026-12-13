@@ -11,7 +11,7 @@
 #                macOS; see footprint M5)
 #   vk8s.cpio    initramfs (stays in RAM): stage 0, busybox, the virtio and
 #                squashfs modules, symlinks into the base disk (pack.sh)
-#   base.img     squashfs (default zstd), read-only, every VM's /dev/vda: under
+#   base.img     squashfs, read-only, every VM's /dev/vda: under
 #                guest/, vk8s-guest (host/init.bend; also PID 1 through
 #                the link sbin/vk8s-init), glibc, libssl, iptables, the
 #                other modules, the CA roots
@@ -21,6 +21,8 @@
 #                images (docs/ref/footprint-decisions.md D1), and the
 #                optional gvisor and etcd sets (docs/GOAL.md section 11)
 #   data.img     the data disk template, sparse ext4
+# On ARM64 with matching kernel and tools, default to xz-1m roles and
+# an xz base. Otherwise default to zstd. Set either to zstd to override.
 # VK8S_ROLE_COMPRESSION=xz-64k, xz or xz-1m builds smaller role images
 # with slower decompression (64 KiB, 256 KiB or 1 MiB blocks respectively).
 # VK8S_BASE_COMPRESSION accepts the same choices independently for base.img.
@@ -114,6 +116,9 @@ if [ -n "$missing" ]; then
   echo "build.sh: run ARCH=$arch scripts/guest/fetch-assets.sh first" >&2
   exit 1
 fi
+. scripts/guest/compression.sh
+guest_compression_defaults "$k"
+echo "guest compression: base=$VK8S_BASE_COMPRESSION roles=$VK8S_ROLE_COMPRESSION"
 empty=out/build/empty-bin; rm -rf "$empty"; mkdir -p "$empty"
 scripts/guest/pack.sh "$k" "$deb" "out/build/vk8s-guest$sfx" "$bb" \
   out/build/cacert.pem "$empty" "$out/vk8s.cpio" "$out/base-$K8S.img"

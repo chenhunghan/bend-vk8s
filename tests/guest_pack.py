@@ -40,6 +40,37 @@ def check_kernel(work):
     print("PASS gzip round trip, reproducibility, prepacked input and failed replacement")
 
 
+def check_defaults(work):
+    kernel = work / "kernel"
+    (kernel / "lib/modules/6.18-test").mkdir(parents=True)
+    (kernel / "boot").mkdir()
+    config = kernel / "boot/config-6.18-test"
+    writer = work / "test sqfstar"
+    writer.write_text('#!/bin/sh\ntest "$*" = "-help-comp xz" && echo "filters: arm, arm64, x86"\n')
+    writer.chmod(0o755)
+
+    def defaults(arch="arm64", base="", role="", tool=writer):
+        env = dict(os.environ, ARCH=arch, SQFSTAR=str(tool),
+                   VK8S_BASE_COMPRESSION=base, VK8S_ROLE_COMPRESSION=role)
+        script = ('set -euo pipefail; . "$1"; guest_compression_defaults "$2"; '
+                  'echo "$VK8S_BASE_COMPRESSION $VK8S_ROLE_COMPRESSION"')
+        return subprocess.check_output(["bash", "-c", script, "test", guest / "compression.sh",
+                                        kernel], env=env, text=True).strip()
+
+    assert defaults() == "zstd zstd"
+    config.write_text("CONFIG_SQUASHFS_XZ=y\nCONFIG_XZ_DEC=y\nCONFIG_XZ_DEC_ARM=y\n")
+    assert defaults() == "zstd zstd"
+    config.write_text(config.read_text() + "CONFIG_XZ_DEC_ARM64=y\n")
+    assert defaults() == "xz xz-1m"
+    assert defaults(arch="amd64") == "zstd zstd"
+    assert defaults(base="zstd") == "zstd xz-1m"
+    assert defaults(role="xz-64k") == "xz xz-64k"
+    assert defaults(tool="/usr/bin/false") == "zstd zstd"
+    writer.write_text('#!/bin/sh\necho "filters: arm, x86"\n')
+    assert defaults() == "zstd zstd"
+    print("PASS guest compression defaults, overrides and kernel/tool fallback")
+
+
 def check_roles(work):
     source = work / "all files"
     staged = work / "staged"
@@ -136,4 +167,5 @@ exec unsquashfs "$@"
 
 with tempfile.TemporaryDirectory() as tmp:
     check_kernel(Path(tmp))
+    check_defaults(Path(tmp))
     check_roles(Path(tmp))

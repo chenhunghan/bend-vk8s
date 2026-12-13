@@ -135,6 +135,10 @@ A pin bump of any of these files:
 1. Build the guest assets: `scripts/guest/fetch-assets.sh`, then
    `scripts/guest/build.sh` (with `ARCH=amd64` for amd64). They go to
    `~/.vk8s/assets/v1.36.6` (arm64) or `~/.vk8s/assets/v1.36.6-amd64`.
+   Check the guest compression line in the build output. ARM64 builds
+   with a compatible kernel and sqfstar use `base=xz roles=xz-1m`.
+   Without those capabilities the defaults are `base=zstd roles=zstd`.
+   Record the codecs along with the tool versions for reproducible builds.
 2. Pack them and pin them: `scripts/release-assets.sh [DIR] ARCH`. This
    writes `out/release/<arch>/` (the archives, `SHA256SUMS`, `VERSION`,
    and copies of `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENSES.md`)

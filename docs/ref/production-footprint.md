@@ -58,6 +58,18 @@ set `--watch-cache=true` in the API server extraArgs in a values file.
 The create times varied substantially across builds. One release
 workload sample cannot establish a throughput improvement.
 
+### Host peer lease experiment
+
+After 031af44 we tried passing the local guest's single-server setting
+`--feature-gates=UnknownVersionInteroperabilityProxy=false` to the
+published guest through the same generated configuration. One bare
+create with the same procedure used 1,251 MiB, 8.005% of one core and
+320,312 KiB of disk. The API server reported zero peer operations among
+1,872 storage operations and zero watch cache initializations. Watch
+replay, readiness, IPv4, DNS and shared snapshot Usage passed. CPU and
+memory both exceeded the two earlier samples. We dropped the host change
+and excluded this experimental build from the current defaults above.
+
 ## Earlier comparison with the watch cache enabled
 
 We ran `vk8s create one` with no options in four fresh homes on the
@@ -144,6 +156,40 @@ lists on the candidate took 0.919 seconds. The other eleven batches
 across both builds took 0.256–0.285 seconds. The system pods kept zero
 restarts. Cleanup removed the test context, VM and background processes
 before the next boot.
+
+## Guest packaging for a future release
+
+This offline check measures only compressed file sizes. The published
+manifest used for every live run above is unchanged. The savings below
+require a release built and pinned with the new guest packaging.
+
+We ran the compression selection from scripts/guest/build.sh with the
+Alpine 6.18.65-0-virt ARM64 kernel and sqfstar 4.7.5. We supplied no
+compression options. The kernel supports SquashFS XZ and ARM64 decoding,
+and the writer supports the ARM64 branch filter. The build chose 256 KiB
+XZ blocks for the base and 1 MiB XZ blocks for roles. Missing kernel
+configuration, a missing filter or an amd64 target keeps the Zstd default.
+
+We packed the same existing guest executable, modules, libraries and
+Kubernetes v1.36.6 inputs with both codecs, including stripped CNI plugins
+on both sides. The previous Zstd build used 256 KiB blocks at level 19.
+File lengths include SquashFS padding.
+
+| Image | Zstd KiB | XZ KiB |
+| --- | ---: | ---: |
+| base.img | 11,676 | 9,684 |
+| node.img | 72,304 | 53,684 |
+| control-plane.img | 74,084 | 54,032 |
+| Total | 158,064 | 117,400 |
+
+The three disks shrank by 39.71 MiB (25.7%). SHA-256 hashes of the
+decoded `unsquashfs -pf` streams matched for each pair. The build also
+verified the contents of every regular file in all six XZ role sets.
+The node and control-plane images matched the previously booted
+[1 MiB XZ pair](footprint-2026-12-11.md#xz-role-images) byte for byte.
+That earlier development trial used 24 MiB more memory and 0.955
+percentage points more CPU than its Zstd control. The effect on live
+production defaults remains unmeasured until the new assets ship.
 
 ## Repeating the default benchmark
 

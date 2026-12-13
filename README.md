@@ -574,13 +574,17 @@ scripts/build-mac.sh           # out/vk8s, signed for Hypervisor.framework
 VK8S_ASSETS=~/.vk8s/assets/v1.36.6 out/vk8s create demo
 ```
 
-For a smaller local build, set `VK8S_BASE_COMPRESSION=xz` when running
-`scripts/guest/build.sh`. This shrinks the common guest disk independently
-of `VK8S_ROLE_COMPRESSION`, which controls the Kubernetes role disks.
-Both default to `zstd` and also accept `xz-64k`, `xz` and `xz-1m` for
-64 KiB, 256 KiB and 1 MiB blocks. XZ takes longer to compress and can
-slow cold reads. It requires XZ and the target architecture's BCJ filter
-in squashfs-tools and the guest kernel. See the [base image measurements](docs/ref/footprint-2026-12-11.md#common-guest-disk-2026-12-13).
+On ARM64, `scripts/guest/build.sh` uses XZ with the ARM64 branch filter
+when the kernel configuration confirms support and sqfstar advertises
+the filter. The common disk uses 256 KiB blocks and the role disks use
+1 MiB blocks. Other builds default to Zstd. The build verifies XZ disks
+with unsquashfs. XZ reduces disk usage but can increase cold read time,
+CPU and memory use. See the [role comparison](docs/ref/footprint-2026-12-11.md#xz-role-images)
+and [base comparison](docs/ref/footprint-2026-12-11.md#common-guest-disk-2026-12-13).
+
+Builders can override `VK8S_BASE_COMPRESSION` and `VK8S_ROLE_COMPRESSION`
+independently with `zstd`, `xz-64k`, `xz` or `xz-1m`. Installed clients
+continue to download the disks pinned in their release manifest.
 
 `scripts/release-assets.sh` packs one arch's assets for a release and pins
 their SHA-256 in src/cli/manifest_<arch>.bend; a released binary needs

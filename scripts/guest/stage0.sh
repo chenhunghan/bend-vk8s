@@ -3,7 +3,7 @@
 # squashfs modules and symlinks into /assets (scripts/guest/pack.sh), since
 # it stays in RAM. Load the modules, then move the initramfs into a tmpfs
 # (runc's pivot_root refuses the initramfs rootfs), mount the read-only
-# assets disk (squashfs, zstd) at /assets in it, and switch_root: vk8s
+# assets disk (squashfs) at /assets in it, and switch_root: vk8s
 # (host/init.bend, on the disk at /assets/guest/sbin/vk8s-init) runs as
 # PID 1, and its pages are the disk's page cache, not the VM's RAM. PID 1
 # loads ext4 (for the data disk) with its other modules.
