@@ -382,3 +382,20 @@ law layers_tar.non_ascii_hashed:
 law layers_tar.hashed_prefix:
   for s: String
   {String.starts_with(T.Tar.hashed(s), ".bend-") == True{} : Bool}
+
+# Proposed: fixed-width tar fields end at NUL or at the field boundary.
+# No byte in the following field can extend the name.
+law layers_tar.field_nul:
+  for tail: +List<U32>
+  {T.Tar.field(100n, 97 <> 0 <> tail) == "a" : String}
+
+law layers_tar.field_full:
+  for tail: +List<U32>
+  {T.Tar.field(2n, 97 <> 98 <> tail) == "ab" : String}
+
+# The eight checksum bytes contribute eight spaces, independent of
+# their stored values. The suffix starts at the typeflag.
+law layers_tar.skip_checksum:
+  for c: U32
+  for +tail: +List<U32>
+  {T.Tar.sum.before(0n, c <> 0 <> 0 <> 0 <> 0 <> 0 <> 0 <> 0 <> tail, 256) == T.Tar.sum(tail, 256) : U32}

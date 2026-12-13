@@ -98,20 +98,30 @@ def Tar.s(bs: +List<U32>) -> String:
     case Con{c, t}:
       SCon{Chr{c}, Tar.s(t)}
 
-def Tar.cstr.put(nul: Bool, c: U32, rest: String) -> String:
-  match nul:
-    case True{}:
-      SNil{}
-    case False{}:
-      SCon{Chr{c}, rest}
-
 # The bytes before the first NUL, as a byte string (Go: parseString).
 def Tar.cstr(bs: +List<U32>) -> String:
   match bs:
     case Nil{}:
       SNil{}
     case Con{+c, t}:
-      Tar.cstr.put(U32.is_eq(c, 0), c, Tar.cstr(t))
+      match c:
+        case 0:
+          SNil{}
+        case _:
+          SCon{Chr{c}, Tar.cstr(t)}
+
+# A fixed-width name may fill its field without a terminator. Stop at
+# either boundary without first copying all the NUL padding.
+def Tar.field(n: Nat, bs: +List<U32>) -> String:
+  match n bs:
+    case 1n+k Con{+c, t}:
+      match c:
+        case 0:
+          SNil{}
+        case _:
+          SCon{Chr{c}, Tar.field(k, t)}
+    case _ _:
+      SNil{}
 
 # a ++ "/" ++ b, or b when a is empty.
 def Tar.join(+a: String, +b: String) -> String:
@@ -339,9 +349,19 @@ def Tar.sum(bs: +List<U32>, acc: U32) -> U32:
     case Con{c, t}:
       Tar.sum(t, (acc + c : U32))
 
+# Accumulate the first 148 bytes in place, then skip the checksum.
+def Tar.sum.before(n: Nat, bs: +List<U32>, acc: U32) -> U32:
+  match n bs:
+    case 0n rest:
+      Tar.sum(List.drop(&2, U32, rest, 8n), acc)
+    case 1n+k Con{c, t}:
+      Tar.sum.before(k, t, (acc + c : U32))
+    case _ Nil{}:
+      acc
+
 # The unsigned checksum: every byte, the checksum field as 8 spaces.
 def Tar.cks(+blk: +List<U32>) -> U32:
-  Tar.sum(List.take(&2, U32, blk, 148n), Tar.sum(List.drop(&2, U32, blk, 156n), 256))
+  Tar.sum.before(148n, blk, 256)
 
 def Tar.cks_ok.of(m: Maybe<&2, U32>, +got: U32) -> Bool:
   match m:
@@ -358,18 +378,11 @@ def Tar.is_zero(bs: +List<U32>) -> Bool:
     case Nil{}:
       True{}
     case Con{c, t}:
-      U32.is_zero(c) && Tar.is_zero(t)
-
-# POSIX ustar or pax: magic "ustar\0". Only then does the prefix field
-# hold a name prefix (GNU's magic is "ustar " and keeps times there).
-def Tar.ustar(+blk: +List<U32>) -> Bool:
-  Tar.beq(Tar.at(blk, 257n, 6n), [117, 115, 116, 97, 114, 0])
-
-def Tar.prefix(+blk: +List<U32>) -> String:
-  Bool.pick(String, Tar.ustar(blk), Tar.cstr(Tar.at(blk, 345n, 155n)), "")
-
-def Tar.flag(+blk: +List<U32>) -> U32:
-  Maybe.default(&2, U32, List.get(&2, U32, blk, 156n), 0)
+      match c:
+        case 0:
+          Tar.is_zero(t)
+        case _:
+          False{}
 
 def Tar.hdr.make(name: String, link: String, flag: U32, mode: Maybe<&2, U32>, uid: Maybe<&2, U32>, gid: Maybe<&2, U32>, size: Maybe<&2, N.Size>, mtime: Maybe<&2, U32>, major: Maybe<&2, U32>, minor: Maybe<&2, U32>) -> Result<&2, &2, String, Hdr>:
   match mode uid gid size mtime major minor:
@@ -379,17 +392,27 @@ def Tar.hdr.make(name: String, link: String, flag: U32, mode: Maybe<&2, U32>, ui
       Fail{"tar: invalid number in header"}
 
 def Tar.hdr.fields(+blk: +List<U32>) -> Result<&2, &2, String, Hdr>:
+  # Share suffixes at mode, typeflag, magic and device numbers. Tar
+  # offsets count bytes, so each drop below is relative to the last.
+  +mode : +List<U32> = List.drop(&2, U32, blk, 100n)
+  +kind : +List<U32> = List.drop(&2, U32, mode, 56n)
+  +magic : +List<U32> = List.drop(&2, U32, kind, 101n)
+  +dev : +List<U32> = List.drop(&2, U32, magic, 72n)
+  # Only POSIX ustar and pax use the prefix. GNU magic ends in a
+  # space instead of NUL and keeps timestamps there.
+  posix : Bool = Tar.beq(List.take(&2, U32, magic, 6n), [117, 115, 116, 97, 114, 0])
+  prefix : String = Bool.pick(String, posix, Tar.field(155n, List.drop(&2, U32, dev, 16n)), "")
   Tar.hdr.make(
-    Tar.join(Tar.prefix(blk), Tar.cstr(Tar.at(blk, 0n, 100n))),
-    Tar.cstr(Tar.at(blk, 157n, 100n)),
-    Tar.flag(blk),
-    Tar.num32(Tar.at(blk, 100n, 8n)),
-    Tar.num32(Tar.at(blk, 108n, 8n)),
-    Tar.num32(Tar.at(blk, 116n, 8n)),
-    Tar.num(Tar.at(blk, 124n, 12n)),
-    Tar.num32(Tar.at(blk, 136n, 12n)),
-    Tar.num32(Tar.at(blk, 329n, 8n)),
-    Tar.num32(Tar.at(blk, 337n, 8n)))
+    Tar.join(prefix, Tar.field(100n, blk)),
+    Tar.field(100n, List.drop(&2, U32, kind, 1n)),
+    Maybe.default(&2, U32, List.head(&2, U32, kind), 0),
+    Tar.num32(Tar.at(mode, 0n, 8n)),
+    Tar.num32(Tar.at(mode, 8n, 8n)),
+    Tar.num32(Tar.at(mode, 16n, 8n)),
+    Tar.num(Tar.at(mode, 24n, 12n)),
+    Tar.num32(Tar.at(mode, 36n, 12n)),
+    Tar.num32(Tar.at(dev, 0n, 8n)),
+    Tar.num32(Tar.at(dev, 8n, 8n)))
 
 def Tar.hdr.check(ok: Bool, +blk: +List<U32>) -> Result<&2, &2, String, Hdr>:
   match ok:

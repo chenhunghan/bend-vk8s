@@ -1,5 +1,30 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## Default layer writer CPU, 2026-12-13
+
+The layer reader now walks the tar header once for its checksum,
+shares list tails between adjacent fields and stops reading names at
+the first NUL or field boundary. The Zstd settings are unchanged.
+
+We compared native builds of `tests/layer_image.bend` on macOS ARM64
+with clang `-Oz`, one Bend thread and the default compressor. Each run
+wrote all 28 distinct layer tars from the four v1.36.6 system images.
+Eight pairs alternated which build ran first. CPU includes user and
+system time in the writer processes. Elapsed time sums the writes,
+including process startup. Both columns report medians.
+
+| Measure | Previous reader | Revised reader | Reduction |
+| --- | ---: | ---: | ---: |
+| Writer CPU | 1.546 s | 1.427 s | 7.7% |
+| Elapsed | 1.233 s | 1.107 s | 10.2% |
+| Image bytes | 85,573,632 | 85,573,632 | 0% |
+
+SHA-256 hashes and writer reports matched for each layer across all
+runs. A separate comparison decoded all 5,426 headers with both readers
+and matched every header field. The benchmark excludes downloads, tar
+decompression and the VM. It measures the work of creating new layers.
+For whole-cluster idle results see [production defaults](production-footprint.md).
+
 ## ARM64 XZ layers
 
 Set `VK8S_LAYER_COMPRESSION=xz-arm64` before starting the layer

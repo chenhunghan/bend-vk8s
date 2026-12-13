@@ -83,3 +83,16 @@ def L.layers_tar.non_ascii_hashed(s):
 
 def L.layers_tar.hashed_prefix(s):
   {==}
+
+def L.layers_tar.field_nul(tail):
+  {==}
+
+def L.layers_tar.field_full(tail):
+  {==}
+
+def L.layers_tar.skip_checksum(c, tail):
+  match tail:
+    case Nil{}:
+      {==}
+    case Con{b, rest}:
+      {==}
