@@ -17,7 +17,15 @@ cat > "$VK8S_BIN" <<'STUB'
 echo "$*" >> "$LOG"
 case "$*" in
   create*)
-    if [[ $CASE == low ]]; then
+    if [[ $CASE == good ]]; then
+      [[ $# == 2 && $2 == bl && $KUBECONFIG == "$HOME/.kube/config" ]] || exit 1
+      [[ -z ${VK8S_ASSETS+x} && -z ${VK8S_GOMAXPROCS+x} && -z ${VK8S_IDLE_SLEEP+x} ]] || exit 1
+      [[ -z ${VK8S_LAYER_COMPRESSION+x} && -z ${VK8S_PIN_SERVICES+x} ]] || exit 1
+      [[ -z ${CPUS+x} && -z ${MEM_MIB+x} ]] || exit 1
+      touch "$KUBECONFIG"
+    elif [[ $CASE == local ]]; then
+      [[ -d $VK8S_ASSETS && $VK8S_IDLE_SLEEP == 0 ]] || exit 1
+    elif [[ $CASE == low ]]; then
       [[ $VK8S_GOMAXPROCS == 1 && $VK8S_IDLE_SLEEP == 0 ]] || exit 1
       [[ -z $VK8S_PIN_SERVICES && -z $VK8S_TIMER_SLACK_MS ]] || exit 1
       [[ $4 == -f ]] && grep -q -- '--watch-cache=false' "$5" || exit 1
@@ -54,6 +62,8 @@ chmod +x "$tmp"/bin/* "$VK8S_BIN"
 bench=(bash scripts/bench/lightest.sh vk8s 0 1)
 if "${bench[@]}"; then exit 1; fi
 [[ ! -e $LOG ]]
+export VK8S_GOMAXPROCS=1 VK8S_IDLE_SLEEP=0 VK8S_LAYER_COMPRESSION=xz-arm64 VK8S_PIN_SERVICES=1
+export CPUS=1 MEM_MIB=1536
 for CASE in dirty missing changed good; do
   export CASE
   dir="$tmp/$CASE.[1] test"
@@ -62,6 +72,8 @@ for CASE in dirty missing changed good; do
   : > "$LOG"
   if scripts/isolated.sh --home "$dir" "${bench[@]}" > "$tmp/csv"; then
     [[ $CASE == good ]]
+    grep -qx 'create bl' "$LOG"
+    grep -q '^vk8s,default,default,fixture,' "$tmp/csv"
     grep -q ',1536,2,1.0000,' "$tmp/csv"
   else
     [[ $CASE != good && ! -s $tmp/csv ]]
@@ -74,6 +86,13 @@ for CASE in dirty missing changed good; do
     [[ ! -e $dir/running ]]
   fi
 done
+: > "$LOG"
+if scripts/isolated.sh --home "$tmp/asleep" bash scripts/bench/lightest.sh vk8s 5 10; then exit 1; fi
+[[ ! -s $LOG ]]
+export CASE=local
+scripts/isolated.sh --home "$tmp/local" bash scripts/bench/lightest.sh vk8s-local 0 1 > "$tmp/csv"
+grep -qx 'create bl --connect=false --cpus 1 --memory 1536' "$LOG"
+grep -q '^vk8s-local,1,1536,fixture,' "$tmp/csv"
 export CASE=low VK8S_PIN_SERVICES=1 VK8S_TIMER_SLACK_MS=5
 unset CPUS MEM_MIB
 for size in 1,1536 2,2048; do

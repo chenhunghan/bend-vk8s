@@ -3,16 +3,18 @@
 # (docs/GOAL.md section 10, "Measure against lima"; docs/ref/bench-plan.md
 # product lane, scenarios 1, 2, 3 and 8).
 #   scripts/bench/lightest.sh TOOL [SETTLE_MIN=10] [MEASURE_MIN=10]
-#   TOOL: vk8s | vk8s-container | vk8s-low-idle | lima-k3s (lima's own template, the
+#   TOOL: vk8s | vk8s-local | vk8s-container | vk8s-low-idle | lima-k3s (lima's own template, the
 #   shipped default) | lima-k3s-tuned (scripts/bench/lima-k3s-tuned.yaml)
 #   | kiac-k3s
-#   CPUS, MEM_MIB (env): node size for the matched-capacity profile; unset
-#   is the tool's shipped default except for vk8s-low-idle. That profile
+#   vk8s runs bare create, with the binary's pinned downloads, the normal
+#   connection and sleep policy, and a two-minute settle by default.
+#   CPUS and MEM_MIB select matched capacity only for the other tools.
+#   vk8s-local uses a guest build. The vk8s-low-idle profile
 #   defaults to one vCPU and 1536 MiB, limits Go parallelism to one
-#   and disables the API watch cache. Use the same guest assets for
-#   both vk8s runs to isolate runtime changes.
-# For vk8s use VK8S_ASSETS=/absolute/guest/build scripts/isolated.sh
-# --home /fresh/directory scripts/bench/lightest.sh vk8s
+#   and disables the API watch cache. Compare with vk8s-local using
+#   the same guest assets to isolate runtime changes.
+# For vk8s use scripts/isolated.sh --home /fresh/directory scripts/bench/lightest.sh vk8s
+# Other vk8s profiles also require VK8S_ASSETS=/absolute/guest/build.
 # Disk includes the private executable and the single-node guest assets.
 # Steps: reset (no cluster, no image cached by the tool; installed
 # assets and lima's downloaded guest image stay), create (timed to node Ready and to CoreDNS Available), settle,
@@ -20,9 +22,9 @@
 # then deleted and created again on the warm node), measure, delete (timed), then what is left: processes and disk.
 # A measurement: summed phys_footprint and RSS of the tool's process set
 # (found by executable, see procs), its CPU time over the window, and the
-# allocated disk of its state dirs. vk8s runs with sleep when idle off
-# (a sleeping cluster is reported apart, never ranked against serving
-# ones). Run one tool at a time: lima's VM lives in a
+# allocated disk of its state dirs. Finish the vk8s sample before the
+# 15-minute sleep timeout. Local profiles disable sleep.
+# Run one tool at a time: lima's VM lives in a
 # com.apple.Virtualization.VirtualMachine process that any other
 # Virtualization.framework VM would share a name with.
 # Prints a CSV header and one line on stdout; progress on stderr.
@@ -32,7 +34,20 @@ tool=${1:?tool}; settle=${2:-10}; window=${3:-10}
 # SKIP (env or the file out/bench/skip): a regex of tools a driver leaves out
 skip=${SKIP:-$(cat out/bench/skip 2>/dev/null)}
 if [ -n "$skip" ] && echo "$tool" | grep -Eq "^($skip)$"; then echo "lightest.sh: $tool skipped" >&2; exit 0; fi
-v=${VK8S_BIN:-$PWD/out/vk8s}; export VK8S_IDLE_SLEEP=0
+v=${VK8S_BIN:-$PWD/out/vk8s}
+if [[ $tool == vk8s ]]; then
+  settle=${2:-2}
+  unset CPUS MEM_MIB
+  # Only the private executable and isolation settings cross this boundary.
+  for key in "${!VK8S_@}"; do
+    case "$key" in
+      VK8S_BIN|VK8S_ISOLATED_FROM|VK8S_CACHE_PORT|VK8S_LAYERS_PORT|VK8S_NODEHOST_PORT) ;;
+      *) unset "$key" ;;
+    esac
+  done
+else
+  export VK8S_IDLE_SLEEP=0
+fi
 if [[ ! $settle =~ ^(0|[1-9][0-9]*)$ || ! $window =~ ^[1-9][0-9]*$ ]]; then
   echo "expected nonnegative settle minutes and positive measurement minutes" >&2
   exit 2
@@ -44,7 +59,7 @@ now() { perl -MTime::HiRes=time -e 'printf "%d\n", time*1000'; }
 secs() { echo "scale=1; ($2 - $1) / 1000" | bc; }
 
 case $tool in
-  vk8s|vk8s-container|vk8s-low-idle)
+  vk8s|vk8s-local|vk8s-container|vk8s-low-idle)
     if [[ $tool == vk8s-low-idle ]]; then
       : "${CPUS:=1}" "${MEM_MIB:=1536}"
       export VK8S_GOMAXPROCS=1
@@ -53,8 +68,8 @@ case $tool in
     # Never reset the caller's cache or signal another copy of vk8s.
     state=$HOME/.vk8s
     if [[ -z ${VK8S_ISOLATED_FROM:-} || $HOME == "$VK8S_ISOLATED_FROM" ||
-          -L $state || ! -f $state/reserved-ports || ${VK8S_ASSETS:-} != /* ]]; then
-      say "use scripts/isolated.sh with a fresh --home and absolute VK8S_ASSETS"
+          -L $state || ! -f $state/reserved-ports ]]; then
+      say "use scripts/isolated.sh with a fresh --home"
       exit 2
     fi
     shopt -s dotglob nullglob
@@ -62,12 +77,24 @@ case $tool in
     shopt -u dotglob nullglob
     [[ ${#entries[@]} == 1 ]] || { say "use a fresh --home"; exit 2; }
     dirs=("$state")
-    for asset in Image vk8s.cpio base.img data.img node.img control-plane.img host; do
-      file=$VK8S_ASSETS/$asset
-      [[ $asset == host && ! -d $file ]] && continue
-      [[ -e $file ]] || { say "missing $file"; exit 2; }
-      dirs+=("$file")
-    done
+    if [[ $tool == vk8s ]]; then
+      if (( settle >= 15 || window >= 15 || settle + window >= 15 )); then
+        say "settle and measurement must finish before the default 15-minute sleep"
+        exit 2
+      fi
+      [[ ${KUBECONFIG:-} == "$HOME/.kube/config" && ! -L $HOME/.kube && ! -e $KUBECONFIG && ! -L $KUBECONFIG ]] ||
+        { say "use a fresh isolated kubeconfig"; exit 2; }
+      # Downloads and the executable are already under .vk8s.
+      dirs+=("$HOME/.kube")
+    else
+      [[ ${VK8S_ASSETS:-} == /* ]] || { say "use absolute VK8S_ASSETS for local builds"; exit 2; }
+      for asset in Image vk8s.cpio base.img data.img node.img control-plane.img host; do
+        file=$VK8S_ASSETS/$asset
+        [[ $asset == host && ! -d $file ]] && continue
+        [[ -e $file ]] || { say "missing $file"; exit 2; }
+        dirs+=("$file")
+      done
+    fi
     mkdir "$state/bench" && cp "$v" "$state/bench/vk8s" || exit 1
     export VK8S_BIN=$state/bench/vk8s VK8S=$state/bench/vk8s
     v=$VK8S_BIN
@@ -75,6 +102,10 @@ case $tool in
     limited() { perl -e 'alarm shift; exec @ARGV or die $!' "$@"; }
     k() { limited 140 "$v" connect "$name" -- kubectl --request-timeout=125s "$@"; }
     create() {
+      if [[ $tool == vk8s ]]; then
+        limited 600 "$v" create "$name"
+        return
+      fi
       local -a args=(create "$name" --connect=false)
       case $tool in
         vk8s-container) args+=(--backend container) ;;

@@ -16,6 +16,16 @@ Labs, Inc., whose name vCluster is. It is Apache-2.0
 
 ## How light it is
 
+With `vk8s create one` and no flags, the current macOS arm64 build
+averaged **1,225.5 MiB of physical memory, 8.914% of one CPU core and
+312.75 MiB of allocated disk**. Compared with release v1.36.6-0c159773,
+memory fell 7.1%, disk fell 28.8% and CPU rose 1.8% in two pairs on one
+Mac. Both used the same downloaded guest assets. See the
+[production measurements](docs/ref/production-footprint.md) for all runs
+and the effect of the registry cache.
+
+### Earlier comparison with K3s
+
 Measured on one Mac (Apple M5 Pro, macOS 27) on 2026-11-25, against fresh
 installs of k3s: one single-node cluster at a time, three passes, medians.
 vk8s is release v1.36.6-92057045 in its default VM mode; k3s is
@@ -38,7 +48,7 @@ explanation: [docs/ref/bench-round1.md](docs/ref/bench-round1.md).
 | Same pod again (s) | 0.9 | **0.4** | **0.4** | 0.8 |
 | Delete (s) | 1.5 | 0.4 | **0.3** | 0.6 |
 
-vk8s uses the least memory and the least disk, and is first to a cluster
+In this comparison vk8s used the least memory and disk and was first to a cluster
 with working DNS. It trails the best k3s on the last five rows: it runs
 the upstream Kubernetes binaries as separate processes (what its
 certified conformance covers) where k3s links them into one, its node
@@ -533,6 +543,11 @@ reaches webhooks, aggregated APIs and pods through a konnectivity agent on
 the host (docs/DESIGN.md).
 
 ## Building from source
+
+The macOS build compiles three parts of Bend's generated CPU code
+serially with `-Oz` by default. This requires Python 3 and the Bend
+2.0.40 C layout. Use `python3 tests/compact_mac.py` to check a new
+compiler. Set `VK8S_SMALL_BUILD=0` to use the single-unit compiler.
 
 Host builds omit local symbols by default. Set `VK8S_KEEP_SYMBOLS=1`
 when running `scripts/build-mac.sh` or `scripts/build-linux.sh` to

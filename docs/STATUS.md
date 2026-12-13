@@ -5,6 +5,16 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+[Production defaults](ref/production-footprint.md) are the reference
+for the 80% target. With bare create and pinned downloads, the average
+of two runs per build moved from 1,318.5 to 1,225.5 MiB physical memory,
+from 8.7595% to 8.914% of one core, and from 439.14 to 312.75 MiB
+allocated. CPU increased in both pairs. The default macOS host now
+uses three serial size-optimized compilations. Guest and VMM pins are
+unchanged.
+
+### Component measurements and development profiles
+
 [ARM64 XZ shared layers](ref/footprint-2026-12-11.md#arm64-xz-shared-layers-2026-12-13)
 reduced allocated disk from 234.1 to 217.4 MiB on the one-vCPU
 profile. The cold boot through CoreDNS rollout took 41 seconds
@@ -156,10 +166,9 @@ kernel already ships compressed and is unchanged. The actual 16 KiB
 artifact and a guest boot remain untested. `python3 tests/guest_pack.py`
 checks reproducibility, pass-through and role selection offline.
 
-Set `VK8S_SMALL_BUILD=1` for `scripts/build-mac.sh`,
-`scripts/build-linux.sh` or `scripts/guest/build.sh` to try `-Oz`.
-On macOS this also splits Bend 2.0.40's CPU dispatch functions across
-three serial clang jobs. The split depends on the generated C layout.
+The macOS build defaults to `-Oz` and splits Bend 2.0.40's CPU
+dispatch functions across three serial clang jobs. Linux and guest
+builds still require `VK8S_SMALL_BUILD=1` to try `-Oz`. The split depends on the generated C layout.
 Run `python3 tests/compact_mac.py` when changing Bend versions.
 The [December 12 measurements](ref/footprint-2026-12-11.md#size-optimized-build-with-local-bend-vmm)
 cover an awake macOS arm64 VM using the local VMM and guest Go tuning.
