@@ -103,10 +103,13 @@ static const u64 vk8s_literals[] = {{ {', '.join(literals)} }};"""
 
 
 def backport_vmm(source):
-    """Apply bend-vmm 35bd116 (waits) and 116e5f6 (disk IO) to Bend 2.0.40.
+    """Backport bend-vmm fixes to the pinned effect emitted by Bend 2.0.40.
+
+    Includes 35bd116 (vCPU waits), 116e5f6 (disk IO), 4d4569e (balloon
+    batching) and 48ea405 (skip settling replaced pages).
 
     Remove together with scripts/patches/bend-vmm.patch on the next
-    VMM pin that includes both fixes. Never edit the user's Bend cache.
+    VMM pin that includes these fixes. Never edit the user's Bend cache.
     """
     start = "// bend-vmm host layer: hypervisor effects for Bend on arm64, over\n"
     end = ("  io_eff(CID_0x2324e729258ea5021b37b97947af4c3f_host_hvf_Hvf_inflate_disk, "
@@ -117,7 +120,7 @@ def backport_vmm(source):
     last = source.index(end, first) + len(end)
     effect = source[first:last].encode()
     before = "f06e5a1d9a891158b909419903f7d80a01b6c2ab82e85b312bc927f7cab2136e"
-    after = "c5e967ab346b0d43ac76cbb7bd117040ea1e34608850045652a99b5ec86e7db3"
+    after = "c1f0753169be8950bd4a34a340f370f476e3c8657d4bb25790e4249e3dd60a56"
     digest = hashlib.sha256(effect).hexdigest()
     if digest == after:
         return source

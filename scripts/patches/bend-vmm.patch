@@ -1,6 +1,61 @@
 --- hvf.c
 +++ hvf.c
-@@ -275,6 +275,9 @@
+@@ -24,6 +24,7 @@
+ #include <netinet/tcp.h>
+ #include <poll.h>
+ #include <stdatomic.h>
++#include <stdlib.h>
+ #include <signal.h>
+ #include <sys/time.h>
+ #ifdef __APPLE__
+@@ -186,21 +187,39 @@
+ #define HVF_HW_SHIFT 14
+ static _Atomic uint64_t* hvf_hw;
+ static pthread_mutex_t   hvf_ram_lock = PTHREAD_MUTEX_INITIALIZER;
+-static void              hvf_wrote(const uint8_t* p, uint64_t n) {
+ #ifdef __APPLE__
+-  if (hvf_hw == NULL || n == 0 || p < hvf_ram || (uint64_t)(p - hvf_ram) >= hvf_ram_size) {
++// Writes mark every touched page. A successful balloon replacement
++// removes the old charge, so forget only pages wholly replaced. Use
++// atomic masks even under hvf_ram_lock: other pages in the same word
++// can be written by a device at the same time.
++static void hvf_track_pages(const uint8_t* p, uint64_t n, int wrote) {
++  if (hvf_hw == NULL || !n || p < hvf_ram) {
+     return;
+   }
+-  uint64_t a = (uint64_t)(p - hvf_ram) >> HVF_HW_SHIFT;
+-  uint64_t z = ((uint64_t)(p - hvf_ram) + n - 1) >> HVF_HW_SHIFT;
+-  for (uint64_t i = a; i <= z;) {
+-    uint64_t w = i / 64, b = i % 64, m = z - i + 1 < 64 - b ? z - i + 1 : 64 - b;
++  uint64_t off = (uint64_t)(p - hvf_ram);
++  if (off >= hvf_ram_size || n > hvf_ram_size - off) {
++    return;
++  }
++  uint64_t mask = (1ull << HVF_HW_SHIFT) - 1;
++  uint64_t i = (off + (wrote ? 0 : mask)) >> HVF_HW_SHIFT;
++  uint64_t end = (off + n + (wrote ? mask : 0)) >> HVF_HW_SHIFT;
++  while (i < end) {
++    uint64_t w = i / 64, b = i % 64, m = end - i < 64 - b ? end - i : 64 - b;
+     uint64_t bits = (m == 64 ? ~0ull : ((1ull << m) - 1)) << b;
+-    if ((atomic_load_explicit(&hvf_hw[w], memory_order_relaxed) & bits) != bits) {
++    uint64_t marked = atomic_load_explicit(&hvf_hw[w], memory_order_relaxed) & bits;
++    if (wrote && marked != bits) {
+       atomic_fetch_or_explicit(&hvf_hw[w], bits, memory_order_relaxed);
++    } else if (!wrote && marked) {
++      atomic_fetch_and_explicit(&hvf_hw[w], ~bits, memory_order_relaxed);
+     }
+     i += m;
+   }
++}
++#endif
++
++static void hvf_wrote(const uint8_t* p, uint64_t n) {
++#ifdef __APPLE__
++  hvf_track_pages(p, n, 1);
+ #else
+   (void)p;
+   (void)n;
+@@ -275,6 +294,9 @@
    const uint8_t*  icc;      // GIC CPU registers to restore before the first run
    size_t          nicc;
    _Atomic uint32_t exits[128]; // exits by hvf_exit_bucket, for Hvf.exit_counts
@@ -10,7 +65,7 @@
  #ifdef __APPLE__
    hv_vcpu_t       vcpu;
    hv_vcpu_exit_t* exit;
-@@ -1476,7 +1479,8 @@
+@@ -1476,7 +1498,8 @@
      pthread_mutex_unlock(&hvf_gate_mu);
      hvf_service(c);
      pthread_mutex_lock(&hvf_gate_mu);
@@ -20,7 +75,7 @@
        pthread_cond_wait(&hvf_gate_cv, &hvf_gate_mu);
      }
    }
-@@ -1733,8 +1737,8 @@
+@@ -1733,8 +1756,8 @@
        }
        int r = vmb_vcpu_create(c, cpu);
        if (r == 0) {
@@ -30,13 +85,14 @@
          c->saved_gen = hvf_save_gen;
          pthread_mutex_unlock(&hvf_gate_mu);
          hvf_restore_cpu(c, cpu);
-@@ -1791,33 +1795,35 @@
+@@ -1791,33 +1814,35 @@
  static void* hvf_thread(void* arg) {
    int     cpu = (int)(intptr_t)arg;
    HvfCpu* c   = &hvf_cpus[cpu];
-+  int spin = 1;
-   for (;;) {
+-  for (;;) {
 -    uint64_t until = hvf_ns() + HVF_SPIN_NS;
++  int spin = 1;
++  for (;;) {
 +    uint64_t until = spin ? hvf_ns() + HVF_SPIN_NS : 0;
      while (atomic_load(&c->state) != 1) {
 -      if (hvf_ns() < until) {
@@ -80,7 +136,7 @@
        char b = 1;
        (void)!write(c->pipe[1], &b, 1);
      }
-@@ -2127,6 +2133,9 @@
+@@ -2127,6 +2152,9 @@
    if (atomic_load(&c->state) != 2) {
      // a stale wakeup from an earlier answer taken by spinning
      return io_wait_on(w, c->pipe[0], POLLIN, 0, hvf_vcpu_more);
@@ -90,7 +146,7 @@
    }
    atomic_store(&c->parked, 0);
    atomic_store(&c->state, 0);
-@@ -2156,14 +2165,23 @@
+@@ -2156,14 +2184,23 @@
    c->op = (int)(u32)f[1];
    c->a  = hvf_u64(f[2], f[3]);
    c->b  = hvf_u64(f[4], f[5]);
@@ -116,7 +172,7 @@
    while (hvf_ns() < until) {
      if (atomic_load(&c->state) == 2) {
        atomic_store(&c->state, 0);
-@@ -2177,6 +2195,7 @@
+@@ -2177,6 +2214,7 @@
      atomic_store(&c->state, 0);
      return hvf_words(e, c->out, c->nout);
    }
@@ -124,7 +180,7 @@
    w->hand = (intptr_t)cpu;
    return io_wait_on(w, c->pipe[0], POLLIN, 0, hvf_vcpu_more);
  }
-@@ -2846,14 +2865,47 @@
+@@ -2846,14 +2884,47 @@
    return n;
  }
  #define HVF_MAX_IOVS 1024
@@ -157,6 +213,7 @@
 +  (void)bytes;
 +#endif
 +}
+-
 +
 +static inline ssize_t hvf_iov_transfer(int fd, int out, struct iovec* v, int count, off_t off) {
 +  if (count == 1) {
@@ -164,7 +221,6 @@
 +  }
 +  return out ? pwritev(fd, v, count, off) : preadv(fd, v, count, off);
 +}
--
 +
  // Moves bytes between fd at off and the pieces, in order: out writes them to
  // fd, else reads fd into them, stopping at the end of the file (fill: zeros
@@ -176,7 +232,7 @@
    int64_t done = 0, skip = 0;
    int     eof  = 0;
    // several pieces (a request of many segments) go in one call; what it
-@@ -2862,16 +2914,17 @@
+@@ -2862,16 +2933,17 @@
    if (n > 1) {
      struct iovec v[HVF_MAX_IOVS];
      u64          total = 0;
@@ -197,7 +253,7 @@
        return k;
      }
      skip = k > 0 ? k : 0;
-@@ -2902,6 +2955,7 @@
+@@ -2902,6 +2974,7 @@
      if (fill && got < len[i]) {
        memset(hva[i] + got, 0, len[i] - got);
      }
@@ -205,7 +261,7 @@
    }
    return done;
  }
-@@ -3021,16 +3075,14 @@
+@@ -3021,16 +3094,14 @@
    free(b);
    ssize_t k   = -1;
    int     err = fd < 0 ? EBADF : EINVAL;
@@ -226,7 +282,7 @@
        want += len[i];
        mis |= (u64)(uintptr_t)hva[i] | len[i];
      }
-@@ -3042,13 +3094,14 @@
+@@ -3042,13 +3113,14 @@
      errno   = EINVAL;
      if (dfd >= 0 && cap0 != 0) {
        do {
@@ -243,7 +299,7 @@
      if (k >= 0 && (u64)k == want) {
        return (Term)0;
      }
-@@ -5163,6 +5216,7 @@
+@@ -5163,6 +5235,7 @@
    for (int i = 0; i < HVF_MAX_CPUS; i++) {
      if (hvf_cpus[i].live) {
        pthread_mutex_lock(&hvf_cpus[i].mu);
@@ -251,3 +307,98 @@
        pthread_cond_signal(&hvf_cpus[i].cv);
        pthread_mutex_unlock(&hvf_cpus[i].mu);
      }
+@@ -7409,7 +7482,7 @@
+-
++
+ // Hvf.ram_release(iovs) -> U32: lets go of the host memory behind pieces of
+ // guest RAM (virtio-balloon free page reporting; src/virtio/balloon.bend
+-// hands whole 16 KiB blocks; the whole host pages inside each go). The
++// hands whole 16 KiB blocks; release whole host pages in their union). The
+ // guest does not touch a range while it reports it. On macOS the range is
+ // unmapped from the guest, replaced by fresh anonymous pages and mapped
+ // again: its memory leaves the process at once and the guest reads zeros
+@@ -7439,6 +7512,8 @@
+       fprintf(stderr, "[trace] balloon: fresh pages at 0x%llx refused\n", (unsigned long long)gpa);
+     }
+     madvise(a, n, MADV_FREE_REUSABLE);
++  } else {
++    hvf_track_pages(a, n, 0);
+   }
+   if (vmb_map(a, gpa, n, VMB_R | VMB_W | VMB_X) != 0) {
+     fprintf(stderr, "bend-vmm: cannot map guest RAM back at 0x%llx after a balloon release\n", (unsigned long long)gpa);
+@@ -7450,6 +7525,53 @@
+ }
+ #endif
+-
++
++// A single validated report owns all its ranges until the queue is
++// acknowledged. Join them before rounding inward to host pages. Four
++// 16 KiB pieces can cover a 64 KiB host page, and adjacent pages need
++// just one unmap/remap on macOS. Never carry pieces across reports.
++typedef struct {
++  uintptr_t start, end;
++} HvfFreeRange;
++
++static int hvf_free_order(const void* x, const void* y) {
++  uintptr_t a = ((const HvfFreeRange*)x)->start;
++  uintptr_t b = ((const HvfFreeRange*)y)->start;
++  return (a > b) - (a < b);
++}
++
++static void hvf_ram_drop_batch(uint8_t** hva, const u64* len, int n, uintptr_t pg) {
++  HvfFreeRange ranges[HVF_MAX_IOVS];
++  int sorted = 1;
++  for (int i = 0; i < n; i++) {
++    uintptr_t a = (uintptr_t)hva[i];
++    ranges[i] = (HvfFreeRange){a, a + len[i]};
++    if (i && a < ranges[i - 1].start) {
++      sorted = 0;
++    }
++  }
++  if (!sorted) {
++    qsort(ranges, n, sizeof *ranges, hvf_free_order);
++  }
++  for (int i = 0; i < n;) {
++    uintptr_t a = ranges[i].start, e = ranges[i].end;
++    i++;
++    while (i < n && ranges[i].start <= e) {
++      if (ranges[i].end > e) {
++        e = ranges[i].end;
++      }
++      i++;
++    }
++    a = (a + pg - 1) & ~(pg - 1);
++    e &= ~(pg - 1);
++    if (a < e) {
++      if (hvf_trace & 16) {
++        fprintf(stderr, "[trace] balloon release %p +%llu\n", (void*)a, (unsigned long long)(e - a));
++      }
++      hvf_ram_drop((uint8_t*)a, (uint64_t)(e - a));
++    }
++  }
++}
++
+ Term hvf_ram_release_run(Env e, Term* f, IoWork* w) {
+   static uint8_t* hva[HVF_MAX_IOVS];
+   static u64      len[HVF_MAX_IOVS];
+@@ -7457,18 +7579,8 @@
+   char*           b = io_cbuf(e, f[0], &nb, CID_Con);
+   int             n = hvf_iovs(b, nb, hva, len, HVF_MAX_IOVS);
+   free(b);
+-  // Bend hands whole 16 KiB blocks (Balloon.align): whole pages on a 4 or
+-  // 16 KiB host. The whole host pages inside each piece are released (a 64
+-  // KiB-page host: none of a 16 KiB block)
+-  uintptr_t pg = (uintptr_t)getpagesize();
+-  for (int i = 0; i < n; i++) {
+-    uintptr_t a = ((uintptr_t)hva[i] + pg - 1) & ~(pg - 1), e = ((uintptr_t)hva[i] + len[i]) & ~(pg - 1);
+-    if (hvf_trace & 16) {
+-      fprintf(stderr, "[trace] balloon release %p +%llu\n", (void*)hva[i], (unsigned long long)len[i]);
+-    }
+-    if (a < e) {
+-      hvf_ram_drop((uint8_t*)a, (uint64_t)(e - a));
+-    }
++  if (n > 0) {
++    hvf_ram_drop_batch(hva, len, n, (uintptr_t)getpagesize());
+   }
+   return (Term)(n < 0 ? HVF_ERR : 0);
+ }

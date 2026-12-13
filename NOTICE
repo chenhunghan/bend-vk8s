@@ -32,3 +32,6 @@ The vCPU wait backport and its test derive from bend-vmm commit
 35bd1167810940fdba70438359aaf232183c707b. See scripts/patches/bend-vmm.LICENSE.
 The disk I/O backport and its test derive from bend-vmm commit
 116e5f6cd5ec9230fd35966f48e2464686b06ad8 under the same license.
+The balloon release and RAM settling backports and tests derive from
+bend-vmm commits 4d4569ecc6f3bbfdf54957144ab560c07c855e86 and
+48ea405184e8a876f5f577deb714ad14f527f7c8 under the same license.

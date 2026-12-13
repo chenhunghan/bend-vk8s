@@ -421,6 +421,37 @@ The largest gain was on long runs of adjacent buffers. The single-buffer
 and reverse-order cases showed small changes in both directions. The
 frequency of each layout in an awake cluster remains unmeasured.
 
+## Returning guest memory after the last complete measurement
+
+The default host build also includes bend-vmm 4d4569e and 48ea405.
+The host merges ranges within one balloon report before rounding
+inward to whole host pages. On a 64 KiB host, four adjacent 16 KiB
+ranges can now release a page together. Ranges from separate reports
+stay separate because the guest can reuse pages between reports.
+
+On macOS, replacing a page with fresh memory also clears the record
+that it needs remapping after host writes. Failed replacements keep
+that record. Later writes mark the page again. The tests in
+`tests/ram_release.py` and `tests/ram_settle.py` check these cases
+against page bitmaps, including overlapping ranges and gaps.
+
+An offline macOS ARM64 check used a 1 MiB private mapping, real
+anonymous page replacement and simulated hypervisor and settling calls.
+Each of 256 reports followed writes to 32 pages of 16 KiB each.
+The table gives median process CPU time across eight samples per version
+in alternating order, with Clang `-Oz`.
+
+| Report order | Previous ms | Revised ms | Release calls per report, before → after |
+| --- | ---: | ---: | ---: |
+| Adjacent | 9.94 | 4.81 | 32 → 1 |
+| Adjacent in reverse | 11.11 | 5.02 | 32 → 1 |
+| Every other page | 10.40 | 11.21 | 32 → 32 |
+
+Both versions left zero resident pages in the test mapping. The
+fragmented case took longer with the new bookkeeping. The simulated
+settling calls dropped from one per adjacent report or 32 per fragmented
+report to zero. The timing excludes the cost of real settling calls. Whole-cluster memory and CPU effects remain unmeasured.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run
