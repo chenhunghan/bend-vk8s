@@ -47,7 +47,9 @@ ways out: recreate the cluster, or `vk8s create NAME --upgrade`.
 Like vcluster, bend-vk8s does not reimplement the upstream Kubernetes
 binaries. kube-apiserver, kube-controller-manager, kube-scheduler, etcd (or
 kine), kubelet, containerd and the CNI plugins are assets fetched by version,
-as vind pulls its "kubernetes" image. Everything vcluster itself
+as vind pulls its "kubernetes" image. The ARM64 v1.36.6 guest build
+[links four upstream commands together](ref/kube-multicall.md) and
+keeps their processes separate. Everything vcluster itself
 implements is rewritten in Bend.
 
 ## Guest image

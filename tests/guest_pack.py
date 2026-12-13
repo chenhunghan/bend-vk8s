@@ -172,7 +172,53 @@ exec unsquashfs "$@"
     print("PASS role round trip, reproducibility and rejection before replacement for Zstd and XZ")
 
 
+def check_multicall(work):
+    config = runpy.run_path(str(guest / "kube-multicall.py"))
+    source, out = work / "control inputs", work / "control sets"
+    source.mkdir()
+    tools = work / "offline"
+    tools.mkdir()
+    for tool in ["curl", "go"]:
+        (tools / tool).write_text("#!/bin/sh\nexit 99\n")
+        (tools / tool).chmod(0o755)
+    env = dict(os.environ, ARCH="arm64", SQFSTAR_PROCESSORS="1", VK8S_ROLE_COMPRESSION="zstd",
+               PATH=str(tools) + os.pathsep + os.environ["PATH"])
+    for name in config["COMMANDS"]:
+        (source / name).write_text(name)
+    build = [guest / "mksets.sh", source, out]
+    subprocess.run(build + ["v1.35.0"], env=env, check=True)
+    image = out / "control-plane.img"
+    original = image.read_bytes()
+    subprocess.run(build + [config["VERSION"]], env=dict(env, ARCH="amd64"), check=True)
+    assert image.read_bytes() == original
+    cache = out / ".kube-cache"
+    assert not cache.exists()
+    cache.mkdir()
+    bad = cache / f'kube-{config["VERSION"]}-arm64-{config["LINUX_ARM64"]}'
+    bad.write_bytes(b"corrupt")
+    failed = subprocess.run(build + [config["VERSION"]], env=env, capture_output=True)
+    assert failed.returncode and b"unexpected" in failed.stderr, failed.stderr
+    assert image.read_bytes() == original
+    assert all((source / name).read_text() == name for name in config["COMMANDS"])
+    print("PASS version and architecture selection, corrupt cache rejection and input preservation")
+
+    links = work / "commands"
+    links.mkdir()
+    main, *aliases = config["COMMANDS"]
+    (links / main).write_bytes(b"executable")
+    for alias in aliases:
+        (links / alias).symlink_to(main)
+    subprocess.run([guest / "mksqfs.sh", image, links, "--entries", main, *aliases], env=env, check=True)
+    (links / aliases[0]).unlink()
+    (links / aliases[0]).symlink_to("wrong")
+    failed = subprocess.run(["python3", guest / "verify-role.py", image, links, aliases[0]],
+                            env=env, capture_output=True)
+    assert failed.returncode and b"wrong symlink" in failed.stderr
+    print("PASS multicall command links and rejection of a mismatched target")
+
+
 with tempfile.TemporaryDirectory() as tmp:
     check_kernel(Path(tmp))
     check_defaults(Path(tmp))
     check_roles(Path(tmp))
+    check_multicall(Path(tmp))

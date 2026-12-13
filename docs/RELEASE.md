@@ -48,6 +48,14 @@ other source is not tried then.
 
 `VK8S_INPUTS_MIRROR` names another copy than the release.
 
+The ARM64 v1.36.6 control-plane build also uses a source archive from
+GitHub codeload by commit and the Go 1.26.10 toolchain. These inputs
+are outside the mirror. `scripts/guest/kube-multicall.py` checks the
+source and Linux executable SHA-256. A first build needs Go 1.26.10
+or a Go 1.21+ launcher that can fetch it. For a version bump, follow
+the [control-plane build checks](ref/kube-multicall.md). Other
+version and architecture pairs keep the original bundle commands.
+
 Not in the release, each with one source: the kernel.org tarball and
 patch and the aports kernel config of `kernel.sh` (kernel.org keeps old
 versions; the config is named by its commit), the add-on images of

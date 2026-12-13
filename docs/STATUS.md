@@ -10,10 +10,12 @@ for the 80% target. A single fresh run at d10cfd2 used 1,229 MiB
 physical memory, 7.246% of one core and 307.95 MiB allocated disk.
 The VM accounted for 1,194 MiB and 43.45 of 43.48 CPU seconds.
 
-The [multicall probe](ref/kube-multicall.md) reduced the ARM64 Zstd
-control-plane disk from 74,084 to 42,956 KiB offline. Production
-continues to use the published binaries. The prototype still needs
-Linux runtime, conformance and upgrade tests.
+The [ARM64 v1.36.6 guest build](ref/kube-multicall.md) now combines
+four commands. The XZ control-plane disk shrank from 54,032 to 31,644
+KiB. A fresh Linux guest passed readiness, networking, DNS and watch
+checks. A same-version packaging change preserved a ConfigMap in both
+directions. The published downloads remain unchanged. Cross-version
+upgrades and full conformance remain unverified.
 
 With bare create and pinned downloads at 82c372d, the average
 of two runs per build moved from 1,318.5 to 1,233 MiB physical memory,

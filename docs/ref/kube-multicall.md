@@ -1,7 +1,7 @@
 # Sharing a Kubernetes executable across control-plane processes
 
-This is an offline build experiment for Kubernetes v1.36.6. Production
-vk8s still downloads the published role disks. The [live measurements](production-footprint.md)
+New ARM64 v1.36.6 guest builds use this layout by default. Existing
+vk8s binaries still download the published role disks. The [live measurements](production-footprint.md)
 use those downloads.
 
 ## Result on ARM64
@@ -11,17 +11,38 @@ kube-scheduler and kubectl total 240.94 MiB in the release inputs.
 The combined executable is 113.31 MiB. The role also contains the
 unchanged Kine and etcdctl. We rebuilt both sides with the same
 `scripts/guest/mksqfs.sh` settings per row and read the files back.
-The release executables and the probe use the same Kubernetes commit,
+The release executables and the combined build use the same Kubernetes commit,
 Go version, build tags and CGO setting. The linker metadata differs.
 
 | Control-plane disk, KiB | Separate files | One file and three links | Saved |
 | --- | ---: | ---: | ---: |
 | Zstd, 256 KiB blocks | 74,084 | 42,956 | 42.0% |
-| XZ, 1 MiB blocks, ARM64 filter | 54,032 | 31,640 | 41.4% |
+| XZ, 1 MiB blocks, ARM64 filter | 54,032 | 31,644 | 41.4% |
 
 The Zstd control matches the allocated size of the published role.
-These savings apply only to that disk. Neither image has booted in
-a guest. No memory, idle CPU or upgrade improvement is established.
+These savings apply only to that disk. No memory or idle CPU
+improvement is established.
+
+## Linux guest checks on macOS ARM64
+
+We used the signed host from d10cfd2 with the published ARM64 guest
+files and OpenSSL libraries. Only the control-plane disk changed.
+One isolated single-node VM ran at a time. These were functional tests
+with local assets, excluded from production footprint measurements.
+
+- A fresh cluster booted the final 31,644 KiB XZ role produced by
+  `mksets.sh`. The API reported v1.36.6 and the pinned commit. The node
+  and three system pods reached Ready with zero restarts. A new pod
+  obtained IPv4 and resolved the Kubernetes service. Readiness, 30 pod
+  lists, ConfigMap watch replay and 300 ConfigMap operations passed.
+- A separate cluster started on the published release. We created a
+  ConfigMap, used `create one --upgrade` to replace the control-plane
+  role with the earlier Zstd prototype and repeated the operation to
+  restore the published binaries. We checked the VMM disk path and
+  API build date after each boot. The ConfigMap UID and contents
+  survived both transitions. The prototype passed the same API and
+  networking checks. It predates the final build timestamp and package
+  name changes. This test kept Kubernetes at v1.36.6 throughout.
 
 ## Why keep separate processes
 
@@ -30,7 +51,7 @@ but [does not support importing its internal packages as libraries](https://gith
 [K3s embeds the commands](https://github.com/k3s-io/k3s/blob/main/pkg/executor/embed/embed.go)
 using [its own Kubernetes fork](https://github.com/k3s-io/k3s/blob/main/go.mod).
 For vk8s the smaller maintenance commitment is to build inside the
-upstream tree. The probe adapts only the package and function names
+upstream tree. The build adapts only the package and function names
 of four entry points in a temporary directory. No Kubernetes Go source
 is vendored into vk8s.
 
@@ -41,17 +62,36 @@ Each process still has its own Go heap, API clients and informer caches.
 Linux can share clean executable pages for the same inode. All linked
 packages still initialize in each process, so extra initialization may
 offset those gains. Measure per-process PSS, host physical footprint,
-idle CPU and startup latency before considering a rollout.
+idle CPU and startup latency on the next published guest release.
 
 Keep kubeadm on the node disk so worker-only hosts can still join
 without downloading the control plane. Keep kubelet separate because
 its release build enables CGO. Kube-proxy stays in its existing image.
 
+## Release build and pin updates
+
+`scripts/guest/build.sh` supplies the Kubernetes version and architecture
+to the role packer. For ARM64 v1.36.6, the packer checks the cached
+executable under `out/guest/sets-v1.36.6/.kube-cache` or builds it from
+the source archive at the pinned commit. Go selects the pinned toolchain.
+Compilation uses a temporary object cache and the vendored dependencies.
+The build marks the adapted source tree dirty and uses the commit time
+as the reproducible build date. The packer checks the executable SHA-256
+on every use and checks the three links inside the completed image.
+A mismatched hash aborts the build. Other targets use the bundle as-is.
+
+To add another version, check the release binaries' source revisions,
+Go version, CGO setting and tags with `go version -m`. Update the source
+and compiler pins together. Check the upstream entry points and use
+the standalone commands below to build and inspect the new executable.
+Verify independent builds agree on the SHA-256 before pinning it for a
+specific target. Exercise fresh boot and data retention before publishing.
+
 ## Reproduce the build
 
 Use Python 3.11+, Go 1.26.10, the normal guest packaging tools and the
 v1.36.6 ARM64 inputs from `scripts/guest/fetch-assets.sh`. Start in
-the repository root. Allow space for Go's build cache. The probe
+the repository root. Allow space for Go's build cache. The standalone build
 checks the archive hash before extraction and uses upstream's vendored
 dependencies offline. It refuses to overwrite an existing output.
 
@@ -60,8 +100,8 @@ set -eu
 d=$(mktemp -d)
 rev=1b2171b110bb2a2542e1322035c6583ec86eb976
 curl -fsSL "https://codeload.github.com/kubernetes/kubernetes/tar.gz/$rev" -o "$d/src.tgz"
-python3 scripts/bench/kube-multicall.py "$d/src.tgz" "$d/native" --native
-python3 scripts/bench/kube-multicall.py "$d/src.tgz" "$d/combined"
+python3 scripts/guest/kube-multicall.py "$d/src.tgz" "$d/native" --native
+python3 scripts/guest/kube-multicall.py "$d/src.tgz" "$d/combined"
 old=out/assets/v1.36.6/bin
 cp "$old/kine" "$old/etcdctl" "$d/combined/"
 export ARCH=arm64 SQFSTAR_PROCESSORS=1
@@ -82,7 +122,7 @@ All four native macOS ARM64 help and version checks passed. The Linux
 ARM64 build and both SquashFS images passed offline inspection. The
 native check exercises Go initialization and dispatch only.
 
-## Version and upgrade design before production use
+## Design for selecting and upgrading Kubernetes versions
 
 The current manifests select one release per architecture. The guest
 kubeadm templates, values validation, container backend and upgrade

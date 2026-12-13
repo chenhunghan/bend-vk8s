@@ -34,7 +34,7 @@ anonymous pages. These are guest counters within the VM footprint.
 Readiness, 30 pod lists, new pod IPv4 and DNS, shared snapshot Usage,
 watch replay and the 300-ConfigMap workload passed. Ordinary list
 medians were 13.80 and 15.87 ms. Cleanup left no test processes.
-The [multicall experiment](kube-multicall.md) is separate from this run.
+The [new multicall guest build](kube-multicall.md) is separate from this run.
 
 ## Paired measurements at 82c372d
 

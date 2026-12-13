@@ -125,7 +125,7 @@ echo "guest compression: base=$VK8S_BASE_COMPRESSION roles=$VK8S_ROLE_COMPRESSIO
 empty=out/build/empty-bin; rm -rf "$empty"; mkdir -p "$empty"
 scripts/guest/pack.sh "$k" "$deb" "out/build/vk8s-guest$sfx" "$bb" \
   out/build/cacert.pem "$empty" "$out/vk8s.cpio" "$out/base-$K8S.img"
-scripts/guest/mksets.sh "$a" "$out/sets-$K8S"
+scripts/guest/mksets.sh "$a" "$out/sets-$K8S" "$K8S"
 ls -la "$out" "$out/sets-$K8S"
 # Refresh a cached build template when its format changes. Existing
 # clusters have their own clones and keep their original filesystems.

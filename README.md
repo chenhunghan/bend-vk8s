@@ -583,6 +583,12 @@ scripts/build-mac.sh           # out/vk8s, signed for Hypervisor.framework
 VK8S_ASSETS=~/.vk8s/assets/v1.36.6 out/vk8s create demo
 ```
 
+For ARM64 v1.36.6, `scripts/guest/build.sh` builds four control-plane
+commands as [one executable](docs/ref/kube-multicall.md). Guest builders
+need Go 1.21 or later with toolchain downloads enabled, or Go 1.26.10
+on PATH. Allow 5 GiB of temporary space for the first build. Users
+installing released clusters download prebuilt disks as usual.
+
 On ARM64 and AMD64, `scripts/guest/build.sh` uses XZ when both the
 kernel configuration and sqfstar support the target branch filter
 (`arm64` or `x86`). The common disk uses 256 KiB blocks and the role disks use

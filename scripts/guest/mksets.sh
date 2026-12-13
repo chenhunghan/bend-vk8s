@@ -9,12 +9,14 @@
 #
 # VK8S_ROLE_COMPRESSION=xz-64k, xz or xz-1m uses the target BCJ filter and
 # requires matching sqfstar and unsquashfs support.
-# usage: mksets.sh ASSETS_BIN OUT_DIR
+# usage: mksets.sh ASSETS_BIN OUT_DIR [KUBERNETES_VERSION]
+# build.sh supplies the version and ARCH. Without a version, pack the
+# provided binaries verbatim (also used for offline packaging checks).
 # Needs python3, sqfstar and unsquashfs (squashfs-tools 4.6+).
 set -euo pipefail
-[ $# = 2 ] || { sed -n 's/^# usage: //p' "$0"; exit 2; }
+[ $# = 2 ] || [ $# = 3 ] || { sed -n 's/^# usage: //p' "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
-a=$1 out=$2
+a=$1 out=$2 version=${3:-}
 sets=$here/sets.txt
 mkdir -p "$out"
 w=$(mktemp -d "$out/.sets.XXXXXXXX")
@@ -34,8 +36,20 @@ while read -r s files <&3; do
     echo "set $s: none of its entries in $a; skipped"
     continue
   fi
-  "$here/mksqfs.sh" "$w/$s.img" "$a" --entries "$@"
-  kib=$(cd "$a" && du -sk -- "$@" | awk '{sum += $1} END {print sum}')
+  src=$a
+  if [ "$s" = control-plane ] && [ -n "$version" ]; then
+    python3 "$here/kube-multicall.py" "$out/.kube-cache" "$w/bin" --guest "$version" --arch "${ARCH:?}"
+    if [ -d "$w/bin" ]; then
+      # Stage the remaining role entries without modifying the original
+      # release inputs, which also supply worker-only builds.
+      src=$w/bin
+      for f in "$@"; do
+        [ -e "$src/$f" ] || cp -RP "$a/$f" "$src/$f"
+      done
+    fi
+  fi
+  "$here/mksqfs.sh" "$w/$s.img" "$src" --entries "$@"
+  kib=$(cd "$src" && du -sk -- "$@" | awk '{sum += $1} END {print sum}')
   echo "set $s: $kib KiB in $(( $(wc -c < "$w/$s.img") / 1024 )) KiB of squashfs"
 done 3< "$w/sets"
 
