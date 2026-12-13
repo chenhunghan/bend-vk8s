@@ -68,6 +68,13 @@ def check_defaults(work):
     assert defaults(tool="/usr/bin/false") == "zstd zstd"
     writer.write_text('#!/bin/sh\necho "filters: arm, x86"\n')
     assert defaults() == "zstd zstd"
+    config.write_text(config.read_text().replace("ARM64", "X86"))
+    assert defaults(arch="amd64") == "xz xz-1m"
+    assert defaults(arch="amd64", role="zstd") == "xz zstd"
+    assert defaults(arch="arm64") == "zstd zstd"
+    assert defaults(arch="unknown") == "zstd zstd"
+    writer.write_text('#!/bin/sh\necho "filters: arm64, x86_64"\n')
+    assert defaults(arch="amd64") == "zstd zstd"
     print("PASS guest compression defaults, overrides and kernel/tool fallback")
 
 

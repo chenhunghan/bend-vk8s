@@ -259,7 +259,7 @@ Alpine 6.18.65-0-virt ARM64 kernel and sqfstar 4.7.5. We supplied no
 compression options. The kernel supports SquashFS XZ and ARM64 decoding,
 and the writer supports the ARM64 branch filter. The build chose 256 KiB
 XZ blocks for the base and 1 MiB XZ blocks for roles. Missing kernel
-configuration, a missing filter or an amd64 target keeps the Zstd default.
+configuration or a missing filter keeps the Zstd default.
 
 We packed the same existing guest executable, modules, libraries and
 Kubernetes v1.36.6 inputs with both codecs, including stripped CNI plugins
@@ -281,6 +281,32 @@ The node and control-plane images matched the previously booted
 That earlier development trial used 24 MiB more memory and 0.955
 percentage points more CPU than its Zstd control. The effect on live
 production defaults remains unmeasured until the new assets ship.
+
+### AMD64 guest disks
+
+The AMD64 build checks for the kernel's X86 decoder and the writer's
+`x86` branch filter. The Alpine 6.18.65-0-virt configuration enables
+SquashFS XZ, XZ decoding and X86 filtering. Its SquashFS module uses
+the built-in XZ decoder and lists no module dependencies.
+
+We compared the previous and current build defaults using the same
+cached AMD64 guest executable, modules, libraries and Kubernetes v1.36.6
+inputs. We stripped kube-router and the four CNI plugins as in
+`fetch-assets.sh` for both builds.
+
+| Image | Zstd KiB | XZ KiB |
+| --- | ---: | ---: |
+| base.img | 12,152 | 10,636 |
+| node.img | 81,656 | 67,820 |
+| control-plane.img | 84,112 | 69,680 |
+| Total | 177,920 | 148,136 |
+
+The three disks shrank by 29.09 MiB (16.7%). The initramfs files
+matched byte for byte and the decoded `unsquashfs -pf` streams had the
+same SHA-256 for each pair. A single full read through that tool with
+one worker on the ARM64 Mac took 4.65 seconds for XZ versus 0.52 seconds
+for Zstd across the three images. A guest reads only the blocks it needs.
+AMD64 boot time, CPU and memory use remain unmeasured.
 
 ## Compact guest build
 

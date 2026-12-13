@@ -34,8 +34,10 @@ the timeout and wake order with loopback sockets and a mock command.
 
 With a compatible ARM64 kernel and sqfstar, scripts/guest/build.sh now
 chooses XZ for the base and role disks. The [offline comparison](ref/production-footprint.md#guest-packaging-for-a-future-release)
-saved 39.71 MiB for the same three disk inputs. The published guest
-downloads have not changed. The live figures above exclude these savings.
+saved 39.71 MiB for the same three disk inputs. The [AMD64 build](ref/production-footprint.md#amd64-guest-disks)
+saved 29.09 MiB with the x86 filter but took longer to decode. The
+published guest downloads have not changed. The live figures above
+exclude these savings.
 
 ### Component measurements and development profiles
 

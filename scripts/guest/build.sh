@@ -21,7 +21,7 @@
 #                images (docs/ref/footprint-decisions.md D1), and the
 #                optional gvisor and etcd sets (docs/GOAL.md section 11)
 #   data.img     the data disk template, sparse ext4
-# On ARM64 with matching kernel and tools, default to xz-1m roles and
+# On ARM64 and AMD64 with matching kernel and tools, use xz-1m roles and
 # an xz base. Otherwise default to zstd. Set either to zstd to override.
 # VK8S_ROLE_COMPRESSION=xz-64k, xz or xz-1m builds smaller role images
 # with slower decompression (64 KiB, 256 KiB or 1 MiB blocks respectively).

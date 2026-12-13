@@ -579,9 +579,9 @@ scripts/build-mac.sh           # out/vk8s, signed for Hypervisor.framework
 VK8S_ASSETS=~/.vk8s/assets/v1.36.6 out/vk8s create demo
 ```
 
-On ARM64, `scripts/guest/build.sh` uses XZ with the ARM64 branch filter
-when the kernel configuration confirms support and sqfstar advertises
-the filter. The common disk uses 256 KiB blocks and the role disks use
+On ARM64 and AMD64, `scripts/guest/build.sh` uses XZ when both the
+kernel configuration and sqfstar support the target branch filter
+(`arm64` or `x86`). The common disk uses 256 KiB blocks and the role disks use
 1 MiB blocks. Other builds default to Zstd. The build verifies XZ disks
 with unsquashfs. XZ reduces disk usage but can increase cold read time,
 CPU and memory use. See the [role comparison](docs/ref/footprint-2026-12-11.md#xz-role-images)
