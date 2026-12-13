@@ -12,3 +12,10 @@ law kine.no_compiler:
 
 law kine.unknown_compiler:
   {K.Kine.output("0.18.0") == "" : String}
+
+# Proposed: keep ordinary handling intact and activate progress on demand.
+law kine.progress:
+  {K.Kine.watch_line("w.Progress(ws.Context())") == "\t\t\tbroadcast()\nw.Progress(ws.Context())" : String}
+
+law kine.create:
+  {K.Kine.watch_line("w.Create(ws.Context(), cr)") == "\t\t\tif cr.ProgressNotify { periodic() }\nw.Create(ws.Context(), cr)" : String}

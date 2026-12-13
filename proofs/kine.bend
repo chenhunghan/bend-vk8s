@@ -10,3 +10,9 @@ def L.kine.no_compiler():
 
 def L.kine.unknown_compiler():
   {==}
+
+def L.kine.progress():
+  {==}
+
+def L.kine.create():
+  {==}

@@ -58,6 +58,12 @@ first Kine build fetches the pinned loft-sh/kine tarball and Go modules
 listed in its go.mod and go.sum. Check the source, original executable
 and per-toolchain hashes in `src/guest/kine.bend` when changing the
 bundle. Record the exact Zig version for reproducibility.
+
+When refreshing Kine, review the watch handler against the pinned file
+hash. With Go 1.26.10, run `tests/kine_watch.sh /path/to/kine.tgz -race`
+on the source archive. This tests the same generated handler that ships
+in the image, using simulated time and an idle storage backend.
+
 For a version bump, follow the [role build checks](ref/kube-multicall.md). Other
 version and architecture pairs keep the original bundle commands.
 

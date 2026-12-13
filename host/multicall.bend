@@ -182,15 +182,30 @@ def MC.all(names: +List<String>, +root: String) -> IO(Bool):
         rest : Bool <- MC.all(t, root)
         return ok && rest
 
+# Both the package builder and the native watch tests use this exact tree.
+def MC.kine.source(+work: String, +archive: String) -> IO(Unit):
+  do IO<Unit>:
+    +src : String = work ++ "/kine-" ++ K.Kine.commit()
+    MC.verify(archive, K.Kine.source_hash(), archive)
+    _ : String <- MC.run("tar", ["-xzf", archive, "-C", work])
+    MC.write(src ++ "/pkg/endpoint/init.go", K.Kine.registration())
+    +watch : String = src ++ "/pkg/server/watch.go"
+    MC.verify(watch, K.Kine.watch_hash(), watch)
+    body : String <- MC.run("cat", [watch])
+    MC.write(watch, K.Kine.watch(body))
+
+def MC.kine.unpack(+work: String, archive: String) -> IO(Unit):
+  do IO<Unit>:
+    _ : String <- MC.run("mkdir", [work])
+    MC.kine.source(work, archive)
+
 def MC.kine.build(+work: String, exe: String) -> IO(Unit):
   do IO<Unit>:
     +archive : String = work ++ "/kine.tgz"
     +src : String = work ++ "/kine-" ++ K.Kine.commit()
     _ : String <- MC.run("curl", ["-fsSL", "--retry", "3", "-o", archive,
       "https://codeload.github.com/loft-sh/kine/tar.gz/" ++ K.Kine.commit()])
-    MC.verify(archive, K.Kine.source_hash(), archive)
-    _ : String <- MC.run("tar", ["-xzf", archive, "-C", work])
-    MC.write(src ++ "/pkg/endpoint/init.go", K.Kine.registration())
+    MC.kine.source(work, archive)
     env : +List<String> <- MC.compiler(work)
     _ : String <- MC.run("env", K.Kine.build(env, src, exe))
     IO.pure(Unit, Unit{})
@@ -291,10 +306,12 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
   match args:
     case [p, "guest", version, arch, inputs, cache, work]:
       MC.guest(M.Multi.supported(version, arch), M.Multi.path(cwd, inputs), M.Multi.path(cwd, cache), M.Multi.path(cwd, work))
+    case [p, "kine-source", archive, work]:
+      MC.kine.unpack(M.Multi.path(cwd, work), M.Multi.path(cwd, archive))
     case [p, "build", arch, archive, work]:
       MC.standalone(M.Multi.commands(False{}), arch, M.Multi.path(cwd, archive), M.Multi.path(cwd, work))
     case _:
-      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK")
+      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | kine-source ARCHIVE WORK")
 
 def main() -> IO(Unit):
   do IO<Unit>:

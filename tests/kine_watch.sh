@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Verify the pinned archive with the release builder, then test its watch
+# handler on the build host. Pass a local tarball and optional go test flags.
+set -euo pipefail
+archive=${1:?usage: tests/kine_watch.sh KINE_SOURCE.tgz [go-test-flags]}
+shift
+archive=$(cd "$(dirname "$archive")" && pwd)/$(basename "$archive")
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bend host/multicall.bend -o "$work/builder"
+"$work/builder" kine-source "$archive" "$work/src"
+src=("$work"/src/kine-*)
+cp tests/kine/watch_test.go "${src[0]}/pkg/server/vk8s_test.go"
+GOWORK=off go -C "${src[0]}" test -p 1 -mod=readonly -run '^TestVK8S' "$@" ./pkg/server

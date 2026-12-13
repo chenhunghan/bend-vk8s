@@ -52,20 +52,39 @@ Bend verifies the original executable hash and the source archive.
 In a temporary copy of that revision, it replaces the imports in
 `pkg/endpoint/init.go` with the SQLite registration. This leaves out
 the MySQL, PostgreSQL, NATS and remote drivers and the AWS identity
-provider. The SQLite implementation, schema, watch and compaction
-code come from the pinned source. Zig links a static musl executable.
+provider. The SQLite implementation, schema and compaction code
+come from the pinned source. Zig links a static musl executable.
 The build retains `SQLITE_USE_ALLOCA` and the upstream version flags.
+
+Bend also checks the SHA-256 of `pkg/server/watch.go` before editing the
+stream handler. Upstream starts two goroutines as soon as a stream opens.
+One checks every 100 ms for explicit progress requests. The other reads
+the current revision periodically, even with no subscribers. The generated
+handler starts each loop once, on the first explicit progress request or
+the first watch with `ProgressNotify`, respectively. Once started, each
+loop keeps its upstream callback, interval and stream lifetime. Cancelling
+an individual subscription leaves an active loop running until the stream
+ends. No cluster setting changes.
 
 | macOS ARM64 builder | Kine bytes | Control plane KiB | Plus node KiB |
 | --- | ---: | ---: | ---: |
 | Multicall with original Kine | 39,335,312 | 31,644 | 81,012 |
-| SQLite only, Zig 0.14.1 | 19,931,400 | 27,868 | 77,236 |
-| SQLite only, Zig 0.17.1 | 19,931,576 | 27,864 | 77,232 |
+| SQLite only, Zig 0.14.1 | 19,934,696 | 27,868 | 77,236 |
+| SQLite only, Zig 0.17.1 | 19,934,904 | 27,864 | 77,232 |
 
 For each compiler the packer reproduced the executable hash from a
 separate build. Reading Kine back from the XZ image gave that hash again.
 The two disks together use 28.3% less space than the 107,716 KiB pair
 with separate executables. These figures exclude all other cluster files.
+
+In an isolated Go test on macOS ARM64, we opened 128 ordinary streams
+with one watch each against the idle backend in `tests/kine/watch_test.go`.
+Each fresh process settled for 300 ms, ran a GC and then idled for six
+seconds. Across four runs per build, the original handler had 514 process
+goroutines and made 256 revision checks including startup. The generated
+handler had 258 goroutines and made zero checks. The backend had no
+database or network traffic. Actual savings depend on how many streams
+Kubernetes opens and which notifications it requests.
 
 For a compatibility check on macOS ARM64, we created one cluster
 with the published v1.36.6-0c159773 disks. Three sequential
