@@ -6,7 +6,16 @@ conformance archive. Known divergences from vcluster are listed at the end.
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
-for the 80% target. With bare create and pinned downloads at 82c372d, the average
+for the 80% target. A single fresh run at d10cfd2 used 1,229 MiB
+physical memory, 7.246% of one core and 307.95 MiB allocated disk.
+The VM accounted for 1,194 MiB and 43.45 of 43.48 CPU seconds.
+
+The [multicall probe](ref/kube-multicall.md) reduced the ARM64 Zstd
+control-plane disk from 74,084 to 42,956 KiB offline. Production
+continues to use the published binaries. The prototype still needs
+Linux runtime, conformance and upgrade tests.
+
+With bare create and pinned downloads at 82c372d, the average
 of two runs per build moved from 1,318.5 to 1,233 MiB physical memory,
 from 8.7595% to 7.278% of one core, and from 439.14 to 312.09 MiB
 allocated. New standalone SQLite VMs with no initial workers or caller
@@ -16,7 +25,7 @@ pins are unchanged. All three metrics remain above target.
 
 On fresh macOS installs, [filesystem compression](ref/production-footprint.md#fresh-macos-asset-installs-after-the-last-complete-measurement)
 saved 3,188 KiB across the pinned initramfs and OpenSSL libraries on
-APFS. This installer-only measurement is separate from the live figures.
+APFS. The d10cfd2 run confirmed all three compressed files on disk.
 
 The [LAN storage change](ref/production-footprint.md#lan-buffer-storage)
 reduced the signed host from 5,420 to 5,036 KiB. The cluster started

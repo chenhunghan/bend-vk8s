@@ -1,6 +1,42 @@
 # Production defaults on macOS arm64, 2026-12-13
 
-## Last complete measurements at 82c372d
+## Default cluster at d10cfd2
+
+One fresh `vk8s create one` downloaded the pinned v1.36.6-0c159773
+guest and OpenSSL archives. The signed executable had SHA-256
+`21b4844034d25b56af2030f7d42605931a048c3d24c346de8caed3ae5a772238`.
+Only the home and service ports were isolated. The node and three
+system pods were Ready after 57 seconds, including downloads. After
+two minutes of settling we measured all four processes for ten awake
+minutes. This single observation needs replication.
+
+| Metric | Baseline mean at 75863d7 | d10cfd2 | Reduction | 80% target |
+| --- | ---: | ---: | ---: | ---: |
+| Physical memory, MiB | 1,318.5 | 1,229 | 6.8% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.246 | 17.3% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 307.95 | 29.9% | 87.83 |
+
+| Process | Physical MiB, rounded | CPU seconds over 600 s |
+| --- | ---: | ---: |
+| VM | 1,194 | 43.45 |
+| Layer service | 20 | 0.00 |
+| Cache | 12 | 0.03 |
+| Idle proxy | 3 | 0.00 |
+
+Process times have 0.01 s resolution. The CPU percentage above uses
+the benchmark's usual three-place truncation. The isolated home
+used 310,572 KiB including 202,244 KiB of assets, 83,680 KiB of layers
+and 24,376 KiB of cluster state. The executable added 4,764 KiB.
+All three expected files had the macOS compressed flag. The guest
+reported 615,644 KiB cached, 76,180 KiB buffers and 345,304 KiB
+anonymous pages. These are guest counters within the VM footprint.
+
+Readiness, 30 pod lists, new pod IPv4 and DNS, shared snapshot Usage,
+watch replay and the 300-ConfigMap workload passed. Ordinary list
+medians were 13.80 and 15.87 ms. Cleanup left no test processes.
+The [multicall experiment](kube-multicall.md) is separate from this run.
+
+## Paired measurements at 82c372d
 
 Two fresh `vk8s create one` runs used the macOS ARM64 host with a
 packed static table and the same downloaded guest and VMM pin as
@@ -734,8 +770,7 @@ Installing these three files saved 3,188 KiB at a one-time cost of
 rose from 257 to 356 ms without network transfer. Memory-mapped bytes
 matched the originals, both library signatures passed strict verification,
 and loading libssl and creating a TLS context succeeded. This test
-measured only installation. The complete cluster figures above remain
-those measured at 82c372d.
+measured only installation. The d10cfd2 run above includes this change.
 
 Run `python3 tests/asset_compression.py` for offline checks with synthetic
 archives, including failed compression and mismatched output.
