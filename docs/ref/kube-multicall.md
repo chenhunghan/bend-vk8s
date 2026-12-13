@@ -40,6 +40,56 @@ byte. We packed the node role with 1 MiB XZ blocks and the ARM64 filter.
 Both Zig versions below produced the same sizes. The two disks exclude
 the kernel, base, data, host binary, system layers and cluster state.
 
+## Memory with the published guest and multicall roles
+
+The four long-running Kubernetes commands used **13.4 MiB more** on
+average with multicall. Anonymous memory accounted for 13.0 MiB of
+that increase. The guest cached 35.9 MiB less overall. The Mac's
+physical footprint fell 34 MiB in one pair and rose 9 MiB in the
+other. These runs show a disk saving and a process memory cost.
+They establish no consistent improvement in host memory or idle CPU.
+
+On macOS ARM64 we ran four fresh clusters sequentially in the order
+below. Each used the signed d6e2366 host, its pinned VMM and bare
+`vk8s create one`, with isolated homes and service ports. The published
+runs downloaded v1.36.6-0c159773. For the two experimental runs only,
+we supplied an asset directory with the two role disks rebuilt. We
+extracted the published disks, replaced only the six Kubernetes
+commands using the pinned Go 1.26.10 and Zig 0.17.1 builds and repacked
+with the published Zstd level 19, 256 KiB blocks and fragments. We
+verified all other files against the originals after extraction,
+including Kine. The role pair went from 172,140 to 135,040 KiB.
+
+Each cluster settled for two minutes after CoreDNS rollout. We measured
+CPU across the VMM, image cache, layer service and idle proxy for ten
+awake minutes, then summed their physical footprints. After the host
+sample we read guest `/proc/meminfo` and used a temporary host-PID pod
+to read `/proc/<pid>/smaps_rollup`. Proportional set size (PSS) divides
+shared pages among their users. The guest columns overlap with host
+memory and with one another.
+
+| Run | Host MiB | CPU, % of one core | Guest Cached MiB | Four commands PSS MiB | Of which anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Published 1 | 1,242 | 7.281 | 602.0 | 358.8 | 224.2 |
+| Multicall 1 | 1,208 | 7.285 | 565.3 | 379.9 | 238.9 |
+| Multicall 2 | 1,234 | 7.150 | 567.0 | 365.8 | 238.4 |
+| Published 2 | 1,225 | 7.226 | 602.1 | 360.0 | 227.2 |
+
+| Mean PSS, MiB | Published | Multicall | Change |
+| --- | ---: | ---: | ---: |
+| kube-apiserver | 193.1 | 184.6 | −8.5 |
+| kube-controller-manager | 67.8 | 68.8 | +1.0 |
+| kube-scheduler | 33.9 | 43.7 | +9.8 |
+| kubelet | 64.6 | 75.7 | +11.2 |
+| Total | 359.4 | 372.8 | +13.4 |
+
+Kubeadm and kubectl had exited by sampling time. The kubelet therefore
+had no running kubeadm process to share code with. All four boots passed
+readiness, pod IPv4 and DNS, watch replay and the 300-ConfigMap workload.
+The three system pods showed zero restarts after each idle window.
+Repeat the comparison with the next published guest because its
+compression, Kine and cache handling also change.
+
 ## SQLite-only Kine on ARM64
 
 The v1.36.6 guest runs Kine for its embedded SQLite store. The etcd
@@ -153,8 +203,8 @@ basename preserves each command's startup, flags, signals and exit path.
 Each process still has its own Go heap, API clients and informer caches.
 Linux can share clean executable pages for the same inode. All linked
 packages still initialize in each process, so extra initialization may
-offset those gains. Measure per-process PSS, host physical footprint,
-idle CPU and startup latency on the next published guest release.
+offset those gains. The [matched comparison](#memory-with-the-published-guest-and-multicall-roles)
+above measures the net process cost with the published guest.
 
 The node disk keeps kubeadm alongside kubelet so workers can join
 without downloading the control plane. Kube-proxy stays in its existing image.

@@ -24,6 +24,12 @@ packaging change preserved a ConfigMap in both
 directions. The published downloads remain unchanged. Cross-version
 upgrades and full conformance remain unverified.
 
+In [two matched pairs](ref/kube-multicall.md#memory-with-the-published-guest-and-multicall-roles)
+with the published Kine and Zstd settings, multicall increased combined
+PSS for the four running Kubernetes commands by 13.4 MiB on average.
+Whole-cluster physical memory fell 34 MiB in one pair and rose 9 MiB
+in the other. Count the disk saving separately.
+
 With bare create and pinned downloads at 82c372d, the average
 of two runs per build moved from 1,318.5 to 1,233 MiB physical memory,
 from 8.7595% to 7.278% of one core, and from 439.14 to 312.09 MiB
