@@ -204,3 +204,9 @@ law layers_sqfs.extent_candidate:
 law layers_sqfs.extent_small:
   for p: Q.Packed
   {Q.Sqfs.candidate(p, 32767) == None{} : Maybe<&2, Q.Extent>}
+
+# Proposed: a host without libzstd always uses the same fallback,
+# regardless of its requested cold-fill compression mode.
+law layers_sqfs.codec_fallback:
+  for mode: String
+  {Q.Sqfs.zstd_level(False{}, mode) == Q.Sqfs.zstd_level(False{}, "") : U32}

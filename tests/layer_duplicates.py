@@ -4,6 +4,7 @@ Pass the native tests/layer_image.bend binary. Requires unsquashfs.
 """
 import hashlib
 import io
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -120,6 +121,36 @@ def check_hardlinks(writer, work):
         print(f'PASS {codec} hard links across directory listings')
 
 
+def check_compression(writer, work):
+    data = b''.join(f'/var/lib/{i % 137}/objects/{i:08d}/config\n'.encode()
+                    for i in range(9000))
+    tar = work / 'compression.tar'
+    fixture(tar, [('records', 0o644, data)])
+
+    def encode(name, mode, *opts):
+        image = work / (name + '.img')
+        env = os.environ.copy()
+        env.pop('VK8S_LAYER_COMPRESSION', None)
+        if mode is not None:
+            env['VK8S_LAYER_COMPRESSION'] = mode
+        reply = subprocess.check_output([writer, *opts, tar, image], env=env)
+        assert reply.startswith(b'OK '), reply
+        assert subprocess.check_output(['unsquashfs', '-processors', '1',
+                                        '-cat', image, 'records']) == data
+        return image.read_bytes()
+
+    normal = encode('normal', None)
+    dense = encode('dense', 'dense')
+    assert normal == encode('unknown', 'unknown')
+    if struct.unpack_from('<H', normal, 20)[0] == 6:
+        assert struct.unpack_from('<H', dense, 20)[0] == 6
+        assert dense != normal
+    else:
+        assert dense == normal
+    assert encode('fallback', None, '--lz4') == encode('forced', 'dense', '--lz4')
+    print('PASS layer compression selection, decode and LZ4 fallback')
+
+
 def check_frames(writer, work):
     # The root and each empty file use 32-byte basic inodes. Check the
     # last complete metadata block and a one-inode tail separately.
@@ -144,3 +175,4 @@ if __name__ == '__main__':
         check_holes(Path(sys.argv[1]).resolve(), Path(directory))
         check_frames(Path(sys.argv[1]).resolve(), Path(directory))
         check_hardlinks(Path(sys.argv[1]).resolve(), Path(directory))
+        check_compression(Path(sys.argv[1]).resolve(), Path(directory))

@@ -145,3 +145,6 @@ def L.layers_sqfs.extent_candidate(at, start, ws):
 
 def L.layers_sqfs.extent_small(p):
   {==}
+
+def L.layers_sqfs.codec_fallback(mode):
+  {==}

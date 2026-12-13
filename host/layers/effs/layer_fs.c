@@ -97,6 +97,7 @@ typedef struct {
   u64   dat;   // where in dst
   u64   at;    // its offset
   u64   len;   // bytes to copy, or the most to read
+  u32   level; // Zstd compression level
   u32   kind;  // LayerFs.make's kind or the zstd block size
   char* path;  // dst, path, from
   u64   np;
@@ -495,9 +496,7 @@ static void lfs_zstd_call(IoWork* w) {
     } else {
       // A non-shrinking frame or an error (including destination too
       // small) leaves the original bytes intact. Store those verbatim.
-      // Level 4 trades a little more CPU on the first fill for smaller
-      // shared layers. Both paths use independent 128 KiB frames.
-      const int level = 4;
+      const int level = (int)j->level;
       size_t z = ctx ? lfs_compress_ctx(ctx, j->buf + cap, n, j->buf, n, level)
                      : lfs_compress(j->buf + cap, n, j->buf, n, level);
       int raw = z >= n;
@@ -535,6 +534,7 @@ Term lfs_zstd_run(Env e, Term* f, IoWork* w) {
   j->kind = (u32)f[4];
   j->dst = (int)io_hand_v(f[5]);
   j->dat = (u32)f[6];
+  j->level = (u32)f[7];
   pthread_once(&lfs_once, lfs_load_zstd);
   if (!lfs_compress || j->kind < 4096 || j->kind > LFS_BUF || j->at > INT64_MAX - j->len) {
     j->code = lfs_compress ? EINVAL : ENOTSUP;

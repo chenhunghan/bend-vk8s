@@ -133,7 +133,7 @@ def LayerFs.zstd_ready() -> IO(U32):
 
 # Same block words as Zip.blocks. Li.fits caps the length and the image
 # offset at U32. The source tar still needs a 64-bit offset.
-def LayerFs.zstd_blocks(file: File, hi: U32, lo: U32, len: U32, block: U32, dst: File, at: U32) ->
+def LayerFs.zstd_blocks(file: File, hi: U32, lo: U32, len: U32, block: U32, dst: File, at: U32, level: U32) ->
   IO(File & (File & LayerFs.Res(List<&2, U32>))):
   import "./effs/layer_fs.c"
   import "./effs/layer_fs.js"

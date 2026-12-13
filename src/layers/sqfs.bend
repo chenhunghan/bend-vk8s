@@ -46,6 +46,19 @@ import ./tar.bend as T
 def Sqfs.magic() -> U32:
   1936814952
 
+# Zero selects the built-in LZ4 codec. Only an explicit request can
+# spend the extra CPU of level 15 on a cold fill.
+def Sqfs.zstd_level(available: Bool, mode: String) -> U32:
+  match available:
+    case False{}:
+      0
+    case True{}:
+      match mode:
+        case "dense":
+          15
+        case _:
+          4
+
 # The data block size (128 KiB, SQUASHFS_FILE_SIZE) and its log.
 def Sqfs.block() -> U32:
   131072

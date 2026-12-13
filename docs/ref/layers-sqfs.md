@@ -19,8 +19,9 @@ refilled it every run) overloaded that agent and hung the Mac twice
 
 - A layer is one file, `~/.vk8s/layers/<hex>.sqfs`: a squashfs 4.0 image
   of the layer's tar, written by the host filler. The filler picks one
-  compressor per image. With libzstd it uses [zstd level 4](layers-compress.md), otherwise
-  bend-kube-runtime's built-in lz4. Each 128 KiB block is independent.
+  compressor per image. With libzstd it uses level 4 by default or
+  [level 15 for dense fills](layers-compress.md#dense-compression-for-new-layers).
+  Without libzstd it uses bend-kube-runtime's built-in lz4. Each 128 KiB block is independent.
   An incompressible block stays raw (bit 24 in its size word). The
   tables also stay raw (bit 15 in the metadata header). Compressing
   those saved only 0.3%. The file-to-file effects `LayerFs.zstd_blocks`

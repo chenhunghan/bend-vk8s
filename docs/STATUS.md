@@ -5,6 +5,11 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+[Dense shared layers](ref/layers-compress.md#dense-compression-for-new-layers)
+saved 9.35 MiB across 28 system images offline. Median writer CPU
+rose from 1.40 to 14.04 seconds. This is opt-in for new fills with
+`VK8S_LAYER_COMPRESSION=dense`. The default remains Zstd level 4.
+
 [Local bend-vmm 6c88a1d](ref/footprint-2026-12-11.md#balloon-page-buffers-and-guest-refaults-2026-12-13)
 decodes each balloon buffer in one pass. Its isolated CPU cost fell
 40.5–92.8% across three workloads. The live pair showed no overall

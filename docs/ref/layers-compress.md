@@ -1,5 +1,40 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## Dense compression for new layers
+
+Set `VK8S_LAYER_COMPRESSION=dense` in the environment of the process
+that writes the images, for example when starting `vk8s layers serve`
+or running `vk8s layers fill IMAGE`. A running service keeps its own
+environment. The setting affects new fills only. Existing layers stay
+readable and are reused. It leaves the base and role disks unchanged.
+
+With libzstd, the writer uses level 15 for `dense` and level 4 for
+all other values, including an unset variable. Without libzstd both
+modes use built-in LZ4. Blocks remain independently readable at 128 KiB.
+
+Four paired runs on macOS arm64 alternated which mode went first.
+Each run used a native `tests/layer_image.bend` writer built with
+`clang -O1`, one Bend thread and the same 28 unpacked system layer
+tars from the v1.36.6 bundle. Times are medians for writing all 28
+images sequentially. They exclude downloads and tar decompression.
+
+| Mode | Image bytes | Writer CPU | Elapsed |
+| --- | ---: | ---: | ---: |
+| Default | 85,573,632 | 1.397 s | 1.124 s |
+| Dense | 75,767,808 | 14.042 s | 13.778 s |
+
+The 9.35 MiB saving costs about ten times the writer CPU, well over
+the cold-fill budget in docs/GOAL.md section 11. Keep the default
+for routine pulls. The dense option suits a long-lived store where
+initial fill time matters less than disk space. These offline results
+do not measure whole-cluster disk allocation, idle CPU or memory.
+
+In a separate verification, every default image matched the cached
+level 4 image byte for byte. All 28 dense images matched the SHA-256
+of the corresponding decoded `unsquashfs -pf` stream, including
+metadata. `tests/layer_duplicates.py` checks mode selection, unknown
+values, decoding and the forced LZ4 path without a VM.
+
 ## Inode table memory, 2026-12-13
 
 The writer now uses the stored block sizes as it emits each regular
