@@ -87,10 +87,13 @@ fi
 # PID 1 too: pack.sh links /sbin/vk8s-init to it, and stage 0 mounts the
 # base disk (glibc's loader and libraries) before it runs PID 1.
 bend host/init.bend -o out/build/init.c
-# VK8S_SMALL_BUILD=1 trades compiler inlining for smaller binaries.
-opt=-O2
-if [ "${VK8S_SMALL_BUILD:-0}" = 1 ]; then opt=-Oz; fi
-zig cc -target "$zarch-linux-gnu.2.38" "$opt" -w -s out/build/init.c -lm -ldl -lpthread -o "out/build/vk8s-guest$sfx"
+# Split the generated CPU code into serial size-optimized compilations.
+# The single-unit build remains available for debugging.
+if [ "${VK8S_SMALL_BUILD:-1}" = 1 ]; then
+  python3 scripts/compact-bend.py --guest out/build/init.c "out/build/vk8s-guest$sfx" "$zarch-linux-gnu.2.38"
+else
+  zig cc -target "$zarch-linux-gnu.2.38" -O2 -w -s out/build/init.c -lm -ldl -lpthread -o "out/build/vk8s-guest$sfx"
+fi
 # glibc runtime (vk8s-guest's libssl) and the iptables/conntrack userland,
 # each .deb pinned by scripts/guest/debs.lock
 deb=out/build/debroot$sfx.tar

@@ -23,7 +23,7 @@ if [ "${VK8S_SMALL_BUILD:-1}" = 1 ]; then
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   "${compiler[@]}" -o "$work/host.c" > "$out.log" 2>&1 || { cat "$out.log" >&2; exit 1; }
-  build() { python3 scripts/compact-mac.py "$work/host.c" "$tmp" > "$out.log" 2>&1; }
+  build() { python3 scripts/compact-bend.py "$work/host.c" "$tmp" > "$out.log" 2>&1; }
 else
   build() { "${compiler[@]}" -o "$tmp" > "$out.log" 2>&1; }
 fi

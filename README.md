@@ -552,10 +552,12 @@ the host (docs/DESIGN.md).
 
 ## Building from source
 
-The macOS build compiles five parts of Bend's generated CPU code
-serially with `-Oz` by default. This requires Python 3 and the Bend
-2.0.40 C layout. Use `python3 tests/compact_mac.py` to check a new
-compiler. Set `VK8S_SMALL_BUILD=0` to use the single-unit compiler.
+The macOS host and Linux guest builds compile Bend's generated CPU
+code serially with `-Oz` by default. The host uses five parts and the
+guest uses twenty. Both require Python 3 and the Bend 2.0.40 C layout.
+Run `python3 tests/compact_mac.py` and `python3 tests/compact_guest.py`
+when changing compilers. The guest test needs Zig. For a single-unit
+build with the guest's normal unwind tables, set `VK8S_SMALL_BUILD=0`.
 
 Host builds omit local symbols by default. Set `VK8S_KEEP_SYMBOLS=1`
 when running `scripts/build-mac.sh` or `scripts/build-linux.sh` to

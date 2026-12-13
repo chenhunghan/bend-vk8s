@@ -190,9 +190,12 @@ artifact and a guest boot remain untested. `python3 tests/guest_pack.py`
 checks reproducibility, pass-through and role selection offline.
 
 The macOS build defaults to `-Oz` and splits Bend 2.0.40's CPU
-dispatch functions across five serial clang jobs. Linux and guest
-builds still require `VK8S_SMALL_BUILD=1` to try `-Oz`. The split depends on the generated C layout.
-Run `python3 tests/compact_mac.py` when changing Bend versions.
+dispatch functions across five serial clang jobs. The guest now uses
+twenty serial Zig jobs with Clang `-Oz` and packed static data. See the
+[offline guest comparison](ref/production-footprint.md#compact-guest-build).
+Linux host builds still require `VK8S_SMALL_BUILD=1` to try `-Oz`.
+The split depends on the generated C layout. Run `python3 tests/compact_mac.py`
+and `python3 tests/compact_guest.py` when changing Bend versions.
 The [December 12 measurements](ref/footprint-2026-12-11.md#size-optimized-build-with-local-bend-vmm)
 cover an awake macOS arm64 VM using the local VMM and guest Go tuning.
 

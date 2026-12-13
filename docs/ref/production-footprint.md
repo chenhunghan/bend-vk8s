@@ -282,6 +282,38 @@ That earlier development trial used 24 MiB more memory and 0.955
 percentage points more CPU than its Zstd control. The effect on live
 production defaults remains unmeasured until the new assets ship.
 
+## Compact guest build
+
+The guest build now splits the generated CPU code into twenty serial
+compilations and packs the same static cells as the macOS host. Zig
+0.17.1 translates `-Oz` to `-Os`, so the build passes `-Oz` through to Clang
+as well. The compact executable omits unwind tables for generated C.
+This can limit stack traces. Set `VK8S_SMALL_BUILD=0` for the previous
+single-unit guest build.
+
+For an offline ARM64 comparison we extracted the guest executable
+from the verified `v1.36.6-0c159773` base archive. Its SHA-256 matched
+the saved release executable. We compiled the saved release-era
+`out/build/init.c` twice with the new recipe and Zig 0.17.1. The two
+executables had the same SHA-256,
+`c612c7618b0ac528dad1598aa26795ea50e35bb001f27698eb17db2177746935`.
+Peak sampled RSS for compilation and linking was 939,008 and 981,040
+KiB. These peaks exclude Bend's C emission.
+
+We packed both executables with the same kernel modules, libraries,
+certificates, scripts and ARM64 XZ defaults. Each extracted guest
+matched its input and both initramfs files were identical.
+
+| Component | Release executable | Compact executable | Reduction |
+| --- | ---: | ---: | ---: |
+| Guest ELF, bytes | 10,754,976 | 4,285,816 | 60.2% |
+| Repacked base image, KiB | 9,232 | 8,560 | 7.3% |
+
+The 672 KiB difference is for the base image alone. This comparison
+uses saved generated code and excludes subsequent guest source changes.
+The live table above still includes the published guest. The compact
+guest has yet to boot in a VM or ship in a release.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run

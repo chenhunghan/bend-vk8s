@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a size-optimized CPU-only Bend host in serial clang jobs."""
+"""Build a size-optimized CPU-only Bend host or guest in serial compiler jobs."""
 from pathlib import Path
 import re
 import subprocess
@@ -7,10 +7,11 @@ import sys
 import tempfile
 
 
-PARTS = 5
+MAC_PARTS = 5
+GUEST_PARTS = 20
 
 
-def split(source):
+def split(source, parts=MAC_PARTS):
     # Bend 2.0.40 emits a table of functions for the CPU and a single
     # switch for the GPU. Only split the former, between complete cases.
     if "\n#define BANGS 0\n" not in source:
@@ -39,12 +40,12 @@ def split(source):
     if len(tables.findall(head)) != 4:
         raise ValueError("unknown Bend table layout")
     cuts = [start]
-    for i in range(1, PARTS):
-        cuts.append(source.index(case, start + (end - start) * i // PARTS, end))
+    for i in range(1, parts):
+        cuts.append(source.index(case, start + (end - start) * i // parts, end))
     cuts.append(end)
     if len(set(cuts)) != len(cuts):
         raise ValueError("too few Bend segments")
-    for n in range(PARTS):
+    for n in range(parts):
         shared = re.sub(r"^static (?!const)", "extern " if n else "", globals_c, flags=re.M)
         if n:
             shared = re.sub(r"^(extern [^;=]+?) = .*?;", r"\1;", shared, flags=re.M)
@@ -119,10 +120,10 @@ def split_lan_storage(part):
     return re.sub(r"\bhvf_lan\.(fd|wake)\b", r"hvf_lan_io.\1", part)
 
 
-def build(source, output, verify=False):
+def build(source, output, verify=False, parts=MAC_PARTS):
     with tempfile.TemporaryDirectory(prefix="vk8s-clang-") as tmp:
         objects = []
-        for n, part in enumerate(split(Path(source).read_text())):
+        for n, part in enumerate(split(Path(source).read_text(), parts)):
             path = Path(tmp) / f"part{n}.c"
             path.write_text(split_lan_storage(pack_static(part)) if n == 0 else part)
             obj = path.with_suffix(".o")
@@ -138,5 +139,33 @@ def build(source, output, verify=False):
                         *objects, "-lpthread", "-lm", "-o", output], check=True)
 
 
+def guest(source, output, target, verify=False):
+    # Zig 0.17.1 maps -Oz to -Os. Forward -Oz to Clang as well.
+    # This is generated C without exception handlers. The single-unit
+    # build retains the normal unwind tables for debugging.
+    cc = ["zig", "cc", "-target", target]
+    flags = ["-Oz", "-Xclang", "-Oz", "-Xclang", "-clear-ast-before-backend",
+             "-fno-asynchronous-unwind-tables",
+             "-fno-unwind-tables", "-ffunction-sections", "-fdata-sections", "-w"]
+    if verify:
+        flags.append("-DVK8S_VERIFY_STATIC")
+    with tempfile.TemporaryDirectory(prefix="vk8s-guest-") as tmp:
+        objects = []
+        for n, part in enumerate(split(Path(source).read_text(), GUEST_PARTS)):
+            path = Path(tmp) / f"part{n}.c"
+            path.write_text(pack_static(part) if n == 0 else part)
+            obj = path.with_suffix(".o")
+            # Keep __FILE__ independent of the random staging directory.
+            subprocess.run([*cc, *flags, "-c", path.name, "-o", obj.name],
+                           cwd=tmp, check=True)
+            path.unlink()
+            objects.append(obj)
+        subprocess.run([*cc, "-Oz", "-s", "-Wl,--gc-sections", *objects,
+                        "-lm", "-ldl", "-lpthread", "-o", output], check=True)
+
+
 if __name__ == "__main__":
-    build(*sys.argv[1:])
+    if sys.argv[1:2] == ["--guest"]:
+        guest(*sys.argv[2:])
+    else:
+        build(*sys.argv[1:])

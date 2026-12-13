@@ -8,7 +8,7 @@ import tempfile
 
 
 root = Path(__file__).resolve().parents[1]
-compiler = runpy.run_path(str(root / "scripts/compact-mac.py"))
+compiler = runpy.run_path(str(root / "scripts/compact-bend.py"))
 cli = root / "tests/cli.bend"
 
 def cases(source):
