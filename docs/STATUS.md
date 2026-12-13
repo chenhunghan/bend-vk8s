@@ -5,6 +5,10 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+[Zstd level 4](ref/layers-compress.md) saved 1.45 MiB across 28 newly
+written system layers. Layer service CPU through rollout rose from
+1.97 to 2.03 seconds. Old layers retain their original encoding.
+
 With [one vCPU and the watch cache off](ref/footprint-2026-12-11.md#one-vcpu-with-the-watch-cache-off-2026-12-13),
 a 1536 MiB guest used 937 MiB of physical memory, 5.148% of one core
 and 258.4 MiB of disk. This profile reduces node capacity and can slow

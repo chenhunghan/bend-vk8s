@@ -495,9 +495,9 @@ static void lfs_zstd_call(IoWork* w) {
     } else {
       // A non-shrinking frame or an error (including destination too
       // small) leaves the original bytes intact. Store those verbatim.
-      // Level 3 keeps the workspace below 1 MiB for 128 KiB blocks
-      // with libzstd 1.6. Use the same level on both compression paths.
-      const int level = 3;
+      // Level 4 trades a little more CPU on the first fill for smaller
+      // shared layers. Both paths use independent 128 KiB frames.
+      const int level = 4;
       size_t z = ctx ? lfs_compress_ctx(ctx, j->buf + cap, n, j->buf, n, level)
                      : lfs_compress(j->buf + cap, n, j->buf, n, level);
       int raw = z >= n;

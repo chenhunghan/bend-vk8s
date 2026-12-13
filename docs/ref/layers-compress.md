@@ -1,5 +1,41 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## Zstd level 4 for new layers, 2026-12-13
+
+Level 4 saved 1,519,616 bytes across the 28 system layers on macOS
+arm64. The host writes the same SquashFS format. Existing images stay
+in place and hosts without libzstd still use LZ4.
+
+Three sequential cold boots used separate homes, Kubernetes v1.36.6,
+two vCPUs, 2048 MiB, GOMAXPROCS=1 and the same Zstd guest disks.
+The level 3 host was the a8d6ecc build. Levels 4 and 6 used cfae90e
+with the compression change. Both newer builds also include the
+942aeae metadata optimization. All three used local bend-vmm 61be8f9.
+Each trial started with an empty store.
+
+| Level | Layer service CPU (s) | Layer directory (KiB) | CoreDNS ready (s) | Test pod completed (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 3 | 1.97 | 85,164 | 34 | 40 |
+| 4 | 2.03 | 83,680 | 32 | 37 |
+| 6 | 2.84 | 80,948 | 34 | 40 |
+
+CPU is cumulative process time through rollout and the readiness
+probe, covering all 28 layers. Times run from create to rollout and
+to a fresh pod completing IPv4 and DNS checks, at one-second resolution.
+All 28 decoded pseudo-file SHA-256 hashes matched across all three
+stores, including metadata and contents. These single runs showed
+3% higher layer service CPU for level 4. Level 6 cost 44% more, above
+the 10% budget in docs/GOAL.md section 11.
+
+A separate native writer comparison varied only the level. Four pairs
+alternated which level ran first using the same verified layer tars.
+Median process CPU across all 28 files rose from 1.358 to 1.410 seconds
+for creation and from 0.315 to 0.327 seconds for single-worker
+`unsquashfs -pf` reads. The earlier [128 KiB block experiment](footprint-2026-12-11.md#shared-layer-compression)
+measured a larger peak libzstd context, from 910,360 to 1,565,720 bytes.
+The workspace is released after each file. No steady-state VM memory
+or CPU improvement was measured in this trial.
+
 ## Zero blocks and zstd workspace reuse, 2026-12-12
 
 The zstd writer stores the first block of each nonempty file so that
@@ -65,7 +101,7 @@ tests/layers_sqfs.sh.
 
 ## Native zstd writer, 2026-12-12
 
-The shared store now uses zstd level 1 for new layers when libzstd is
+The first zstd writer used level 1 for new layers when libzstd was
 available on the host. The released Zip.blocks supports only LZ4.
 LayerFs.zstd_blocks in host/layers/effs/layer_fs.c calls the native
 compressor directly on file ranges. This keeps 128 KiB blocks off the
