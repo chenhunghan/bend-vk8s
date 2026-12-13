@@ -1,6 +1,6 @@
 # Production defaults on macOS arm64, 2026-12-13
 
-## Current defaults
+## Last complete measurements at 82c372d
 
 Two fresh `vk8s create one` runs used the macOS ARM64 host with a
 packed static table and the same downloaded guest and VMM pin as
@@ -44,6 +44,42 @@ Differences in CPU and memory between these two builds were smaller
 than the variation between runs. Across 30 alternating warm executions
 per binary, median process CPU for `vk8s version` was 3.144 ms before
 packing and 3.142 ms after.
+
+### LAN buffer storage
+
+The VMM formerly stored its empty LAN packet buffers alongside three
+file descriptors initialized to −1. Separating the descriptors lets the
+loader supply zero-filled storage for the buffers. The layout preserves
+the frame size and the eight simultaneous senders. The change landed
+in bend-vmm ec27ac4. Until the VMM pin includes it, the macOS host build
+recognizes the old declaration in the generated C and separates the same
+fields. A VMM with the new layout passes through unchanged.
+
+We reused the C emitted for 82c372d with the published VMM pin. A second
+emission with temporary compiler caches cleared periodically produced
+the same SHA-256. We compiled the host serially in smaller parts under a
+memory guard. The original three-part compilation with the new layout
+reached the temporary 2,650 MiB build cap.
+
+| Build | Signed executable KiB | Peak compile RSS KiB from C |
+| --- | ---: | ---: |
+| 82c372d, three parts, original layout | 5,420 | 3,402,560 (verification build) |
+| Separate descriptors, six parts | 5,088 | 2,030,352 |
+| Separate descriptors, five parts | 5,036 | 2,312,016 |
+
+The five-part build is now the default. Compared with 82c372d the
+Mach-O data section shrank from 595,232 to 1,696 bytes. The text
+section grew from 4,014,024 to 4,208,952 bytes. The signed executable
+saved 384 KiB overall. Its SHA-256 was
+`d1380d88b7fffde02c04e63d07e1f8cd833d6f2d7f4dadced664e7a50d427bdb`.
+
+A fresh bare create downloaded the pinned assets, reached node readiness
+and completed CoreDNS rollout. All three system pods showed zero
+restarts. The laptop's memory reserve guard stopped the run during
+sampling and removed the VM and helpers. An earlier separate trial of
+skipping periodic Go CPU quota checks also ended early. Neither run
+contributes a whole-cluster footprint figure. We left Go settings
+unchanged.
 
 ## Previous production defaults at 031af44
 

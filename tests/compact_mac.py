@@ -15,12 +15,36 @@ def cases(source):
     return [line for line in source.splitlines() if line.startswith("  WL_CASE(")]
 
 
+def check_lan_storage():
+    split = compiler["split_lan_storage"]
+    old = """static struct {
+  int      fd;
+  int      wake[2];
+  char     dir[104];
+  unsigned char held[65600];
+} hvf_lan = {.fd = -1, .wake = {-1, -1}};
+int socket_fd(void) { return hvf_lan.fd; }
+int wake_fd(void) { return hvf_lan.wake[0]; }
+int first(void) { return hvf_lan.held[0]; }
+"""
+    new = split(old)
+    assert "} hvf_lan_io = {.fd = -1, .wake = {-1, -1}};" in new
+    assert "} hvf_lan;" in new and "return hvf_lan.held[0];" in new
+    assert "return hvf_lan_io.fd;" in new and "return hvf_lan_io.wake[0];" in new
+    assert split(new) == new
+    for other in (old.replace("dir[104]", "dir[200]"), old + "take(&hvf_lan);",
+                  old.replace(".fd = -1", ".fd = 0")):
+        assert split(other) == other
+    print("PASS LAN descriptor separation and fallback on layout changes")
+
+
+check_lan_storage()
 with tempfile.TemporaryDirectory(prefix="small build ") as tmp:
     source = Path(tmp) / "cli.c"
     subprocess.run(["bend", cli, "-o", source], check=True)
     text = source.read_text()
     parts = list(compiler["split"](text))
-    assert len(parts) == 3
+    assert len(parts) == 5
     assert cases(text) == [case for part in parts for case in cases(part)]
     for definition in ("u64*    CORPUS;", "const WlFn wl_tab[] = { WL_TABLE };",
                        "u32    CUBE_LOG = 7;"):

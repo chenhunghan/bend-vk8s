@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Build a size-optimized CPU-only Bend host in three serial clang jobs."""
+"""Build a size-optimized CPU-only Bend host in serial clang jobs."""
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
+
+
+PARTS = 5
 
 
 def split(source):
@@ -36,12 +39,12 @@ def split(source):
     if len(tables.findall(head)) != 4:
         raise ValueError("unknown Bend table layout")
     cuts = [start]
-    for i in (1, 2):
-        cuts.append(source.index(case, start + (end - start) * i // 3, end))
+    for i in range(1, PARTS):
+        cuts.append(source.index(case, start + (end - start) * i // PARTS, end))
     cuts.append(end)
     if len(set(cuts)) != len(cuts):
         raise ValueError("too few Bend segments")
-    for n in range(3):
+    for n in range(PARTS):
         shared = re.sub(r"^static (?!const)", "extern " if n else "", globals_c, flags=re.M)
         if n:
             shared = re.sub(r"^(extern [^;=]+?) = .*?;", r"\1;", shared, flags=re.M)
@@ -96,12 +99,32 @@ static const u64 vk8s_literals[] = {{ {', '.join(literals)} }};"""
     return (part[:image.start()] + data + part[image.end():]).replace(copy, decode)
 
 
+def split_lan_storage(part):
+    """Apply bend-vmm ec27ac4 to the older pinned host effect."""
+    # The nonzero descriptor sentinels keep the otherwise empty receive
+    # buffers in the file. Only split the known layout with field accesses.
+    start = "static struct {\n  int      fd;\n  int      wake[2];\n"
+    end = "} hvf_lan = {.fd = -1, .wake = {-1, -1}};"
+    if part.count(end) != 1 or "hvf_lan_io" in part:
+        return part
+    first = part.rfind("static struct {", 0, part.index(end))
+    if first < 0 or not part.startswith(start + "  char     dir[104];", first):
+        return part
+    if len(re.findall(r"\bhvf_lan\b(?!\.)", part)) != 1:
+        return part
+    split_at = first + len(start)
+    descriptors = end.replace("hvf_lan", "hvf_lan_io")
+    part = part.replace(end, "} hvf_lan;")
+    part = part[:split_at] + descriptors + "\nstatic struct {\n" + part[split_at:]
+    return re.sub(r"\bhvf_lan\.(fd|wake)\b", r"hvf_lan_io.\1", part)
+
+
 def build(source, output, verify=False):
     with tempfile.TemporaryDirectory(prefix="vk8s-clang-") as tmp:
         objects = []
         for n, part in enumerate(split(Path(source).read_text())):
             path = Path(tmp) / f"part{n}.c"
-            path.write_text(pack_static(part) if n == 0 else part)
+            path.write_text(split_lan_storage(pack_static(part)) if n == 0 else part)
             obj = path.with_suffix(".o")
             subprocess.run(["/usr/bin/clang", "-Xclang", "-clear-ast-before-backend",
                             "-Xclang", "-no-disable-free", "-x", "objective-c",

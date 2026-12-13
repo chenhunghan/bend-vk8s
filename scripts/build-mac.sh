@@ -3,7 +3,7 @@
 # the Hypervisor.framework entitlement (it embeds bend-vmm).
 #   scripts/build-mac.sh [out/vk8s]
 #   VK8S_LOCAL_VMM=../bend-vmm uses a local checkout for development.
-#   Default to the CPU-only host in three serial -Oz compilations.
+#   Default to the CPU-only host in five serial -Oz compilations.
 #   VK8S_SMALL_BUILD=0 uses Bend's single-unit compiler instead.
 #   VK8S_KEEP_SYMBOLS=1 retains local symbols for debugging.
 # Command Line Tools clang 17 cannot link against the macOS 27 SDK, so when

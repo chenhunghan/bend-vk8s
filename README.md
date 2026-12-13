@@ -16,7 +16,7 @@ Labs, Inc., whose name vCluster is. It is Apache-2.0
 
 ## How light it is
 
-With `vk8s create one` and no flags, the current macOS arm64 build
+With `vk8s create one` and no flags, macOS arm64 build 82c372d
 averaged **1,233 MiB of physical memory, 7.278% of one CPU core and
 312.09 MiB of allocated disk**. Across two runs per build on one Mac,
 memory fell 6.5%, awake idle CPU fell 16.9% and disk fell 28.9% compared
@@ -552,7 +552,7 @@ the host (docs/DESIGN.md).
 
 ## Building from source
 
-The macOS build compiles three parts of Bend's generated CPU code
+The macOS build compiles five parts of Bend's generated CPU code
 serially with `-Oz` by default. This requires Python 3 and the Bend
 2.0.40 C layout. Use `python3 tests/compact_mac.py` to check a new
 compiler. Set `VK8S_SMALL_BUILD=0` to use the single-unit compiler.

@@ -6,13 +6,18 @@ conformance archive. Known divergences from vcluster are listed at the end.
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
-for the 80% target. With bare create and pinned downloads, the average
+for the 80% target. With bare create and pinned downloads at 82c372d, the average
 of two runs per build moved from 1,318.5 to 1,233 MiB physical memory,
 from 8.7595% to 7.278% of one core, and from 439.14 to 312.09 MiB
 allocated. New standalone SQLite VMs with no initial workers or caller
 settings now skip the API server watch cache. This reduced idle CPU
 but roughly doubled latency for lists of 300 ConfigMaps. Guest and VMM
 pins are unchanged. All three metrics remain above target.
+
+The [LAN storage change](ref/production-footprint.md#lan-buffer-storage)
+reduced the signed host from 5,420 to 5,036 KiB. The cluster started
+successfully but a memory guard ended the trial before a full sample.
+The figures above still refer to the prior completed benchmark.
 
 ### Guest release builds
 
@@ -174,7 +179,7 @@ artifact and a guest boot remain untested. `python3 tests/guest_pack.py`
 checks reproducibility, pass-through and role selection offline.
 
 The macOS build defaults to `-Oz` and splits Bend 2.0.40's CPU
-dispatch functions across three serial clang jobs. Linux and guest
+dispatch functions across five serial clang jobs. Linux and guest
 builds still require `VK8S_SMALL_BUILD=1` to try `-Oz`. The split depends on the generated C layout.
 Run `python3 tests/compact_mac.py` when changing Bend versions.
 The [December 12 measurements](ref/footprint-2026-12-11.md#size-optimized-build-with-local-bend-vmm)
