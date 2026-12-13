@@ -583,7 +583,7 @@ scripts/build-mac.sh           # out/vk8s, signed for Hypervisor.framework
 VK8S_ASSETS=~/.vk8s/assets/v1.36.6 out/vk8s create demo
 ```
 
-For ARM64 v1.36.6, `scripts/guest/build.sh` builds four control-plane
+For ARM64 v1.36.6, the Bend guest builder combines four control-plane
 commands as [one executable](docs/ref/kube-multicall.md). With Zig 0.14.1
 or 0.17.1 it also combines kubelet and kubeadm on the node disk. Guest builders
 need Go 1.21 or later with toolchain downloads enabled, or Go 1.26.10

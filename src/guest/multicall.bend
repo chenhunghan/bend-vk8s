@@ -1,0 +1,141 @@
+import Base
+
+# The upstream revision, source digest, compiler and output digests move
+# together. Each guest role gets an independent executable. The worker
+# entry points require cgo and a toolchain-specific ELF pin.
+def Multi.major() -> String:
+  "1"
+
+def Multi.minor() -> String:
+  "36"
+
+def Multi.version() -> String:
+  "v" ++ Multi.major() ++ "." ++ Multi.minor() ++ ".6"
+
+def Multi.commit() -> String:
+  "1b2171b110bb2a2542e1322035c6583ec86eb976"
+
+def Multi.source_hash() -> String:
+  "53f24f30a8d3db882e3965d8296f57552cef170a9972e1c0d5b3f3d363505c68"
+
+def Multi.go() -> String:
+  "go1.26.10"
+
+def Multi.control_hash() -> String:
+  "3bd1866d1c706c813bc49a7c34ed8e227067217351f8cab9c0f0d95e9472d2f7"
+
+def Multi.node_hash(+zig: String) -> String:
+  Bool.pick(String, String.eq(zig, "0.14.1"),
+    "d99737a6fb6ab8fdace9aadc137d1e3e4f7aa989070301a4b6c34e99e488c75c",
+    Bool.pick(String, String.eq(zig, "0.17.1"),
+      "d6891ab0aaa979422807baa575c1f55481912adcc8f39a14b79f1954a4fdd395", ""))
+
+def Multi.supported(version: String, arch: String) -> Bool:
+  String.eq(version, Multi.version()) && String.eq(arch, "arm64")
+
+def Multi.commands(node: Bool) -> +List<String>:
+  match node:
+    case True{}:
+      ["kubelet", "kubeadm"]
+    case False{}:
+      ["kube-apiserver", "kube-controller-manager", "kube-scheduler", "kubectl"]
+
+def Multi.source(+name: String) -> String:
+  Bool.pick(String, String.eq(name, "kube-apiserver"), "apiserver.go",
+    Bool.pick(String, String.eq(name, "kube-controller-manager"), "controller-manager.go",
+      Bool.pick(String, String.eq(name, "kube-scheduler"), "scheduler.go", name ++ ".go")))
+
+def Multi.entry(i: U32) -> String:
+  "entry" ++ U32.show(i)
+
+# Keep all upstream imports, comments and command-specific startup logic.
+# Accept exactly one package declaration and one entry point.
+def Multi.count(lines: +List<String>, +key: String) -> U32:
+  match lines:
+    case Nil{}:
+      0
+    case Con{h, t}:
+      (Bool.pick(U32, String.eq(h, key), 1, 0) + Multi.count(t, key) : U32)
+
+def Multi.rewrite(lines: +List<String>, +pkg: String) -> +List<String>:
+  match lines:
+    case Nil{}:
+      []
+    case Con{+h, t}:
+      line = Bool.pick(String, String.eq(h, "package main"), "package " ++ pkg,
+        Bool.pick(String, String.eq(h, "func main() {"), "func Main() {", h))
+      Con{line, Multi.rewrite(t, pkg)}
+
+def Multi.adapt(+text: String, i: U32) -> String:
+  +lines = String.lines(text)
+  p f = Multi.count(lines, "package main") Multi.count(lines, "func main() {")
+  Bool.pick(String, U32.is_eq(p, 1) && U32.is_eq(f, 1),
+    String.join(Multi.rewrite(lines, Multi.entry(i)), "\n"), "")
+
+# Emit the role's closed dispatch table into the Go main package. No
+# argument from the cluster is interpreted as a package or source name.
+def Multi.imports(names: +List<String>, +i: U32) -> String:
+  match names:
+    case Nil{}:
+      ""
+    case Con{h, t}:
+      "\"k8s.io/kubernetes/cmd/vk8s-multicall/" ++ Multi.entry(i) ++ "\"\n" ++ Multi.imports(t, (i + 1 : U32))
+
+def Multi.cases(names: +List<String>, +i: U32) -> String:
+  match names:
+    case Nil{}:
+      ""
+    case Con{h, t}:
+      "case \"" ++ h ++ "\": " ++ Multi.entry(i) ++ ".Main()\n" ++ Multi.cases(t, (i + 1 : U32))
+
+def Multi.launcher(+node: Bool) -> String:
+  +names = Multi.commands(node)
+  imports cases = Multi.imports(names, 0) Multi.cases(names, 0)
+  "package main\nimport (\n\"os\"\n\"path/filepath\"\n" ++ imports
+    ++ ")\nfunc main(){\nswitch filepath.Base(os.Args[0]) {\n" ++ cases
+    ++ "default: os.Exit(64)\n}\n}\n"
+
+def Multi.metadata(+pkg: String) -> String:
+  +x = " -X k8s.io/" ++ pkg ++ "."
+  x ++ "gitVersion=" ++ Multi.version() ++ x ++ "gitMajor=" ++ Multi.major() ++ x ++ "gitMinor=" ++ Multi.minor()
+    ++ x ++ "gitCommit=" ++ Multi.commit() ++ x ++ "gitTreeState=dirty"
+    ++ x ++ "buildDate=2026-10-27T12:02:52Z"
+
+def Multi.ldflags(node: Bool) -> String:
+  "-s -w" ++ Bool.pick(String, node, " -linkmode=internal", "")
+    ++ Multi.metadata("client-go/pkg/version") ++ Multi.metadata("component-base/version")
+
+def Multi.compile_env(node: Bool) -> +List<String>:
+  match node:
+    case True{}:
+      ["CGO_ENABLED=1", "CC=zig cc -target aarch64-linux-gnu.2.17", "CGO_CFLAGS=-O2 -g0", "CGO_LDFLAGS=-O2 -g0"]
+    case False{}:
+      ["CGO_ENABLED=0"]
+
+def Multi.role(node: Bool) -> String:
+  Bool.pick(String, node, "node", "control-plane")
+
+def Multi.tool_env(+work: String, +root: String, +path: String, +arch: String, node: Bool) -> +List<String>:
+  target = Bool.pick(+List<String>, String.eq(arch, "native"), [], ["GOOS=linux", "GOARCH=" ++ arch])
+  List.append(&2, String,
+    ["-u", "GOOS", "-u", "GOARCH", "-u", "GOWORK", "-u", "GOEXPERIMENT", "-u", "GOARM64", "-u", "GOAMD64",
+     "-u", "CGO_CPPFLAGS", "-u", "CGO_CXXFLAGS", "-u", "CGO_FFLAGS",
+     "GOENV=off", "GOFLAGS=", "GOTOOLCHAIN=local", "GOPROXY=off", "GOMAXPROCS=2", "GOMEMLIMIT=1450MiB",
+     "GOROOT=" ++ root, "PATH=" ++ root ++ "/bin:" ++ path, "GOCACHE=" ++ work ++ "/objects"],
+    List.append(&2, String, target, Multi.compile_env(node)))
+
+def Multi.build(env: +List<String>, src: String, exe: String, node: Bool) -> +List<String>:
+  List.append(&2, String, env, ["go", "-C", src, "build", "-p", "1", "-mod=vendor", "-buildvcs=false", "-trimpath",
+    "-tags=selinux,notest,grpcnotrace", "-ldflags=" ++ Multi.ldflags(node), "-o", exe, "./cmd/vk8s-multicall"])
+
+def Multi.cache(cache: String, arch: String, expected: String) -> String:
+  cache ++ "/kube-" ++ Multi.version() ++ "-" ++ arch ++ "-" ++ expected
+
+def Multi.path(+cwd: String, +p: String) -> String:
+  Bool.pick(String, String.starts_with(p, "/"), p, cwd ++ "/" ++ p)
+
+def Multi.target(+arch: String) -> Bool:
+  String.eq(arch, "native") || String.eq(arch, "arm64") || String.eq(arch, "amd64")
+
+def Multi.version_args(name: String) -> +List<String>:
+  Bool.pick(+List<String>, String.eq(name, "kubectl"), ["version", "--client"], ["--version"])

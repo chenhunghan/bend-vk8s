@@ -173,7 +173,17 @@ exec unsquashfs "$@"
 
 
 def check_multicall(work):
-    config = runpy.run_path(str(guest / "kube-multicall.py"))
+    # Independent release fixtures. A changed pin must also update this test.
+    config = {
+        "VERSION": "v1.36.6",
+        "COMMANDS": ("kube-apiserver", "kube-controller-manager", "kube-scheduler", "kubectl"),
+        "LINUX_ARM64": "3bd1866d1c706c813bc49a7c34ed8e227067217351f8cab9c0f0d95e9472d2f7",
+        "NODE_COMMANDS": ("kubelet", "kubeadm"),
+        "NODE_LINUX_ARM64": {
+            "0.14.1": "d99737a6fb6ab8fdace9aadc137d1e3e4f7aa989070301a4b6c34e99e488c75c",
+            "0.17.1": "d6891ab0aaa979422807baa575c1f55481912adcc8f39a14b79f1954a4fdd395",
+        },
+    }
     source, out = work / "control inputs", work / "control sets"
     source.mkdir()
     tools = work / "offline"

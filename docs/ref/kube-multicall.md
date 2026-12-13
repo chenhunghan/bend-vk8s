@@ -79,6 +79,18 @@ upstream tree. The build adapts only the package and function names
 of the entry points in a temporary directory. No Kubernetes Go source
 is vendored into vk8s.
 
+The packer compiles `host/multicall.bend` for the build machine.
+`src/guest/multicall.bend` defines the pins, entry transformations,
+command tables and compiler arguments. Bend generates a small Go
+`main` for each role so the Go linker can call the upstream commands
+directly. The guest runs that code inside the Kubernetes executable.
+It needs no separate launcher process or Bend runtime for dispatch.
+
+On macOS ARM64, a clean build with Go 1.26.10 and Zig 0.17.1
+reproduced both Linux ARM64 executable hashes from a491424. Packing
+those files again gave the same XZ sizes in the tables above. The
+builder change preserves the disk savings already measured.
+
 The guest supervisor already supplies the invoked path in argv[0].
 Relative symlinks point at one executable per role. Dispatch by
 basename preserves each command's startup, flags, signals and exit path.
@@ -110,7 +122,7 @@ A mismatched hash aborts the build. Other targets use the bundle as-is.
 
 Zig 0.14.1 and 0.17.1 each have a separate node SHA-256 pin. Each
 clean build on macOS ARM64 matched the earlier executable for its
-toolchain. The pin for each compiler is in `NODE_LINUX_ARM64`.
+toolchain. The pin for each compiler is in `Multi.node_hash`.
 Unrecognized Zig versions leave kubelet and kubeadm separate.
 
 To add another version, check the release binaries' source revisions,
@@ -137,26 +149,30 @@ unsquashfs -lln "$out/node.img" kubeadm
 
 ### Standalone control-plane comparison
 
-Use Python 3.11+, Go 1.26.10, the normal guest packaging tools and the
+Use Bend 2.0.40, a host C compiler, Go 1.26.10, the normal guest packaging tools and the
 v1.36.6 ARM64 inputs from `scripts/guest/fetch-assets.sh`. Start in
 the repository root. Allow space for Go's build cache. The standalone build
 checks the archive hash before extraction and uses upstream's vendored
-dependencies offline. It refuses to overwrite an existing output.
+dependencies offline. It requires a fresh work directory for each target.
+Each directory retains the source, Go cache and command links in `bin/`
+for inspection. Remove the temporary tree after the comparison.
 
 ```sh
 set -eu
 d=$(mktemp -d)
 rev=1b2171b110bb2a2542e1322035c6583ec86eb976
 curl -fsSL "https://codeload.github.com/kubernetes/kubernetes/tar.gz/$rev" -o "$d/src.tgz"
-python3 scripts/guest/kube-multicall.py "$d/src.tgz" "$d/native" --native
-python3 scripts/guest/kube-multicall.py "$d/src.tgz" "$d/combined"
+bend host/multicall.bend -o "$d/multicall"
+"$d/multicall" build native "$d/src.tgz" "$d/native"
+"$d/multicall" build arm64 "$d/src.tgz" "$d/linux"
+combined=$d/linux/bin
 old=out/assets/v1.36.6/bin
-cp "$old/kine" "$old/etcdctl" "$d/combined/"
+cp "$old/kine" "$old/etcdctl" "$combined/"
 export ARCH=arm64 SQFSTAR_PROCESSORS=1
 for codec in zstd xz-1m; do
   for variant in original combined; do
     bin=$old
-    if [ "$variant" = combined ]; then bin=$d/combined; fi
+    if [ "$variant" = combined ]; then bin=$combined; fi
     img=$d/$codec-$variant.img
     VK8S_ROLE_COMPRESSION=$codec bash scripts/guest/mksqfs.sh "$img" "$bin" \
       --entries kube-apiserver kube-controller-manager kube-scheduler kubectl kine etcdctl

@@ -1,0 +1,20 @@
+import Base
+import ../src/guest/multicall.bend as M
+
+def verify(name: String, ok: Bool) -> IO(Unit):
+  IO.print(Bool.pick(String, ok, "PASS ", "FAIL ") ++ name)
+
+def main() -> IO(Unit):
+  do IO<Unit>:
+    +control : String = M.Multi.launcher(False{})
+    +worker : String = M.Multi.launcher(True{})
+    verify("upstream entry retains comments and body", String.eq(
+      M.Multi.adapt("// main\npackage main\n\nfunc main() {\n  run()\n}\n", 2),
+      "// main\npackage entry2\n\nfunc Main() {\n  run()\n}\n"))
+    verify("reject duplicate package", String.is_empty(M.Multi.adapt("package main\npackage main\nfunc main() {\n}\n", 0)))
+    verify("control command order", String.contains(control, "case \"kubectl\": entry3.Main()"))
+    verify("node command order", String.contains(worker, "case \"kubeadm\": entry1.Main()"))
+    verify("role separation", Bool.not(String.contains(control, "kubelet") || String.contains(worker, "kubectl")))
+    verify("unknown invocation exits 64", String.contains(worker, "default: os.Exit(64)"))
+    verify("upstream metadata", String.contains(M.Multi.ldflags(False{}), "k8s.io/client-go/pkg/version.gitMinor=36"))
+    verify("worker uses internal linker", String.contains(M.Multi.ldflags(True{}), "-linkmode=internal"))

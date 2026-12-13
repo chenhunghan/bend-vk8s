@@ -12,6 +12,7 @@
 # usage: mksets.sh ASSETS_BIN OUT_DIR [KUBERNETES_VERSION]
 # build.sh supplies the version and ARCH. Without a version, pack the
 # provided binaries verbatim (also used for offline packaging checks).
+# Versioned builds also need Bend and a host C compiler.
 # Needs python3, sqfstar and unsquashfs (squashfs-tools 4.6+).
 set -euo pipefail
 [ $# = 2 ] || [ $# = 3 ] || { sed -n 's/^# usage: //p' "$0"; exit 2; }
@@ -28,8 +29,8 @@ done
 awk '!/^#/ && NF' "$sets" > "$w/sets"
 if [ -n "$version" ]; then
   # Both roles can share the source archive, compiler and temporary Go cache.
-  python3 "$here/kube-multicall.py" "$out/.kube-cache" "$w/bin" \
-    --guest "$version" --arch "${ARCH:?}" --inputs "$a"
+  bend "$here/../../host/multicall.bend" -o "$w/multicall"
+  "$w/multicall" guest "$version" "${ARCH:?}" "$a" "$out/.kube-cache" "$w/multi.noindex"
 fi
 while read -r s files <&3; do
   # Stream the selected files from the original tree directly to sqfstar.
@@ -42,8 +43,8 @@ while read -r s files <&3; do
     continue
   fi
   src=$a
-  if [ -d "$w/bin/$s" ]; then
-    src=$w/bin/$s
+  if [ -d "$w/multi.noindex/bin/$s" ]; then
+    src=$w/multi.noindex/bin/$s
     # Preserve the command links and stage the rest without modifying
     # the release inputs. Prefer clones on APFS and reflinks on Linux.
     for f in "$@"; do
