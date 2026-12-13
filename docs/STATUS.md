@@ -5,6 +5,10 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+The [macOS layer service](ref/footprint-2026-12-11.md#host-allocator-and-guest-memory-trials-2026-12-13)
+asks the allocator to return unused pages after scheduled cleanup.
+One trial released about 4 MiB. Two more showed no measurable change.
+
 [Zstd level 4](ref/layers-compress.md) saved 1.45 MiB across 28 newly
 written system layers. Layer service CPU through rollout rose from
 1.97 to 2.03 seconds. Old layers retain their original encoding.

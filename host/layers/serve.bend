@@ -13,6 +13,7 @@ import ../../src/layers/tar.bend as T
 import ../../src/guest/plan.bend as PL
 import ./unpack.bend as U
 import ./fill.bend as LF
+import ./fs.bend as FS
 
 # `vk8s layers serve`: the host's layer filler
 # ============================================
@@ -684,6 +685,7 @@ def Ls.gc.loop(n: Nat, +root: String, +every: U32) -> IO(Unit):
     case 1n+p:
       do IO<Unit>:
         Ls.gc.round(root)
+        FS.LayerFs.release_unused()
         IO.sleep(every)
         Ls.gc.loop(p, root, every)
 

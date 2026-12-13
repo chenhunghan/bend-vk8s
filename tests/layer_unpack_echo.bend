@@ -35,6 +35,8 @@ def Lane.said(r: L.LayerFs.Res(Unit)) -> IO(Unit):
 def Lane.check() -> IO(Unit):
   do IO<Unit>:
     r : L.LayerFs.Res(Unit) <- L.LayerFs.make(L.LayerFs.dir(), "/nonexistent-vk8s-layer-test/a/b", [])
+    # A completed IO result must survive a native allocator sweep.
+    L.LayerFs.release_unused()
     Lane.said(r)
 
 def Run.done(r: U.Lu.R(String)) -> IO(Unit):

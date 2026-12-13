@@ -1050,3 +1050,60 @@ scripts/isolated.sh --home "$(mktemp -d)" scripts/bench/lightest.sh vk8s-low-idl
 
 Set CPUS and MEM_MIB to the same values for both profiles when
 comparing with the ordinary vk8s benchmark at matched capacity.
+
+## Host allocator and guest memory trials, 2026-12-13
+
+The layer filler now asks macOS to return unused malloc pages after
+each scheduled garbage collection round. The first round runs after
+one minute and subsequent rounds run hourly. An IO worker calls
+`malloc_zone_pressure_relief(NULL, 0)`. This adds no timer or work to
+individual image pulls. Other platforms and the JavaScript interpreter
+skip the hint.
+
+After cold boots in fresh homes, we read the layer service's physical
+footprint with macOS `footprint`. The amount available to release
+varied. In the first trial the service released one 4,224 KiB large
+allocation. In the next two, its large allocations were already near
+4,224 KiB before the sweep and we saw no further reduction.
+
+| Layer service | At CoreDNS rollout | After the first round |
+| --- | ---: | ---: |
+| Initial trial | 33 MiB | 29 MiB |
+| Layer service only, run 1 | 27 MiB | 27 MiB |
+| Layer service only, run 2 | 25 MiB | 25 MiB |
+
+The initial trial also asked the registry mirror to release memory
+after its own sweeps. Its footprint stayed at 13 MiB. We removed that
+call and retested the layer service alone. Both shorter runs checked
+readiness, 30 pod lists, new pod IPv4 and DNS after the sweep.
+
+### Ten-minute awake measurements
+
+All boots used the small macOS arm64 host, bend-vmm 61be8f9, two
+vCPUs, 2048 MiB, SQLite, GOMAXPROCS=1 and Zstd role disks. We waited
+two minutes after rollout and disabled automatic sleep. The control
+used 07667f7. Each row represents one boot on its own.
+
+| Trial | Physical MiB | CPU, one core | Allocated MiB | Guest Cached KiB | Median time for ten pod lists |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control | 961 | 7.473% | 273.7 | 398,592 | 0.282 s |
+| Guest fault_around_bytes reduced from 65536 to 4096 | 978 | 8.018% | 273.7 | 369,736 | 0.274 s |
+| Initial allocator trial including mirror | 943 | 7.506% | 274.0 | 394,584 | 0.282 s |
+
+The smaller mapping window reduced guest cache while host memory and
+CPU rose. We kept the kernel default. The allocator trial's overall
+18 MiB difference exceeds the measured reduction in the layer service
+and includes variation between boots. The two shorter runs above
+give no evidence of a consistent whole-cluster saving.
+
+### Compressed guest swap
+
+A separate private initramfs enabled a 256 MiB Zstd zram device
+inside one guest after the first 150-second idle window. It requested
+192 MiB of anonymous reclaim once with `swappiness=max`. Immediately
+afterward zram held 190,840,832 original bytes in 37,896,192 bytes
+of memory. By the next probe, 36,157 of 47,301 swapped-out pages
+had been read back. Host physical memory went from 954 MiB before
+the request to 993, 996 and 996 MiB at the ends of the next three
+150-second windows. CPU went from 7.333% to 8.013%, 7.533% and
+7.453% of one core. We left compressed swap out of the guest.

@@ -979,9 +979,34 @@ Term lfs_remove_run(Env e, Term* f, IoWork* w) {
 
 #endif
 
+// The long-lived layer filler can retain malloc arenas after a
+// burst of pulls. Ask Darwin to return unused pages after a sweep. A
+// zone scan can take allocator locks, so run it on an IO worker.
+#ifdef CID(LayerFs.release_unused)
+#ifdef __APPLE__
+#include <malloc/malloc.h>
+static void lfs_release_call(IoWork* w) {
+  malloc_zone_pressure_relief(NULL, 0);
+}
+static Term lfs_release_pack(Env e, IoWork* w) {
+  return term_pak(CID(Unit), 0);
+}
+#endif
+Term lfs_release_run(Env e, Term* f, IoWork* w) {
+#ifdef __APPLE__
+  return io_work(w, lfs_release_call, lfs_release_pack);
+#else
+  return term_pak(CID(Unit), 0);
+#endif
+}
+#endif
+
 // Each effect registers only when the program uses it: an unused def has
 // no id.
 static void __attribute__((constructor)) lfs_use(void) {
+#ifdef CID(LayerFs.release_unused)
+  io_eff(CID(LayerFs.release_unused), lfs_release_run);
+#endif
 #ifdef CID(LayerFs.equal_at)
   io_eff(CID(LayerFs.equal_at), lfs_equal_run);
 #endif

@@ -121,6 +121,11 @@ def LayerFs.new_dir() -> U32:
 def LayerFs.eexist() -> U32:
   17
 
+# Best-effort native allocator cleanup after a store sweep on macOS.
+def LayerFs.release_unused() -> IO(Unit):
+  import "./effs/layer_fs.c"
+  import "./effs/layer_fs.js"
+
 # A nonzero result means the native zstd compressor is available.
 def LayerFs.zstd_ready() -> IO(U32):
   import "./effs/layer_fs.c"
