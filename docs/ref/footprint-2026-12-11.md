@@ -1008,3 +1008,45 @@ lowercase x bytes and a symlink link pointing to f. Every image matched
 the previous writer byte for byte. The large fixture used 12% less CPU.
 The system layers showed little change. These measurements cover image
 creation only and give no evidence of lower steady-state VM usage.
+
+## One vCPU with the watch cache off, 2026-12-13
+
+We reused the small a8d6ecc binary with bend-vmm 61be8f9 and the
+64 KiB XZ role assets from the guest cache trial. The runs used fresh
+homes, one VM at a time, SQLite, Kubernetes v1.36.6, GOMAXPROCS=1
+and no idle sleep. We waited two minutes after CoreDNS rolled out
+and measured ten minutes of awake idle time.
+
+| Configuration | Host physical MiB | One core | Allocated MiB | Median of three batches of ten pod lists |
+| --- | ---: | ---: | ---: | ---: |
+| 2 vCPUs, 2048 MiB, default watch cache | 971 | 7.645% | 258.8 | 0.270 s |
+| 1 vCPU, 1536 MiB, watch cache off | 937 | 5.148% | 258.4 | 0.279 s |
+
+The second run used 29.7% less memory, 46.1% less CPU and 40.4% less
+disk than the original 1,332 MiB, 9.555% and 433.9 MiB baseline.
+It provides half the vCPUs and three quarters of the guest RAM.
+We changed several settings together and ran each configuration once.
+The result gives no estimate of savings at equal capacity. Earlier
+[large LIST trials](footprint-control-plane.md) found slower responses
+and more storage queries with the watch cache off.
+
+Node readiness and CoreDNS rollout completed in 37 seconds. The API
+reported one CPU, with zero watch cache initializations. After sampling,
+the guest had 577,732 KiB available. The private home occupied
+105,424 KiB and the executable and assets another 159,224 KiB.
+The three system pods showed zero restarts. Both readiness probes
+succeeded. A fresh pod got an IPv4 address and resolved the Kubernetes
+service to 10.96.0.1. Cleanup left no test processes.
+
+For follow-up runs, the macOS benchmark accepts the same runtime
+settings as a separate profile. Use a fresh isolated home and point
+VK8S_BIN and VK8S_ASSETS at the intended executable and guest build.
+The asset codec is fixed at build time. The benchmark includes
+additional cold and warm nginx checks after the idle window.
+
+```sh
+scripts/isolated.sh --home "$(mktemp -d)" scripts/bench/lightest.sh vk8s-low-idle 2 10
+```
+
+Set CPUS and MEM_MIB to the same values for both profiles when
+comparing with the ordinary vk8s benchmark at matched capacity.

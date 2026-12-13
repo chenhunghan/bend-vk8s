@@ -16,7 +16,13 @@ cat > "$VK8S_BIN" <<'STUB'
 #!/bin/bash
 echo "$*" >> "$LOG"
 case "$*" in
-  create*) touch "$HOME/running" ;;
+  create*)
+    if [[ $CASE == low ]]; then
+      [[ $VK8S_GOMAXPROCS == 1 && $VK8S_IDLE_SLEEP == 0 ]] || exit 1
+      [[ -z $VK8S_PIN_SERVICES && -z $VK8S_TIMER_SLACK_MS ]] || exit 1
+      [[ $4 == -f ]] && grep -q -- '--watch-cache=false' "$5" || exit 1
+    fi
+    touch "$HOME/running" ;;
   delete*) unlink "$HOME/running" ;;
   *'get nodes'*) echo 'bl   Ready   control-plane' ;;
   *'get deploy'*) echo 1 ;;
@@ -67,5 +73,16 @@ for CASE in dirty missing changed good; do
     grep -qx 'cache stop' "$LOG"
     [[ ! -e $dir/running ]]
   fi
+done
+export CASE=low VK8S_PIN_SERVICES=1 VK8S_TIMER_SLACK_MS=5
+unset CPUS MEM_MIB
+for size in 1,1536 2,2048; do
+  if [[ $size == 2,2048 ]]; then export CPUS=2 MEM_MIB=2048; fi
+  : > "$LOG"
+  scripts/isolated.sh --home "$tmp/low-$size" bash scripts/bench/lightest.sh vk8s-low-idle 0 1 > "$tmp/csv"
+  grep -q "^vk8s-low-idle,$size,fixture," "$tmp/csv"
+  grep -Fxq "create bl --connect=false -f docs/examples/low-idle-cpu.yaml --cpus ${size%,*} --memory ${size#*,}" "$LOG"
+  grep -qx 'delete bl' "$LOG"
+  grep -qx 'cache stop' "$LOG"
 done
 echo 'PASS isolated footprint benchmark'

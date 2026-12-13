@@ -3,11 +3,14 @@
 # (docs/GOAL.md section 10, "Measure against lima"; docs/ref/bench-plan.md
 # product lane, scenarios 1, 2, 3 and 8).
 #   scripts/bench/lightest.sh TOOL [SETTLE_MIN=10] [MEASURE_MIN=10]
-#   TOOL: vk8s | vk8s-container | lima-k3s (lima's own template, the
+#   TOOL: vk8s | vk8s-container | vk8s-low-idle | lima-k3s (lima's own template, the
 #   shipped default) | lima-k3s-tuned (scripts/bench/lima-k3s-tuned.yaml)
 #   | kiac-k3s
 #   CPUS, MEM_MIB (env): node size for the matched-capacity profile; unset
-#   is the tool's shipped default.
+#   is the tool's shipped default except for vk8s-low-idle. That profile
+#   defaults to one vCPU and 1536 MiB, limits Go parallelism to one
+#   and disables the API watch cache. Use the same guest assets for
+#   both vk8s runs to isolate runtime changes.
 # For vk8s use VK8S_ASSETS=/absolute/guest/build scripts/isolated.sh
 # --home /fresh/directory scripts/bench/lightest.sh vk8s
 # Disk includes the private executable and the single-node guest assets.
@@ -41,7 +44,12 @@ now() { perl -MTime::HiRes=time -e 'printf "%d\n", time*1000'; }
 secs() { echo "scale=1; ($2 - $1) / 1000" | bc; }
 
 case $tool in
-  vk8s|vk8s-container)
+  vk8s|vk8s-container|vk8s-low-idle)
+    if [[ $tool == vk8s-low-idle ]]; then
+      : "${CPUS:=1}" "${MEM_MIB:=1536}"
+      export VK8S_GOMAXPROCS=1
+      unset VK8S_PIN_SERVICES VK8S_TIMER_SLACK_MS
+    fi
     # Never reset the caller's cache or signal another copy of vk8s.
     state=$HOME/.vk8s
     if [[ -z ${VK8S_ISOLATED_FROM:-} || $HOME == "$VK8S_ISOLATED_FROM" ||
@@ -67,9 +75,14 @@ case $tool in
     limited() { perl -e 'alarm shift; exec @ARGV or die $!' "$@"; }
     k() { limited 140 "$v" connect "$name" -- kubectl --request-timeout=125s "$@"; }
     create() {
-      local f=
-      [ "$tool" = vk8s-container ] && f="--backend container"
-      limited 600 "$v" create "$name" --connect=false $f ${CPUS:+--cpus $CPUS} ${MEM_MIB:+--memory $MEM_MIB}
+      local -a args=(create "$name" --connect=false)
+      case $tool in
+        vk8s-container) args+=(--backend container) ;;
+        vk8s-low-idle) args+=(-f docs/examples/low-idle-cpu.yaml) ;;
+      esac
+      [[ -z ${CPUS:-} ]] || args+=(--cpus "$CPUS")
+      [[ -z ${MEM_MIB:-} ]] || args+=(--memory "$MEM_MIB")
+      limited 600 "$v" "${args[@]}"
     }
     delete() { limited 90 "$v" delete "$name"; }
     reset() { :; }

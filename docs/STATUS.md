@@ -5,6 +5,11 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+With [one vCPU and the watch cache off](ref/footprint-2026-12-11.md#one-vcpu-with-the-watch-cache-off-2026-12-13),
+a 1536 MiB guest used 937 MiB of physical memory, 5.148% of one core
+and 258.4 MiB of disk. This profile reduces node capacity and can slow
+large LIST requests. The benchmark calls it `vk8s-low-idle`.
+
 The [layer metadata writer](ref/footprint-2026-12-11.md#layer-metadata-writer-2026-12-13)
 used 12% less CPU to pack 32,000 entries. The 28 system layers showed
 less than 1% change in CPU time and produced byte-identical images.

@@ -251,6 +251,20 @@ compete for one CPU under load, so leave pinning off for busy clusters.
 Both settings default to off. Set them again on later cold boots.
 Waking a sleeping VM retains its existing settings.
 
+For a small cluster that rarely lists many objects, you can also turn off
+the API server's watch cache and run the entire VM on one vCPU. From the
+repository root, run
+
+```sh
+VK8S_GOMAXPROCS=1 vk8s create small --cpus 1 --memory 1536 --connect=false -f docs/examples/low-idle-cpu.yaml
+```
+
+Watches still work. Large LIST requests can take longer and make more
+database queries. All pods share the single CPU with the control plane.
+In [one ten-minute awake trial](docs/ref/footprint-2026-12-11.md#one-vcpu-with-the-watch-cache-off-2026-12-13)
+this used 5.148% of one core and 937 MiB of host physical memory. The
+trial used a size-optimized build with 64 KiB XZ role disks.
+
 ## Sleep when idle
 
 A cluster sleeps after 15 minutes with no Kubernetes API use
