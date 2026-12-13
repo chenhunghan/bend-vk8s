@@ -10,7 +10,7 @@ We measured all four vk8s processes over ten awake minutes after the
 two-minute settle. The baseline uses the two original release runs
 representing main at 75863d7.
 
-| Metric | Release | Current | Reduction | 80% target |
+| Metric | Baseline at 75863d7 | Measured at 82c372d | Reduction | 80% target |
 | --- | ---: | ---: | ---: | ---: |
 | Host physical memory, MiB | 1,318.5 | 1,233 | 6.5% | 263.7 |
 | CPU, % of one core | 8.7595 | 7.278 | 16.9% | 1.7519 |
@@ -522,7 +522,7 @@ with `F_NODIRECT` so small unaligned writes can still be buffered.
 It still syncs the completed image before publication. Pack reads use
 `F_NOCACHE` on regular files. These hints apply to individual open
 descriptors. They leave unrelated files and pre-existing cached data
-alone. The Linux cache policy is unchanged.
+alone.
 
 An offline APFS test on the ARM64 Mac used the 28 v1.36.6 system layer
 tars. We compiled the same saved Bend image writer with each version
@@ -548,6 +548,24 @@ cannot be subtracted from the physical process footprint in the awake
 benchmark. Reading from storage took longer and repeated reads can
 cost more. Elapsed times include process launches and exclude downloads
 and tar decompression. No VM was involved.
+
+## Linux host file cache for shared layers
+
+The default Linux writer asks the kernel to release clean pages from
+each new layer with `POSIX_FADV_DONTNEED` after a successful sync and
+before publication. The request is advisory. Repeated reads may cost
+more storage I/O.
+
+On glibc builds with `preadv2`, the VMM requests `RWF_DONTCACHE` when
+reading regular files through the layer pack. A kernel or filesystem
+that rejects the hint gets a normal read immediately. Subsequent reads
+skip the hint until the file is reopened. Ordinary disk and shared
+filesystem requests keep their existing cache behavior.
+
+The offline tests exercise rejection and reopening with simulated
+system calls. The Linux ARM64 and x86-64 builds of the host runtime
+both emitted the two calls, and the I/O test linked for both targets.
+No live Linux cache or whole-cluster reduction has been measured here.
 
 ## Repeating the default benchmark
 

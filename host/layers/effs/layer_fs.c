@@ -738,6 +738,10 @@ Term lfs_copy_at_run(Env e, Term* f, IoWork* w) {
 static void lfs_sync_file_call(IoWork* w) {
   LfsJob* j = (LfsJob*)w->data;
   j->code = lfs_sync(j->dst);
+#if defined(__linux__) && defined(POSIX_FADV_DONTNEED)
+  // Only the newly written layer, after sync and before publication.
+  if (!j->code) (void)posix_fadvise(j->dst, 0, 0, POSIX_FADV_DONTNEED);
+#endif
 }
 
 static Term lfs_sync_file_pack(Env e, IoWork* w) {

@@ -38,5 +38,5 @@ bend-vmm commits 4d4569ecc6f3bbfdf54957144ab560c07c855e86 and
 The sparse snapshot writer backport and its test derive from bend-vmm commits
 327d16d7b0c0441ca97118d73744cd9914736535, 9c7935b94a4f46e73da4be837d67f6f48e34b963
 and 721ec17a64bdfc35e31259780046d63e9b5ef726 under the same license.
-The macOS pack read hint adapts bend-vmm commit
+The macOS and Linux pack read hints adapt bend-vmm commit
 4c07f9db7b4f3c41fa9830fe4a69228a7d2e1570 under the same license.
