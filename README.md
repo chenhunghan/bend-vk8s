@@ -560,7 +560,8 @@ vCPU wait, disk I/O and balloon memory fixes to the pinned VMM.
 Check these integrations without starting a VM by running
 `python3 tests/vcpu_wait.py`, `python3 tests/disk_iov.py`,
 `python3 tests/ram_release.py` and `python3 tests/ram_settle.py`.
-Run `python3 tests/compact_mac.py` and `python3 tests/compact_guest.py`
+Run `python3 tests/io_wait.py`, `python3 tests/compact_mac.py`
+and `python3 tests/compact_guest.py`
 when changing compilers. The Linux tests need Zig. For a single-unit
 build with normal unwind tables, set `VK8S_SMALL_BUILD=0`.
 

@@ -158,8 +158,34 @@ def split_lan_storage(part):
     return re.sub(r"\bhvf_lan\.(fd|wake)\b", r"hvf_lan_io.\1", part)
 
 
+def compact_io_wait(part):
+    """Keep small select sets on the stack and avoid requeuing idle waiters."""
+    first = part.find("static void io_wait(Env e, bool block) {")
+    if first < 0:
+        return part
+    last = part.find("\n}\n", first) + 3
+    wait = part[first:last]
+    if hashlib.sha256(wait.encode()).hexdigest() != (
+            "0cf70a93ae2c92663c5ae612f37d78b1df4642bcb44ede8258f40ba40ff5e9ac"):
+        return part  # Other runtime versions keep their own poller.
+    wait = wait.replace("u8* set = io_mem(calloc(2, len));", """u64 local[32];
+  u8* set = 2 * len <= sizeof local ? memset(local, 0, 2 * len)
+                                    : io_mem(calloc(2, len));""")
+    wait = wait.replace("u64 tick = io_tick();", "u64 tick = soon && block ? io_tick() : 0;")
+    wait = wait.replace("if (select(", "int ready = select(").replace(
+        "&tv) < 0) {", "&tv);\n  if (ready < 0) {")
+    # The worker pipe is private to the poller. Recheck the earliest
+    # deadline after handling its completions, which can run callbacks.
+    wait = wait.replace("io_take(e);", "io_take(e);\n    ready--;").replace(
+        "u64     now  = io_tick();", """u64 deadline = io_park ? io_park->next->time : 0;
+  u64 now = deadline ? io_tick() : 0;
+  if (ready <= 0 && (!deadline || deadline > now)) goto cleanup;""")
+    wait = wait.replace("  free(set);", "cleanup:\n  if (set != (u8*)local) free(set);")
+    return part[:first] + wait + part[last:]
+
+
 def host_runtime(part):
-    return split_lan_storage(backport_vmm(pack_static(part)))
+    return compact_io_wait(split_lan_storage(backport_vmm(pack_static(part))))
 
 
 def build(source, output, verify=False, parts=MAC_PARTS):
@@ -198,7 +224,7 @@ def linux(source, output, target, parts, *, host=False, include=None, verify=Fal
         for n, part in enumerate(split(Path(source).read_text(), parts)):
             path = Path(tmp) / f"part{n}.c"
             if n == 0:
-                part = host_runtime(part) if host else pack_static(part)
+                part = host_runtime(part) if host else compact_io_wait(pack_static(part))
             path.write_text(part)
             obj = path.with_suffix(".o")
             # Keep __FILE__ independent of the random staging directory.

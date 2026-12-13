@@ -452,6 +452,33 @@ fragmented case took longer with the new bookkeeping. The simulated
 settling calls dropped from one per adjacent report or 32 per fragmented
 report to zero. The timing excludes the cost of real settling calls. Whole-cluster memory and CPU effects remain unmeasured.
 
+## Event loop after the last complete measurement
+
+The default host and guest builds use 256 bytes of stack space for
+the read and write sets when the highest file descriptor is below
+1,024. Larger sets still use the heap. After handling worker completions,
+the poller skips rebuilding the waiting queue if no other descriptors
+are ready and no deadline has expired. The build checks the SHA-256
+of Bend 2.0.40's generated wait function and leaves other versions alone.
+Run `python3 tests/io_wait.py` for the queue and descriptor boundary tests.
+
+An offline macOS ARM64 test compiled the generated poller with Clang
+`-Oz`. Each sample ran 200,000 nonblocking polls with all waiters
+listening to the same pipe. The pipe was either empty or continuously
+readable. Ready waiters were put back on the queue after each poll.
+These are median process CPU times over eight samples per version.
+
+| Waiters | Empty, previous ms | Empty, revised ms | Ready, previous ms | Ready, revised ms |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 50.48 | 44.73 | 47.80 | 45.98 |
+| 8 | 52.47 | 45.37 | 57.35 | 47.85 |
+| 64 | 104.63 | 78.86 | 113.38 | 107.71 |
+
+Across the six cases the poller made zero heap allocations for descriptor
+sets, down from 1.2 million. This measures the cost of polling. The test
+does not establish how often an idle cluster polls or how much memory
+it retains. The guest change requires newly published assets.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run
