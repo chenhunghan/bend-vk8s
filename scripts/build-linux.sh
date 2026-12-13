@@ -11,7 +11,8 @@
 # The last line on stderr says which toolchain built the binary.
 #   scripts/build-linux.sh [out/vk8s] [aarch64|x86_64]
 #   VK8S_LOCAL_VMM=../bend-vmm uses a local checkout for development.
-#   VK8S_KEEP_SYMBOLS=1 retains compiler defaults for debugging.
+#   VK8S_SMALL_BUILD=0 keeps the single-unit -O2 build.
+#   VK8S_KEEP_SYMBOLS=1 retains that build's compiler defaults for debugging.
 #   VK8S_CC=zig or VK8S_CC=clang forces one; VK8S_GLIBC sets the floor.
 #   No build links libX11: scripts/x11-lazy.sh (from bend-vmm) makes Xlib
 #   load at run time, so the binary starts on a headless server.
@@ -37,10 +38,12 @@ tmp="$out.new"
 "${compiler[@]}" -o "$c" > "$log" 2>&1 || { cat "$log" >&2; exit 1; }
 [ -s "$c" ] || { echo "build-linux: bend wrote no C to $c" >&2; cat "$log" >&2; exit 1; }
 how=
-# The C of the whole host is one file and its -O2 compile holds about 17 GB.
+compact=${VK8S_SMALL_BUILD:-1}
+if [ "${VK8S_KEEP_SYMBOLS:-0}" = 1 ]; then compact=0; fi
+# Only the single-unit -O2 compile needs about 17 GB.
 # GitHub's 16 GB runners end it now and then (exit 137, runs 45750384951
 # and 45771388447), so there the build has 8 GB more swap while it runs.
-if [ "${GITHUB_ACTIONS:-}" = true ] && [ ! -e /vk8s-build.swap ]; then
+if [ "$compact" != 1 ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ ! -e /vk8s-build.swap ]; then
   sudo sh -c 'fallocate -l 8G /vk8s-build.swap && chmod 600 /vk8s-build.swap && mkswap /vk8s-build.swap >/dev/null && swapon /vk8s-build.swap' \
     || echo "build-linux: no extra swap (the compile may run out of memory)" >&2
   free -m >&2 || true
@@ -51,22 +54,30 @@ fi
 # binary starts on a server without libX11. `bend -o` links -lX11, so it is
 # not used; zig's glibc target sees only X11's system headers.
 CC=${CC:-$(command -v clang || command -v cc)} scripts/x11-lazy.sh "$c"
-# Zig otherwise emits debug info even at -O2. Skip generating it and
-# strip at link time so cross builds need no target-specific strip tool.
-# VK8S_SMALL_BUILD=1 trades compiler inlining for smaller binaries.
-opt=-O2
-if [ "${VK8S_SMALL_BUILD:-0}" = 1 ]; then opt=-Oz; fi
-opts=("$opt" -w)
-if [ "${VK8S_KEEP_SYMBOLS:-0}" != 1 ]; then opts+=(-g0 -s); fi
-libs=(-lm -ldl -lpthread)
-xinc=$(dirname "$out")/x11-include
-if [ -d /usr/include/X11 ]; then mkdir -p "$xinc"; ln -sfn /usr/include/X11 "$xinc/X11"; libs=(-I"$xinc" "${libs[@]}"); fi
+xinc=
+if [ -d /usr/include/X11 ]; then
+  xinc=$(dirname "$out")/x11-include
+  mkdir -p "$xinc"
+  ln -sfn /usr/include/X11 "$xinc/X11"
+fi
+compile_linux_host() {
+  local target=$1
+  if [ "$compact" = 1 ]; then
+    python3 scripts/compact-bend.py --linux "$c" "$tmp" "$target" "$xinc"
+  else
+    local cc=(clang) opts=(-O2 -w)
+    if [ "$target" != native ]; then cc=(zig cc -target "$target"); fi
+    if [ "${VK8S_KEEP_SYMBOLS:-0}" != 1 ]; then opts+=(-g0 -s); fi
+    if [ -n "$xinc" ]; then opts+=(-I"$xinc"); fi
+    "${cc[@]}" "${opts[@]}" "$c" -lm -ldl -lpthread -o "$tmp"
+  fi
+}
 if [ -z "$how" ] && [ "$want" != clang ]; then
   # zig with a 2.34 floor lacks arc4random_buf (glibc 2.36); use 2.36 unless set
   glibc=${VK8S_GLIBC:-2.36}
   if ! command -v zig >/dev/null 2>&1; then
     echo "build-linux: zig not found" >&2
-  elif zig cc -target "$arch-linux-gnu.$glibc" "${opts[@]}" "$c" "${libs[@]}" -o "$tmp" > "$log" 2>&1; then
+  elif compile_linux_host "$arch-linux-gnu.$glibc" > "$log" 2>&1; then
     how="zig cc -target $arch-linux-gnu.$glibc"
   else
     echo "build-linux: zig cc -target $arch-linux-gnu.$glibc failed:" >&2
@@ -74,9 +85,9 @@ if [ -z "$how" ] && [ "$want" != clang ]; then
   fi
 fi
 if [ -z "$how" ] && [ "$want" != zig ]; then
-  if [ "$arch" != "$here" ]; then
+  if [ "$arch" != "$here" ] || [ "$(uname -s)" != Linux ]; then
     echo "build-linux: no native fallback for $arch on $here" >&2
-  elif clang "${opts[@]}" "$c" "${libs[@]}" -o "$tmp" > "$log" 2>&1; then
+  elif compile_linux_host native > "$log" 2>&1; then
     how="native clang ($(clang --version | head -1); glibc floor of this host)"
   else
     echo "build-linux: native clang failed:" >&2
@@ -84,12 +95,15 @@ if [ -z "$how" ] && [ "$want" != zig ]; then
   fi
 fi
 [ -n "$how" ] || exit 1
-if true; then
-  if readelf -d "$tmp" 2>/dev/null | grep -q 'libX11'; then
+if [ "$compact" = 1 ]; then how="$how, compact"; fi
+reader=$(command -v readelf || command -v llvm-readelf || true)
+if [ -n "$reader" ]; then
+  dynamic=$("$reader" -d "$tmp")
+  if grep -q 'libX11' <<<"$dynamic"; then
     echo "build-linux: headless build still needs libX11" >&2; exit 1
   fi
-  how="$how, libX11 loaded at run time"
 fi
+how="$how, libX11 loaded at run time"
 mv -f "$tmp" "$out"
 rm -f "$log"
 echo "build-linux: $out ($arch) built with $how" >&2

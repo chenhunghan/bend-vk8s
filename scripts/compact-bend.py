@@ -9,6 +9,7 @@ import tempfile
 
 MAC_PARTS = 5
 GUEST_PARTS = 20
+LINUX_PARTS = 32
 
 
 def split(source, parts=MAC_PARTS):
@@ -139,21 +140,27 @@ def build(source, output, verify=False, parts=MAC_PARTS):
                         *objects, "-lpthread", "-lm", "-o", output], check=True)
 
 
-def guest(source, output, target, verify=False):
+def linux(source, output, target, parts, *, host=False, include=None, verify=False):
     # Zig 0.17.1 maps -Oz to -Os. Forward -Oz to Clang as well.
     # This is generated C without exception handlers. The single-unit
     # build retains the normal unwind tables for debugging.
-    cc = ["zig", "cc", "-target", target]
+    cc = ["clang"] if target == "native" else ["zig", "cc", "-target", target]
     flags = ["-Oz", "-Xclang", "-Oz", "-Xclang", "-clear-ast-before-backend",
              "-fno-asynchronous-unwind-tables",
              "-fno-unwind-tables", "-ffunction-sections", "-fdata-sections", "-w"]
+    if include:
+        flags.extend(["-I", str(Path(include).resolve())])
     if verify:
         flags.append("-DVK8S_VERIFY_STATIC")
-    with tempfile.TemporaryDirectory(prefix="vk8s-guest-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="vk8s-linux-") as tmp:
         objects = []
-        for n, part in enumerate(split(Path(source).read_text(), GUEST_PARTS)):
+        for n, part in enumerate(split(Path(source).read_text(), parts)):
             path = Path(tmp) / f"part{n}.c"
-            path.write_text(pack_static(part) if n == 0 else part)
+            if n == 0:
+                part = pack_static(part)
+                if host:
+                    part = split_lan_storage(part)
+            path.write_text(part)
             obj = path.with_suffix(".o")
             # Keep __FILE__ independent of the random staging directory.
             subprocess.run([*cc, *flags, "-c", path.name, "-o", obj.name],
@@ -164,8 +171,18 @@ def guest(source, output, target, verify=False):
                         "-lm", "-ldl", "-lpthread", "-o", output], check=True)
 
 
+def guest(source, output, target, verify=False):
+    linux(source, output, target, GUEST_PARTS, verify=verify)
+
+
+def linux_host(source, output, target, include=None, verify=False):
+    linux(source, output, target, LINUX_PARTS, host=True, include=include, verify=verify)
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--guest"]:
         guest(*sys.argv[2:])
+    elif sys.argv[1:2] == ["--linux"]:
+        linux_host(*sys.argv[2:])
     else:
         build(*sys.argv[1:])

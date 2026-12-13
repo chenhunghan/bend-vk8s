@@ -314,6 +314,40 @@ uses saved generated code and excludes subsequent guest source changes.
 The live table above still includes the published guest. The compact
 guest has yet to boot in a VM or ship in a release.
 
+## Compact Linux host build
+
+The default Linux host build uses 32 serial compilations with Clang
+`-Oz`, packed static data and separate storage for LAN buffers. It
+skips the extra 8 GiB swap file used by the single-unit CI recipe.
+Use `VK8S_SMALL_BUILD=0` for the previous single-unit build or
+`VK8S_KEEP_SYMBOLS=1` for that build with symbols. Both retain normal
+unwind tables for debugging.
+
+The published ARM64 and x86-64 binaries came from `v1.36.6-0c159773`
+and `v1.36.6-fe20fbe1` respectively. We checked them against their
+release SHA256SUMS. Both contain debug information. The stripped column
+uses `llvm-strip --strip-all` on those same files to separate out
+the savings already available from removing symbols.
+
+| Architecture | Published bytes | Stripped bytes | Compact bytes | Reduction from stripped |
+| --- | ---: | ---: | ---: | ---: |
+| ARM64 | 139,094,656 | 12,716,736 | 5,690,552 | 55.3% |
+| x86-64 | 154,128,344 | 14,525,872 | 8,970,688 | 38.2% |
+
+The compact column uses Zig 0.17.1 and the saved host C from the
+82c372d benchmark with the pinned VMM. We applied the Linux X11 rewrite
+before compiling. The ARM64 build script reproduced the helper's binary
+byte for byte. Peak sampled compiler RSS was 954,688 KiB for ARM64 and
+858,112 KiB for x86-64, excluding Bend C emission. Both ELF files
+require only libc at startup and the newest imported glibc symbol
+version was 2.36. We repeated the link with CI's Zig 0.14.1. The
+ARM64 executable occupied 5,657,928 bytes and the x86-64 executable
+occupied 8,987,072 bytes, with the same dependencies and glibc floor.
+
+These are offline executable sizes across revisions. The Linux hosts
+were cross-compiled on macOS and have yet to run on Linux. No savings
+from this table enter the macOS cluster measurements.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run

@@ -193,7 +193,8 @@ The macOS build defaults to `-Oz` and splits Bend 2.0.40's CPU
 dispatch functions across five serial clang jobs. The guest now uses
 twenty serial Zig jobs with Clang `-Oz` and packed static data. See the
 [offline guest comparison](ref/production-footprint.md#compact-guest-build).
-Linux host builds still require `VK8S_SMALL_BUILD=1` to try `-Oz`.
+The [Linux host build](ref/production-footprint.md#compact-linux-host-build)
+uses 32 parts by default and skips the 8 GiB CI swap file.
 The split depends on the generated C layout. Run `python3 tests/compact_mac.py`
 and `python3 tests/compact_guest.py` when changing Bend versions.
 The [December 12 measurements](ref/footprint-2026-12-11.md#size-optimized-build-with-local-bend-vmm)
