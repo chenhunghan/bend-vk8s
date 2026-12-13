@@ -44,10 +44,10 @@ helpers = r"""
 static _Atomic int saves, gate_hook, parked_guest;
 static _Thread_local int main_clock;
 static uint64_t now;
-static int spins;
+static int spins, clock_reads, pipe_reads;
 
 static uint64_t hvf_ns(void) {
-  if (main_clock) return now;
+  if (main_clock) { clock_reads++; return now; }
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
   return t.tv_sec * 1000000000ull + t.tv_nsec;
@@ -103,6 +103,11 @@ static Term io_wait_on(IoWork* w, int fd, int events, int timeout, Term (*cb)(En
   return 0;
 }
 static u64 hvf_u64(Term a, Term b) { return a << 32 | b; }
+static ssize_t counted_read(int fd, void* buf, size_t n) {
+  pipe_reads++;
+  return read(fd, buf, n);
+}
+#define read counted_read
 """
 worker = section("static void* hvf_thread(", "// Effects")
 assert "pthread_cond_timedwait" not in worker
@@ -111,7 +116,7 @@ test = r"""
 static IoWork job;
 static Term post(int op) {
   Term args[] = {0, op, 0, 0, 0, 0};
-  spins = 0;
+  spins = clock_reads = 0;
   return hvf_vcpu_run(0, args, &job);
 }
 static void finish(Term result) {
@@ -126,6 +131,17 @@ int main(void) {
   alarm(4);
   main_clock = 1;
   HvfCpu* c = hvf_cpus;
+  // A stale notification must rearm the wait. Short reads do not need
+  // an extra syscall. More than one buffer of notifications drains too.
+  assert(pipe(c->pipe) == 0);
+  assert(fcntl(c->pipe[0], F_SETFL, O_NONBLOCK) == 0);
+  char stale[17] = {0};
+  assert(write(c->pipe[1], stale, 1) == 1);
+  assert(!hvf_vcpu_more(0, &job) && pipe_reads == 1);
+  assert(write(c->pipe[1], stale, sizeof stale) == sizeof stale);
+  assert(!hvf_vcpu_more(0, &job) && pipe_reads == 3);
+  close(c->pipe[0]);
+  close(c->pipe[1]);
   c->created = 1;
   // Notification present before the worker starts to wait.
   c->save_pending = 1;
@@ -137,21 +153,33 @@ int main(void) {
   pthread_mutex_unlock(&c->mu);
   snapshot();
   assert(saves == 2);
-  // Long reply, unrelated register request, another run, then fast run.
+  // Long reply, unrelated register requests and two stages of recovery.
   parked_guest = 1;
   Term t = post(OP_RUN);
-  assert(!t && spins == 40);
+  assert(!t && spins == 40 && clock_reads == 6);
   now += 1000000;
   parked_guest = 0;
   finish(t);
   finish(post(OP_GET_REG));
-  assert(c->slow_run);
+  assert(c->slow_run == 2);
   parked_guest = 1;
   t = post(OP_RUN);
-  assert(!t && spins == 0);
+  assert(!t && spins == 0 && clock_reads == 1);
+  parked_guest = 0;
+  finish(t);
+  finish(post(OP_GET_REG));
+  assert(c->slow_run == 1);
+  parked_guest = 1;
+  t = post(OP_RUN);
+  assert(!t && spins == 8 && clock_reads == 2);
   parked_guest = 0;
   finish(t);
   assert(!c->slow_run);
+  parked_guest = 1;
+  t = post(OP_RUN);
+  assert(!t && spins == 40 && clock_reads == 6);
+  parked_guest = 0;
+  finish(t);
   // A paused worker must handle a missed broadcast as well as a fresh one.
   pthread_mutex_lock(&hvf_gate_mu);
   hvf_paused = 1;

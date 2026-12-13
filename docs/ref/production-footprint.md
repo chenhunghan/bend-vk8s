@@ -383,14 +383,37 @@ to a pin with the fix.
 
 Idle vCPU workers now wait for a request or a snapshot notification.
 Previously each idle worker woke every 20 ms. After a run takes at least
-200 µs, the next run skips the usual 40 µs spin. Short replies restore
-spinning. To keep register requests fast, the backport leaves the original
-request fields in place, reads the previous run's history before publishing
-the request and stores a timestamp only when waiting on the pipe.
+200 µs, the next run skips the usual 40 µs spin. The host now resumes
+spinning in two steps. One short reply allows 8 µs on the next run,
+and two consecutive short replies restore 40 µs. A register operation
+always uses the normal budget and leaves the run history alone.
+
+Both threads check for a reply or request on every spin and sample
+the clock every eight probes. The event loop stops draining the wakeup
+pipe after a short read. New notifications still make it readable.
 
 `python3 tests/vcpu_wait.py` exercises the generated worker with simulated
-guest replies, including a snapshot arriving between checks. This test
-cannot measure Kubernetes CPU use. The table above predates this change.
+guest replies, including a snapshot arriving between checks. The tests
+also count clock and pipe reads and verify stale notification handling.
+
+An offline macOS ARM64 comparison used the same worker, real clock,
+condition variable and pipe with a simulated guest. The control was
+8fb2df1, which already skipped spinning immediately after a long run.
+Delayed replies requested a 1 ms sleep. We alternated order over ten
+pairs and report median process CPU and elapsed time per batch.
+
+| Requests | CPU before → after, ms | Elapsed before → after, ms |
+| --- | ---: | ---: |
+| 250,000 register reads | 119.6 → 67.0 | 61.8 → 36.5 |
+| 250,000 immediate runs | 172.3 → 136.0 | 90.4 → 68.5 |
+| 800 runs alternating immediate and delayed | 34.3 → 22.0 | 610.6 → 610.9 |
+| 400 delayed runs | 10.9 → 13.5 | 604.6 → 603.5 |
+
+Delayed runs alone cost more CPU in the short test. In a separate
+eight-pair check with 1,200 delayed runs per batch, median CPU was
+29.5 ms before and 29.8 ms after. Scheduling noise affects these
+timings. No hypervisor or Kubernetes process was running. The complete
+cluster measurements above predate both changes.
 
 ## Disk I/O after the last complete measurement
 
