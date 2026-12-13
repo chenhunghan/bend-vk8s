@@ -6,9 +6,11 @@ conformance archive. Known divergences from vcluster are listed at the end.
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
-for the 80% target. A single fresh run at d10cfd2 used 1,229 MiB
-physical memory, 7.246% of one core and 307.95 MiB allocated disk.
-The VM accounted for 1,194 MiB and 43.45 of 43.48 CPU seconds.
+for the 80% target. One fresh run with the updated layer writer used
+1,227 MiB physical memory, 7.151% of one core and 308.34 MiB allocated
+disk. The VM accounted for 1,192 MiB and 42.88 of 42.91 CPU seconds.
+In [offline comparisons](ref/layers-compress.md), the writer used
+33% less CPU and 15% less peak RSS to produce the same 28 images.
 
 The [ARM64 v1.36.6 guest build](ref/kube-multicall.md) now combines
 six commands into two executables with Zig 0.14.1 or 0.17.1. Bend generates

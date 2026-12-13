@@ -43,6 +43,10 @@ refilled it every run) overloaded that agent and hung the Mac twice
   character device 0:0, overlayfs's whiteout) and opaque directories
   (xattr trusted.overlay.opaque=y). bend-vmm's .bend-meta share mode is
   no longer needed for layers.
+- The image writer starts with `Tar.image_start()`. It uses exact guest
+  paths for hard links and implicit directories. Only the directory
+  unpacker uses `Tar.start()` and tracks folded host names. Both check
+  parent types, duplicate paths and hard link targets.
 - The writer (pure, src/layers/sqfs.bend): the tar entries (Tar.plan's
   Ent list, tar order) and, for each regular file, where its data went in
   the image become the inode table, the directory table, the id table and

@@ -399,3 +399,26 @@ law layers_tar.skip_checksum:
   for c: U32
   for +tail: +List<U32>
   {T.Tar.sum.before(0n, c <> 0 <> 0 <> 0 <> 0 <> 0 <> 0 <> 0 <> tail, 256) == T.Tar.sum(tail, 256) : U32}
+
+# Proposed: POSIX tar octal fields stop at the specified width. Padding
+# is allowed at the ends. A size of 040000000000 octal is 2^32 bytes.
+law layers_tar.oct_width:
+  for tail: +List<U32>
+  {T.Tar.oct32(4n, 32 <> 55 <> 53 <> 0 <> tail) == Some{61} : Maybe<&2, U32>}
+
+law layers_tar.oct_interior:
+  {T.Tar.oct32(4n, [48, 0, 49, 32]) == None{} : Maybe<&2, U32>}
+
+law layers_tar.oct_size:
+  {T.Tar.oct(12n, [52, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 0]) == Some{N.Size{1, 0}} : Maybe<&2, N.Size>}
+
+law layers_tar.oct_overflow:
+  {T.Tar.oct32(12n, [52, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 0]) == None{} : Maybe<&2, U32>}
+
+# An image has no host filename restrictions. Implicit directories
+# preserve every component without changing the node index.
+law layers_tar.image_name:
+  for +nodes: Map<&2, Maybe<&2, T.Node>>
+  for dir: String
+  for +name: String
+  {T.Tar.assign(T.ImageNs{nodes}, dir, name) == T.Named{T.ImageNs{nodes}, name} : T.Named}

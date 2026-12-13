@@ -275,37 +275,29 @@ def Ty.linkable(t: Ty) -> Bool:
 # Numbers
 # -------
 
-def Tar.ltrim.put(skip: Bool, c: U32, t: +List<U32>, rest: +List<U32>) -> +List<U32>:
-  match skip:
-    case True{}:
-      rest
-    case False{}:
-      Con{c, t}
+# A tar field has at most 12 octal digits, or 36 bits. Read directly
+# from the header, stopping at its field boundary. NUL and space may
+# pad either end. After a digit and padding, no more digits can follow.
+def Tar.oct.scan(n: Nat, bs: +List<U32>, +started: Bool, trailing: Bool, hi: U32, +lo: U32) -> Maybe<&2, N.Size>:
+  match n bs:
+    case 0n _:
+      Some{N.Size{hi, lo}}
+    case 1n+k Nil{}:
+      Some{N.Size{hi, lo}}
+    case 1n+k Con{+c, t}:
+      match c:
+        case 0:
+          Tar.oct.scan(k, t, started, started, hi, lo)
+        case 32:
+          Tar.oct.scan(k, t, started, started, hi, lo)
+        case _:
+          high = U32.or(U32.shln(hi, 3n), U32.shrn(lo, 29n))
+          low = U32.or(U32.shln(lo, 3n), (c - 48 : U32))
+          Bool.pick(Maybe<&2, N.Size>, Bool.not(trailing) && U32.is_ge(c, 48) && U32.is_le(c, 55),
+            Tar.oct.scan(k, t, True{}, False{}, high, low), None{})
 
-# Without the leading spaces and NULs.
-def Tar.ltrim(bs: +List<U32>) -> +List<U32>:
-  match bs:
-    case Nil{}:
-      Nil{}
-    case Con{+c, +t}:
-      Tar.ltrim.put(U32.is_eq(c, 0) || U32.is_eq(c, 32), c, t, Tar.ltrim(t))
-
-# Without the leading and trailing spaces and NULs (Go: bytes.Trim(b, " \x00")).
-def Tar.trim(bs: +List<U32>) -> +List<U32>:
-  List.reverse(&2, U32, Tar.ltrim(List.reverse(&2, U32, Tar.ltrim(bs))))
-
-def Tar.oct.go(bs: +List<U32>, acc: N.Size) -> Maybe<&2, N.Size>:
-  match bs:
-    case Nil{}:
-      Some{acc}
-    case Con{+c, t}:
-      Bool.pick(Maybe<&2, N.Size>, U32.is_ge(c, 48) && U32.is_le(c, 55),
-        Tar.oct.go(t, N.Size.add(N.Size.shl(3n, acc), N.Size.of((c - 48 : U32)))), None{})
-
-# An octal header field (Go: parseOctal); empty is 0. A base-256 field
-# (first byte 128 or more) is not octal, so it is refused too.
-def Tar.num(bs: +List<U32>) -> Maybe<&2, N.Size>:
-  Tar.oct.go(Tar.trim(bs), N.Size.zero())
+def Tar.oct(n: Nat, bs: +List<U32>) -> Maybe<&2, N.Size>:
+  Tar.oct.scan(n, bs, False{}, False{}, 0, 0)
 
 def Tar.small(m: Maybe<&2, N.Size>) -> Maybe<&2, U32>:
   match m:
@@ -314,8 +306,8 @@ def Tar.small(m: Maybe<&2, N.Size>) -> Maybe<&2, U32>:
     case Some{N.Size{+h, l}}:
       Bool.pick(Maybe<&2, U32>, U32.is_zero(h), Some{l}, None{})
 
-def Tar.num32(bs: +List<U32>) -> Maybe<&2, U32>:
-  Tar.small(Tar.num(bs))
+def Tar.oct32(n: Nat, bs: +List<U32>) -> Maybe<&2, U32>:
+  Tar.small(Tar.oct(n, bs))
 
 # A decimal number below 2^32.
 def Tar.dec32(+s: String) -> Maybe<&2, U32>:
@@ -337,10 +329,6 @@ def Hdr.size(h: Hdr) -> N.Size:
   match h:
     case Hdr{n, m, u, g, s, t, f, l, ma, mi}:
       s
-
-# len bytes of the block from off.
-def Tar.at(+blk: +List<U32>, off: Nat, len: Nat) -> +List<U32>:
-  List.take(&2, U32, List.drop(&2, U32, blk, off), len)
 
 def Tar.sum(bs: +List<U32>, acc: U32) -> U32:
   match bs:
@@ -371,7 +359,7 @@ def Tar.cks_ok.of(m: Maybe<&2, U32>, +got: U32) -> Bool:
       U32.is_eq(want, got)
 
 def Tar.cks_ok(+blk: +List<U32>) -> Bool:
-  Tar.cks_ok.of(Tar.num32(Tar.at(blk, 148n, 8n)), Tar.cks(blk))
+  Tar.cks_ok.of(Tar.oct32(8n, List.drop(&2, U32, blk, 148n)), Tar.cks(blk))
 
 def Tar.is_zero(bs: +List<U32>) -> Bool:
   match bs:
@@ -406,13 +394,13 @@ def Tar.hdr.fields(+blk: +List<U32>) -> Result<&2, &2, String, Hdr>:
     Tar.join(prefix, Tar.field(100n, blk)),
     Tar.field(100n, List.drop(&2, U32, kind, 1n)),
     Maybe.default(&2, U32, List.head(&2, U32, kind), 0),
-    Tar.num32(Tar.at(mode, 0n, 8n)),
-    Tar.num32(Tar.at(mode, 8n, 8n)),
-    Tar.num32(Tar.at(mode, 16n, 8n)),
-    Tar.num(Tar.at(mode, 24n, 12n)),
-    Tar.num32(Tar.at(mode, 36n, 12n)),
-    Tar.num32(Tar.at(dev, 0n, 8n)),
-    Tar.num32(Tar.at(dev, 8n, 8n)))
+    Tar.oct32(8n, mode),
+    Tar.oct32(8n, List.drop(&2, U32, mode, 8n)),
+    Tar.oct32(8n, List.drop(&2, U32, mode, 16n)),
+    Tar.oct(12n, List.drop(&2, U32, mode, 24n)),
+    Tar.oct32(12n, List.drop(&2, U32, mode, 36n)),
+    Tar.oct32(8n, dev),
+    Tar.oct32(8n, List.drop(&2, U32, dev, 8n)))
 
 def Tar.hdr.check(ok: Bool, +blk: +List<U32>) -> Result<&2, &2, String, Hdr>:
   match ok:
@@ -775,6 +763,7 @@ type Node is Data:
 
 type Ns is Data:
   Ns{nodes: Map<&2, Maybe<&2, Node>>, names: Map<&2, Maybe<&2, String>>}
+  ImageNs{nodes: Map<&2, Maybe<&2, Node>>}
 
 def Ns.new() -> Ns:
   Ns{Map.new(&2, Maybe<&2, Node>), Map.new(&2, Maybe<&2, String>)}
@@ -783,43 +772,44 @@ def Ns.node(ns: Ns, key: String) -> Maybe<&2, Node>:
   match ns:
     case Ns{nodes, names}:
       Tar.lk.get(Node, nodes, key)
+    case ImageNs{nodes}:
+      Tar.lk.get(Node, nodes, key)
 
 def Ns.node.put(ns: Ns, key: String, n: Node) -> Ns:
   match ns:
     case Ns{nodes, names}:
       Ns{Tar.lk.put(Node, nodes, key, n), names}
-
-def Ns.name(ns: Ns, key: String) -> Maybe<&2, String>:
-  match ns:
-    case Ns{nodes, names}:
-      Tar.lk.get(String, names, key)
-
-def Ns.name.put(ns: Ns, key: String, n: String) -> Ns:
-  match ns:
-    case Ns{nodes, names}:
-      Ns{nodes, Tar.lk.put(String, names, key, n)}
+    case ImageNs{nodes}:
+      ImageNs{Tar.lk.put(Node, nodes, key, n)}
 
 # A host name given out, and the namespace that records it.
 type Named is Data:
   Named{ns: Ns, host: String}
 
-def Tar.assign.seen(m: Maybe<&2, String>, +name: String, ns: Ns, key: String) -> Named:
+def Tar.assign.seen(m: Maybe<&2, String>, +name: String, nodes: Map<&2, Maybe<&2, Node>>,
+                    names: Map<&2, Maybe<&2, String>>, key: String) -> Named:
   match m:
     case None{}:
-      Named{Ns.name.put(ns, key, name), name}
+      Named{Ns{nodes, Tar.lk.put(String, names, key, name)}, name}
     case Some{g}:
-      Named{ns, Bool.pick(String, String.eq(g, name), name, Tar.hashed(name))}
+      Named{Ns{nodes, names}, Bool.pick(String, String.eq(g, name), name, Tar.hashed(name))}
 
-def Tar.assign.plain(ok: Bool, +ns: Ns, +key: String, +name: String) -> Named:
+def Tar.assign.plain(ok: Bool, nodes: Map<&2, Maybe<&2, Node>>, +names: Map<&2, Maybe<&2, String>>,
+                     +key: String, +name: String) -> Named:
   match ok:
     case True{}:
-      Tar.assign.seen(Ns.name(ns, key), name, ns, key)
+      Tar.assign.seen(Tar.lk.get(String, names, key), name, nodes, names, key)
     case False{}:
-      Named{ns, Tar.hashed(name)}
+      Named{Ns{nodes, names}, Tar.hashed(name)}
 
-# The host name of name in the directory dir (a guest path).
-def Tar.assign(+ns: Ns, +dir: String, +name: String) -> Named:
-  Tar.assign.plain(Tar.plain_ok(name), ns, dir ++ "/" ++ String.to_lower(name), name)
+# A SquashFS image has no host directory entries. Exact guest names
+# identify hard link targets, even on a case-insensitive build host.
+def Tar.assign(ns: Ns, dir: String, +name: String) -> Named:
+  match ns:
+    case ImageNs{nodes}:
+      Named{ImageNs{nodes}, name}
+    case Ns{nodes, names}:
+      Tar.assign.plain(Tar.plain_ok(name), nodes, names, dir ++ "/" ++ String.to_lower(name), name)
 
 # Implicit directories
 # --------------------
@@ -890,6 +880,11 @@ type Step is Data:
   SSkip{st: St, size: N.Size}
   SEnd{}
   SBad{why: String}
+
+# Only for writing the image tables. Files created on the host always
+# use Tar.start and its per-directory map of folded names.
+def Tar.image_start() -> St:
+  St{Pend.none(), 0, ImageNs{Map.new(&2, Maybe<&2, Node>)}}
 
 def Tar.start() -> St:
   St{Pend.none(), 0, Ns.new()}
@@ -963,31 +958,39 @@ def Tar.link.path(p: Path, ns: Ns) -> Lnk:
     case POk{ps}:
       Tar.link.node(Ns.node(ns, String.join(ps, "/")))
 
-def Tar.link(+ty: Ty, +raw: String, +ns: Ns) -> Lnk:
-  Bool.pick(Lnk, Ty.is_hard(ty), Tar.link.path(Tar.path(raw), ns), LOk{raw})
+def Tar.link(ty: Ty, raw: String, ns: Ns) -> Lnk:
+  match ty:
+    case THard{}:
+      Tar.link.path(Tar.path(raw), ns)
+    case _:
+      LOk{raw}
 
-def Tar.put.new.named(n: Named, +phost: String, +path: String, +ty: Ty, +link: String, dsz: N.Size, +hd: Head, ents: List<&2, Ent>) -> Step:
+# For a link to a link, keep the target of the first link.
+def Tar.put.new.at(ns: Ns, +host: String, +path: String, +ty: Ty, +link: String, dsz: N.Size, hd: Head, ents: List<&2, Ent>) -> Step:
+  node : Node = Node{Bool.pick(String, Ty.is_hard(ty), link, host), ty}
+  SPut{St{Pend.none(), 0, Ns.node.put(ns, path, node)}, List.append(&2, Ent, ents, [Tar.ent(path, host, ty, link, hd)]), dsz}
+
+def Tar.put.new.named(n: Named, phost: String, path: String, ty: Ty, link: String, dsz: N.Size, hd: Head, ents: List<&2, Ent>) -> Step:
   match n:
     case Named{ns, hn}:
-      +host : String = Tar.join(phost, hn)
-      +node : Node = Node{Bool.pick(String, Ty.is_hard(ty), link, host), ty}
-      SPut{St{Pend.none(), 0, Ns.node.put(ns, path, node)}, List.append(&2, Ent, ents, [Tar.ent(path, host, ty, link, hd)]), dsz}
+      Tar.put.new.at(ns, Tar.join(phost, hn), path, ty, link, dsz, hd, ents)
 
-# A new entry at parts: its parents made sure of, its host name given.
-# A hard link's node records its target's host path, so a link to a link
-# names the first file.
-def Tar.put.new.mk(mk: Mk, +parts: List<&2, String>, +ty: Ty, +link: String, dsz: N.Size, +hd: Head) -> Step:
+# The duplicate check already joined the guest path. Share that string
+# with the image's hard-link index instead of constructing a host path.
+def Tar.put.new.mk(mk: Mk, +path: String, +parts: List<&2, String>, ty: Ty, link: String, dsz: N.Size, hd: Head) -> Step:
   match mk:
-    case Mk{ns, phost, ents}:
-      +path : String = String.join(parts, "/")
-      Tar.put.new.named(Tar.assign(ns, String.join(Tar.init(parts), "/"), Tar.last(parts)), phost, path, ty, link, dsz, hd, ents)
+    case Mk{ImageNs{nodes}, phost, ents}:
+      Tar.put.new.at(ImageNs{nodes}, path, path, ty, link, dsz, hd, ents)
+    case Mk{Ns{nodes, names}, phost, ents}:
+      n = Tar.assign(Ns{nodes, names}, String.join(Tar.init(parts), "/"), Tar.last(parts))
+      Tar.put.new.named(n, phost, path, ty, link, dsz, hd, ents)
 
-def Tar.put.new(l: Lnk, +parts: List<&2, String>, +ty: Ty, dsz: N.Size, +hd: Head, +ns: Ns) -> Step:
+def Tar.put.new(l: Lnk, path: String, +parts: List<&2, String>, ty: Ty, dsz: N.Size, hd: Head, ns: Ns) -> Step:
   match l:
     case LBad{why}:
       SBad{why ++ ": " ++ Head.name(hd)}
     case LOk{link}:
-      Tar.put.new.mk(Tar.mkdirs(Tar.init(parts), "", Mk{ns, "", Nil{}}), parts, ty, link, dsz, hd)
+      Tar.put.new.mk(Tar.mkdirs(Tar.init(parts), "", Mk{ns, "", Nil{}}), path, parts, ty, link, dsz, hd)
 
 # A directory again: the last attributes win (the meta writer keeps the
 # last entry of a host path).
@@ -998,19 +1001,20 @@ def Tar.put.redir(ok: Bool, +path: String, host: String, +ty: Ty, dsz: N.Size, +
     case False{}:
       SBad{"tar: duplicate entry: " ++ Head.name(hd)}
 
-def Tar.put.dup(m: Maybe<&2, Node>, +parts: List<&2, String>, +ty: Ty, dsz: N.Size, +hd: Head, +ns: Ns) -> Step:
+def Tar.put.dup(m: Maybe<&2, Node>, path: String, parts: List<&2, String>, +ty: Ty, dsz: N.Size, +hd: Head, +ns: Ns) -> Step:
   match m:
     case None{}:
-      Tar.put.new(Tar.link(ty, Head.link(hd), ns), parts, ty, dsz, hd, ns)
+      Tar.put.new(Tar.link(ty, Head.link(hd), ns), path, parts, ty, dsz, hd, ns)
     case Some{Node{h, oty}}:
-      Tar.put.redir(Ty.is_dir(oty) && Ty.is_dir(ty), String.join(parts, "/"), h, ty, dsz, hd, ns)
+      Tar.put.redir(Ty.is_dir(oty) && Ty.is_dir(ty), path, h, ty, dsz, hd, ns)
 
 def Tar.put.blocked(b: Bool, +parts: List<&2, String>, +ty: Ty, dsz: N.Size, +hd: Head, +ns: Ns) -> Step:
   match b:
     case True{}:
       SBad{"tar: entry under a non-directory or a symlink: " ++ Head.name(hd)}
     case False{}:
-      Tar.put.dup(Ns.node(ns, String.join(parts, "/")), parts, ty, dsz, hd, ns)
+      +path = String.join(parts, "/")
+      Tar.put.dup(Ns.node(ns, path), path, parts, ty, dsz, hd, ns)
 
 # An entry (a plain one or a whiteout) at parts.
 def Tar.put(+parts: List<&2, String>, +ty: Ty, dsz: N.Size, +hd: Head, st: St) -> Step:

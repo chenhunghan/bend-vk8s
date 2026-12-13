@@ -314,7 +314,7 @@ def Li.of_tar.open(+enc: Q.Encoding, r: Result<&1, &1, U32 & String, File>, s: L
         return Fail{U.Lu.why("making the layer's image", x)}
     case Done{f} Done{g}:
       do IO<U.Lu.R(F.Use)>:
-        q : Li.R(Q.Packed & U32) <- Li.loop(U.Lu.forever(), enc, F.AHead{T.Tar.start(), N.Size.zero()}, f, g, Q.Sqfs.packed(), Q.Sqfs.encoding_start(enc), 0)
+        q : Li.R(Q.Packed & U32) <- Li.loop(U.Lu.forever(), enc, F.AHead{T.Tar.image_start(), N.Size.zero()}, f, g, Q.Sqfs.packed(), Q.Sqfs.encoding_start(enc), 0)
         Li.tables(enc, q)
 
 def Li.mode(r: Result<&1, &1, U32 & String, String>) -> String:

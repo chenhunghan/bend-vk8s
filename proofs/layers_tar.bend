@@ -96,3 +96,22 @@ def L.layers_tar.skip_checksum(c, tail):
       {==}
     case Con{b, rest}:
       {==}
+
+def L.layers_tar.oct_width(tail):
+  match tail:
+    case Nil{}:
+      {==}
+    case Con{b, rest}:
+      {==}
+
+def L.layers_tar.oct_interior():
+  {==}
+
+def L.layers_tar.oct_size():
+  {==}
+
+def L.layers_tar.oct_overflow():
+  {==}
+
+def L.layers_tar.image_name(nodes, dir, name):
+  {==}

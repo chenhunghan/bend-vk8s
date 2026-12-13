@@ -1,5 +1,33 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## Image path and tar header costs, 2026-12-13
+
+The SquashFS writer now indexes exact guest paths. It uses the same
+string for duplicate checks and hard link lookup. There are no host
+directory entries to case-fold or rename when building an image.
+Ordinary unpacking still maintains its per-directory host names.
+Both readers now parse octal fields in one bounded pass, without
+copying or reversing the fields. The block size and codec are unchanged.
+
+We compared 8d4aaab and this change on macOS ARM64. Eight pairs of
+native `tests/layer_image.bend` runs alternated order. Both writers
+used Clang `-Oz`, one Bend thread and the default Zstd level 4. Each
+round processed the same 28 verified v1.36.6 system layer tars with
+one process per layer. CPU and elapsed time sum the child processes.
+Peak RSS is the largest child peak in each round. The table shows
+medians over the eight rounds.
+
+| Metric | 8d4aaab | Exact image paths and single-pass numbers | Reduction |
+| --- | ---: | ---: | ---: |
+| Writer CPU | 1.427 s | 0.957 s | 33.0% |
+| Elapsed | 1.117 s | 1.009 s | 9.6% |
+| Peak RSS | 16,896 KiB | 14,312 KiB | 15.3% |
+| SquashFS images | 85,573,632 bytes | 85,573,632 bytes | 0% |
+
+Every writer report and image SHA-256 matched. The comparison excludes
+downloads, decompression, the VM and the idle service. For whole-cluster
+measurements see [production defaults](production-footprint.md).
+
 ## Layer metadata reads, 2026-12-13
 
 For binary reads with a limit of 1 MiB or less, a single worker job

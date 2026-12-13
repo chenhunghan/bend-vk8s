@@ -1,5 +1,42 @@
 # Production defaults on macOS arm64, 2026-12-13
 
+## Default cluster with exact SquashFS paths
+
+One fresh macOS ARM64 run used the default signed host built from
+8d4aaab with the [layer writer change](layers-compress.md). Its
+SHA-256 was `c2726447140d2a50794a8ff53d8e5a143c983cee8dbc1d4a1dd016c90afadf94`.
+The build used the published VMM pin. Only the home and service
+ports were isolated. Bare `vk8s create one` downloaded the pinned
+v1.36.6-0c159773 assets and OpenSSL. The node and three system pods
+were Ready in 54 seconds including downloads. This run excludes the
+unpublished multicall and SQLite-only Kine disks.
+
+| Metric | Baseline mean at 75863d7 | This run | Reduction | 80% target |
+| --- | ---: | ---: | ---: | ---: |
+| Physical memory, MiB | 1,318.5 | 1,227 | 6.9% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.151 | 18.4% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 308.34 | 29.8% | 87.83 |
+
+After two minutes of settling, the four processes spent 42.91 CPU
+seconds over 600 awake seconds. The VM used 42.88 seconds and
+1,192 MiB. The layer service used 20 MiB and its CPU time stayed at
+1.90 seconds throughout the interval. Its time at the start of the
+window was 1.94 seconds at d10cfd2. These single observations cannot
+establish a change in startup or idle CPU. The standalone writer
+comparison isolates the cost of constructing the images.
+
+The 310,976 KiB home included 202,244 KiB of assets, 83,680 KiB of
+layers and 24,780 KiB of cluster state. The signed executable used
+4,764 KiB. All 28 SquashFS files matched the SHA-256 of their
+counterparts in the earlier Zstd 4 control store. Guest counters
+showed 615,080 KiB cached, 74,700 KiB buffers and 341,228 KiB
+anonymous pages.
+
+Readiness, 30 pod lists, new pod IPv4 and DNS, shared snapshot Usage,
+watch replay and the 300-ConfigMap workload passed. Ordinary list
+medians were 12.33 and 20.37 ms. The system pods had zero restarts
+after the idle window. Cleanup left no test processes.
+
 ## Default cluster at d10cfd2
 
 One fresh `vk8s create one` downloaded the pinned v1.36.6-0c159773

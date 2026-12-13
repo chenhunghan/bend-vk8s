@@ -86,6 +86,48 @@ def check_holes(writer, work):
     print('PASS', codec, 'zero blocks, partial tails and following data')
 
 
+def check_image_paths(writer, work):
+    # Extract by name so a case-insensitive host filesystem cannot merge
+    # entries. Include a directory created implicitly and a link to a link.
+    tar = work / 'names.tar'
+    files = ['Lib/Tool', 'lib/tool', 'Lib/tool', '.bend-meta', 'café']
+    links = [('alias', 'Lib/tool'), ('chain', 'alias'), ('other', 'lib/tool'),
+             ('reserved', '.bend-meta'), ('unicode', 'café')]
+    with tarfile.open(tar, 'w', format=tarfile.PAX_FORMAT) as archive:
+        for name in files:
+            entry = tarfile.TarInfo(name)
+            entry.size = len(name.encode())
+            archive.addfile(entry, io.BytesIO(name.encode()))
+        for name, target in links:
+            entry = tarfile.TarInfo(name)
+            entry.type = tarfile.LNKTYPE
+            entry.linkname = target
+            archive.addfile(entry)
+    image = work / 'names.img'
+    reply = subprocess.check_output([writer, tar, image])
+    assert reply.startswith(b'OK '), reply
+    expected = {name: name.encode() for name in files}
+    for name, target in links:
+        expected[name] = expected[target]
+    for name, data in expected.items():
+        assert subprocess.check_output(['unsquashfs', '-processors', '1',
+                                        '-cat', image, name]) == data, name
+    # Hard link targets must match exactly. A symlink cannot be a parent.
+    for i, (name, kind, target) in enumerate([
+            ('alias', tarfile.LNKTYPE, 'Tool'), ('tool/sub', tarfile.REGTYPE, ''),
+            ('tool', tarfile.REGTYPE, '')]):
+        with tarfile.open(tar, 'w') as archive:
+            sym = tarfile.TarInfo('tool')
+            sym.type, sym.linkname = tarfile.SYMTYPE, 'elsewhere'
+            archive.addfile(sym)
+            entry = tarfile.TarInfo(name)
+            entry.type, entry.linkname = kind, target
+            archive.addfile(entry)
+        reply = subprocess.check_output([writer, tar, work / f'bad-{i}.img'])
+        assert reply.startswith(b'FAIL '), reply
+    print('PASS case-sensitive image names, hard links and path checks')
+
+
 def check_hardlinks(writer, work):
     # The target comes first in the tar. One link sorts before it in
     # the directory table and another follows it in a different directory.
@@ -185,5 +227,6 @@ if __name__ == '__main__':
         check(Path(sys.argv[1]).resolve(), Path(directory))
         check_holes(Path(sys.argv[1]).resolve(), Path(directory))
         check_frames(Path(sys.argv[1]).resolve(), Path(directory))
+        check_image_paths(Path(sys.argv[1]).resolve(), Path(directory))
         check_hardlinks(Path(sys.argv[1]).resolve(), Path(directory))
         check_compression(Path(sys.argv[1]).resolve(), Path(directory))
