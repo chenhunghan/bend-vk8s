@@ -514,6 +514,41 @@ These are synthetic checks. An awake cluster has no hibernation file
 before its first sleep. The earlier [sleeping disk trials](footprint-2026-12-11.md#follow-up-on-sleeping-disk)
 used development builds. Neither result enters the awake benchmark.
 
+## macOS host file cache for shared layers
+
+The default macOS host asks the OS to avoid keeping another copy of
+layer images in its file cache. The writer uses `F_NOCACHE` together
+with `F_NODIRECT` so small unaligned writes can still be buffered.
+It still syncs the completed image before publication. Pack reads use
+`F_NOCACHE` on regular files. These hints apply to individual open
+descriptors. They leave unrelated files and pre-existing cached data
+alone. The Linux cache policy is unchanged.
+
+An offline APFS test on the ARM64 Mac used the 28 v1.36.6 system layer
+tars. We compiled the same saved Bend image writer with each version
+of the file creation function and used the corresponding generated VMM
+pack reader. For each new image we measured host file residency with
+`mincore` immediately after writing and again after reading the entire
+file in 128 KiB requests. We then compared file hashes and writer
+reports. All matched. Values are medians of four runs per version,
+alternating the order across pairs.
+
+| Metric across 28 layers | Previous | Revised |
+| --- | ---: | ---: |
+| File cache after writes, KiB | 83,776 | 56 |
+| File cache after reads, KiB | 83,776 | 96 |
+| Writer and reader process CPU, s | 1.484 | 1.517 |
+| Writer elapsed, s | 1.124 | 1.147 |
+| Reader elapsed, s | 0.097 | 0.175 |
+| Image bytes | 85,573,632 | 85,573,632 |
+
+File residency includes partially used 16 KiB host pages. The values
+sum per-image observations. They measure reclaimable file cache and
+cannot be subtracted from the physical process footprint in the awake
+benchmark. Reading from storage took longer and repeated reads can
+cost more. Elapsed times include process launches and exclude downloads
+and tar decompression. No VM was involved.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run

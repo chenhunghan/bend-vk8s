@@ -341,6 +341,14 @@ static void lfs_create_call(IoWork* w) {
   if (j->dst < 0) {
     j->code = (u32)errno;
   }
+#if defined(__APPLE__) && defined(F_NODIRECT)
+  // The guest caches the published layer. Avoid a second copy in the
+  // host file cache, but let APFS buffer small unaligned block writes.
+  // Keep the normal sync_file barrier before publishing the image.
+  else if (fcntl(j->dst, F_NOCACHE, 1) == 0 && fcntl(j->dst, F_NODIRECT, 1) != 0) {
+    (void)fcntl(j->dst, F_NOCACHE, 0);
+  }
+#endif
 }
 
 static Term lfs_create_pack(Env e, IoWork* w) {

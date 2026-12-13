@@ -11,6 +11,10 @@ import tempfile
 source = runpy.run_path(str(Path(__file__).with_name("pinned_vmm.py")))["source"]
 start = source.index("// Join only consecutive pieces")
 helpers = source[start:source.index("// A pack's files", start)]
+pack = source[source.index("// A pack's files", start):source.index("// Hvf.disk_copy(disk", start)]
+layer = (Path(__file__).resolve().parents[1] / "host/layers/effs/layer_fs.c").read_text()
+create = (layer[layer.index("static __attribute__((unused)) int lfs_create("):layer.index("// LayerFs.read\n")] +
+          layer[layer.index("static void lfs_create_call("):layer.index("static Term lfs_create_pack(")])
 disk = source[source.index("Term hvf_disk_copy_run("):source.index("// Disk images by layout")]
 prelude = r"""
 #define _GNU_SOURCE
@@ -21,16 +25,20 @@ prelude = r"""
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
+#include <sys/stat.h>
 #include <sys/uio.h>
 #include <unistd.h>
 
 // Exercise the macOS write tracking on either build host.
 #ifndef __APPLE__
+#define SIMULATED_APPLE
 #define __APPLE__ 1
 #endif
 typedef uint64_t u64, Term;
 typedef uint32_t u32;
-typedef int Env, IoWork;
+typedef int Env;
+typedef struct { void* data; } IoWork;
 #define HVF_MAX_IOVS 1024
 #define HVF_MAX_DISKS 1
 #define HVF_ERR UINT32_MAX
@@ -65,7 +73,41 @@ static int hvf_iovs(const char* b, u64 nb, uint8_t** addr, u64* len, int max) {
   return (int)nb;
 }
 """
+pack_support = r"""
+#ifdef SIMULATED_APPLE
+#undef __APPLE__
+#endif
+typedef struct { char* path; int dst; u32 code; } LfsJob;
+static char* io_cstr(Env e, Term t, u64* n) { *n = 5; return strdup("layer"); }
+static Term hvf_words(Env e, uint32_t* words, u64 n) { return words[0]; }
+#if defined(__APPLE__) && defined(F_NODIRECT)
+static int hints, reject;
+static int cache_hint(int fd, int cmd, int value) {
+  hints++;
+  if (reject == cmd) { errno = ENOTSUP; return -1; }
+  return fcntl(fd, cmd, value);
+}
+#define fcntl cache_hint
+#endif
+"""
 test = r"""
+static void check_layer(void) {
+  LfsJob j = {.path = "layer"};
+  IoWork w = {.data = &j};
+  lfs_create_call(&w);
+  assert(!j.code && j.dst >= 0);
+  assert(pwrite(j.dst, data + 97, size - 97, 97) == size - 97);
+  assert(pwrite(j.dst, data, 97, 0) == 97);
+  assert(!fsync(j.dst) && !close(j.dst));
+  Term args[] = {0, 1, 0, 5, 0};
+  assert(!hvf_pack_open_run(0, args, NULL));
+  args[3] = 0;
+  memset(ram, 0xaa, size);
+  assert(hvf_pack_read_run(0, args, NULL) == size);
+  assert(!memcmp(data, ram, size));
+  assert(!hvf_pack_close_run(0, args, NULL));
+  assert(!unlink("layer"));
+}
 static void reset(void) {
   memset(marks, 0, size);
   memset(ram, 0xaa, size);
@@ -133,12 +175,23 @@ int main(void) {
   assert(hvf_disk_copy_run(0, args, NULL) == 0);
   assert(!calls);
   close(fd0);
+  check_layer();
+#if defined(__APPLE__) && defined(F_NODIRECT)
+  assert(hints >= 2);
+  reject = F_NOCACHE;
+  hints = 0;
+  check_layer();
+  assert(hints == 2);
+  reject = F_NODIRECT;
+  check_layer();
+#endif
+  puts("PASS unaligned layer writes and pack reads");
   puts("PASS disk and file IO, short transfers, EOF, ordering and RAM marks");
 }
 """
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "iov.c"
-    path.write_text(prelude + helpers + disk + test)
+    path.write_text(prelude + helpers + disk + pack_support + create + pack + test)
     subprocess.run([os.environ.get("CC", "cc"), "-Wall", "-Wextra", "-Werror",
                     "-Wno-unused-parameter", "iov.c", "-o", "iov"], cwd=tmp, check=True)
     subprocess.run(["./iov"], cwd=tmp, check=True)

@@ -261,7 +261,16 @@
    }
    return done;
  }
-@@ -3021,16 +3094,14 @@
+@@ -2958,6 +3031,8 @@
+   hvf_pack[slot].key = key;
+   hvf_pack[slot].fd  = fd;
+ #ifdef __APPLE__
++  // vk8s packs are immutable layer images cached inside the guest.
++  if (S_ISREG(st.st_mode)) (void)fcntl(fd, F_NOCACHE, 1);
+   uint64_t ms = (uint64_t)st.st_mtimespec.tv_sec, mn = (uint64_t)st.st_mtimespec.tv_nsec;
+ #else
+   uint64_t ms = (uint64_t)st.st_mtim.tv_sec, mn = (uint64_t)st.st_mtim.tv_nsec;
+@@ -3021,16 +3096,14 @@
    free(b);
    ssize_t k   = -1;
    int     err = fd < 0 ? EBADF : EINVAL;
@@ -282,7 +291,7 @@
        want += len[i];
        mis |= (u64)(uintptr_t)hva[i] | len[i];
      }
-@@ -3042,13 +3113,14 @@
+@@ -3042,13 +3115,14 @@
      errno   = EINVAL;
      if (dfd >= 0 && cap0 != 0) {
        do {
@@ -299,7 +308,7 @@
      if (k >= 0 && (u64)k == want) {
        return (Term)0;
      }
-@@ -4997,6 +5069,8 @@
+@@ -4997,6 +5071,8 @@
    const uint8_t* b = p;
    while (n) {
      ssize_t k = pwrite(fd, b, n, at);
@@ -308,7 +317,7 @@
      if (k <= 0) {
        return -1;
      }
-@@ -5022,97 +5096,126 @@ static int hvf_pread_all(int fd, void* p, size_t n, off_t at) {
+@@ -5022,97 +5098,126 @@ static int hvf_pread_all(int fd, void* p, size_t n, off_t at) {
  }
 -
 +
@@ -504,7 +513,7 @@
 +  if (hvf_ram_flush(fd, at, &run) != 0) return -1;
    return ftruncate(fd, at + (off_t)hvf_ram_size);
  }
-@@ -5163,6 +5266,7 @@
+@@ -5163,6 +5268,7 @@
    for (int i = 0; i < HVF_MAX_CPUS; i++) {
      if (hvf_cpus[i].live) {
        pthread_mutex_lock(&hvf_cpus[i].mu);
@@ -512,7 +521,7 @@
        pthread_cond_signal(&hvf_cpus[i].cv);
        pthread_mutex_unlock(&hvf_cpus[i].mu);
      }
-@@ -7247,45 +7351,25 @@
+@@ -7247,45 +7353,25 @@
    uint64_t pages = hvf_ram_size / ps;
    uint64_t first = (uint64_t)(uintptr_t)hvf_ram / ps;
    uint64_t ents[512];
@@ -570,7 +579,7 @@
    close(pm);
    if (!err) {
      // the file holds all of RAM now: every page leaves the mapping, the
-@@ -7409,7 +7493,7 @@
+@@ -7409,7 +7495,7 @@
 -
 +
  // Hvf.ram_release(iovs) -> U32: lets go of the host memory behind pieces of
@@ -580,7 +589,7 @@
  // guest does not touch a range while it reports it. On macOS the range is
  // unmapped from the guest, replaced by fresh anonymous pages and mapped
  // again: its memory leaves the process at once and the guest reads zeros
-@@ -7439,6 +7523,8 @@
+@@ -7439,6 +7525,8 @@
        fprintf(stderr, "[trace] balloon: fresh pages at 0x%llx refused\n", (unsigned long long)gpa);
      }
      madvise(a, n, MADV_FREE_REUSABLE);
@@ -589,7 +598,7 @@
    }
    if (vmb_map(a, gpa, n, VMB_R | VMB_W | VMB_X) != 0) {
      fprintf(stderr, "bend-vmm: cannot map guest RAM back at 0x%llx after a balloon release\n", (unsigned long long)gpa);
-@@ -7449,7 +7535,54 @@
+@@ -7449,7 +7537,54 @@
    madvise(a, n, MADV_DONTNEED);
  }
  #endif
@@ -645,7 +654,7 @@
  Term hvf_ram_release_run(Env e, Term* f, IoWork* w) {
    static uint8_t* hva[HVF_MAX_IOVS];
    static u64      len[HVF_MAX_IOVS];
-@@ -7457,18 +7590,8 @@
+@@ -7457,18 +7592,8 @@
    char*           b = io_cbuf(e, f[0], &nb, CID_Con);
    int             n = hvf_iovs(b, nb, hva, len, HVF_MAX_IOVS);
    free(b);

@@ -107,7 +107,8 @@ def backport_vmm(source):
 
     Includes 35bd116 (vCPU waits), 116e5f6 (disk IO), 4d4569e (balloon
     batching), 48ea405 (skip settling replaced pages) and the sparse RAM
-    writer from 327d16d, 9c7935b and 721ec17.
+    writer from 327d16d, 9c7935b and 721ec17. The macOS pack reader also
+    uses the F_NOCACHE hint from 4c07f9d for vk8s layer images.
 
     Remove together with scripts/patches/bend-vmm.patch on the next
     VMM pin that includes these fixes. Never edit the user's Bend cache.
@@ -121,7 +122,7 @@ def backport_vmm(source):
     last = source.index(end, first) + len(end)
     effect = source[first:last].encode()
     before = "f06e5a1d9a891158b909419903f7d80a01b6c2ab82e85b312bc927f7cab2136e"
-    after = "5bdc1210d5f2969e4bc040cd522ceb444923dfecc7559d6b8a1759be74a507e2"
+    after = "8daa0152d53f172eb5d25776015ad330b70041ab70ba99549cf53265b5e29e78"
     digest = hashlib.sha256(effect).hexdigest()
     if digest == after:
         return source
