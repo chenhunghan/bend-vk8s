@@ -64,7 +64,14 @@ CPU in total. The temporary compression workspace grew by 256 KiB.
 All decoded data and metadata matched. Existing images and the LZ4
 fallback stay unchanged.
 
-For smaller role images set `VK8S_ROLE_COMPRESSION=xz` (256 KiB blocks)
+For smaller role images the guest build now accepts
+`VK8S_ROLE_COMPRESSION=xz-64k`. In a [two-vCPU arm64 comparison](ref/footprint-2026-12-11.md#guest-cache-and-64-kib-xz-blocks-2026-12-13)
+allocated disk fell from 274.9 to 258.8 MiB. Physical memory rose
+from 957 to 971 MiB and CPU from 7.501% to 7.645% of one core.
+Rebuilding with one compression worker reproduced both live images
+byte for byte. The offline packaging tests cover all four modes.
+
+For larger blocks set `VK8S_ROLE_COMPRESSION=xz` (256 KiB blocks)
 or `xz-1m` (1 MiB blocks) during the guest build. The
 [arm64 trials](ref/footprint-2026-12-11.md#xz-role-images) used
 249.4 and 240.9 MiB total disk respectively, down from 279.0 MiB.

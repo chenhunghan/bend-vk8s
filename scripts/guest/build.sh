@@ -21,8 +21,8 @@
 #                images (docs/ref/footprint-decisions.md D1), and the
 #                optional gvisor and etcd sets (docs/GOAL.md section 11)
 #   data.img     the data disk template, sparse ext4
-# VK8S_ROLE_COMPRESSION=xz (256 KiB blocks) or xz-1m (1 MiB blocks)
-# builds smaller role images with slower decompression.
+# VK8S_ROLE_COMPRESSION=xz-64k, xz or xz-1m builds smaller role images
+# with slower decompression (64 KiB, 256 KiB or 1 MiB blocks respectively).
 # Requires sqfstar and unsquashfs with the target BCJ filter
 # and a guest kernel with SquashFS XZ and the corresponding XZ decoder.
 # ARCH picks the arch: arm64/aarch64 or amd64/x86_64 (default uname -m).

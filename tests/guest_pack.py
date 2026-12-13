@@ -72,7 +72,8 @@ def check_roles(work):
     assert base.read_bytes() == reference.read_bytes()
     (source / "kubelet").write_bytes(b"node" * 300001)
     build = [guest / "mksets.sh", source, out]
-    for codec, size, method in (("zstd", 262144, 6), ("xz", 262144, 4), ("xz-1m", 1048576, 4)):
+    codecs = (("zstd", 262144, 6), ("xz-64k", 65536, 4), ("xz", 262144, 4), ("xz-1m", 1048576, 4))
+    for codec, size, method in codecs:
         env["VK8S_ROLE_COMPRESSION"] = codec
         subprocess.run(build, env=env, check=True)
         node = out / "node.img"
@@ -96,7 +97,7 @@ exec unsquashfs "$@"
     reader.chmod(0o755)
     (source / "kubelet").write_bytes(b"replacement")
     env["UNSQUASHFS"] = str(reader)
-    for codec in ("zstd", "xz", "xz-1m"):
+    for codec, _, _ in codecs:
         env["VK8S_ROLE_COMPRESSION"] = codec
         failed = subprocess.run(build, env=env, capture_output=True)
         assert failed.returncode and b"contents differ for kubectl" in failed.stderr, failed.stderr

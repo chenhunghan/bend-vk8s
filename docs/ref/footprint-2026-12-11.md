@@ -939,3 +939,45 @@ the five services, containerd and PID 1. Only the selected services
 had CPU 0 alone, and only in the pinned run. A separate ordinary pod
 had CPUs 0 and 1, received an IPv4 address and resolved the Kubernetes
 service in both boots. All three system pods retained zero restarts.
+
+### Guest cache and 64 KiB XZ blocks, 2026-12-13
+
+We used a8d6ecc with the small build, local bend-vmm 61be8f9, two
+vCPUs, 2,048 MiB, Kubernetes v1.36.6 and SQLite. The standalone
+arm64 VMs ran sequentially in fresh homes with `VK8S_GOMAXPROCS=1`,
+automatic sleep disabled and service pinning off. Each run settled for
+120 seconds after CoreDNS rollout. We measured host CPU for 600 seconds
+and sampled memory and disk at the end. Guest counters come from
+/proc/meminfo after the sample. The final column is the median time
+for ten kubectl pod lists across three batches.
+
+| Change from control | Host physical MiB | One core | Allocated MiB | Cached KiB | Buffers KiB | Ten lists s |
+|---|---:|---:|---:|---:|---:|---:|
+| Control, Zstd 256 KiB | 957 | 7.501% | 274.9 | 397,820 | 13,188 | 0.270 |
+| Hint unused add-on pages | 984 | 7.488% | 275.2 | 387,864 | 18,340 | 0.270 |
+| No read-ahead on read-only virtio disks | 959 | 7.720% | 275.3 | 391,032 | 8,228 | 0.281 |
+| No read-ahead on layer loops | 977 | 7.495% | 275.6 | 391,372 | 8,156 | 0.282 |
+| XZ 64 KiB role disks | 971 | 7.645% | 258.8 | 411,892 | 11,780 | 0.270 |
+
+All five passed /readyz, node readiness and a fresh pod IPv4 and DNS
+check. The three system pods had zero restarts. These are single runs.
+The change in guest cache alone did not predict host memory use.
+
+A separate probe advised the read-only SquashFS binaries for CoreDNS,
+Flannel and kube-proxy at 293 seconds using POSIX_FADV_DONTNEED.
+Their summed residency fell from 79,524 to 53,660 KiB immediately,
+then rose to 55,952 KiB after 110 seconds and 66,884 KiB after 385
+seconds. The full trial above issued the hint at supervisor tick 120
+alongside the existing daemon hints. Neither this extra hint nor the
+two zero read-ahead experiments lowered host memory in the comparison.
+We kept the existing guest policy.
+
+For the disk experiment we compared decoded paths, modes, owners,
+timestamps, sizes and file hashes with the Zstd build. The 64 KiB
+XZ node and control-plane disks used 63,948 and 65,700 KiB, down
+from 72,304 and 74,084 KiB. Smaller blocks bound the data decompressed
+per block at the cost of a larger disk than the other XZ modes.
+The normal guest build still uses Zstd. Select the smaller XZ block
+size with `VK8S_ROLE_COMPRESSION=xz-64k` during the guest build.
+Raising Zstd from level 19 to 22 in an offline trial saved only
+4 KiB per disk, so the Zstd level stays at 19.

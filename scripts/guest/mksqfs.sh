@@ -25,17 +25,20 @@ compression=zstd
 if [ "${1:-}" = --entries ]; then compression=${VK8S_ROLE_COMPRESSION:-zstd}; fi
 case "$compression" in
   zstd) codec=(-comp zstd -Xcompression-level 19 -b 262144) ;;
-  xz|xz-1m)
+  xz-64k|xz|xz-1m)
     case ${ARCH:-$(uname -m)} in
       arm64|aarch64) bcj=arm64 ;;
       amd64|x86_64) bcj=x86 ;;
       *) echo "mksqfs.sh: unknown target architecture for XZ" >&2; exit 2 ;;
     esac
-    block=262144
-    if [ "$compression" = xz-1m ]; then block=1048576; fi
+    case "$compression" in
+      xz-64k) block=65536 ;;
+      xz) block=262144 ;;
+      xz-1m) block=1048576 ;;
+    esac
     codec=(-comp xz -Xbcj "$bcj" -b "$block")
     ;;
-  *) echo "mksqfs.sh: VK8S_ROLE_COMPRESSION must be zstd, xz or xz-1m" >&2; exit 2 ;;
+  *) echo "mksqfs.sh: VK8S_ROLE_COMPRESSION must be zstd, xz-64k, xz or xz-1m" >&2; exit 2 ;;
 esac
 # sqfstar 4.7.5 produced unreadable kubectl blocks with fragment packing
 # under both codecs. Keep role tails with each file. The base image has

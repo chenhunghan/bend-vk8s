@@ -7,7 +7,7 @@
 # old image removed. Every entry of ASSETS_BIN must be in exactly one set,
 # so a new asset cannot go missing from every VM.
 #
-# VK8S_ROLE_COMPRESSION=xz or xz-1m uses XZ with the target BCJ filter and
+# VK8S_ROLE_COMPRESSION=xz-64k, xz or xz-1m uses the target BCJ filter and
 # requires matching sqfstar and unsquashfs support.
 # usage: mksets.sh ASSETS_BIN OUT_DIR
 # Needs python3, sqfstar and unsquashfs (squashfs-tools 4.6+).
