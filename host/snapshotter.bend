@@ -112,7 +112,7 @@ import ../src/guest/sysop.bend as SO
 # layer image from the share when the kernel refuses the loop effect
 # (LoopDev.mount needs LOOP_CONFIGURE, Linux 5.8). A shared layer is not
 # measured: its Usage comes from the record its fill published,
-# /mnt/layers/<hex>.rec (Spb.rec.probe, Spb.uses, S.Sn.apply.v2); only a
+# <store>/<hex>.rec (Spb.rec.at, Spb.uses, S.Sn.usage.v2.key); only a
 # layer an older vk8s filled, with no such record, is. List applies its
 # filters (Spb.request.v2, OWalk).
 
@@ -412,13 +412,13 @@ def Snapd.uses.log(us: List<&2, S.LUse>, c: String) -> IO(Unit):
 
 # The usage recorded for the shared layer a Usage call names (its
 # record's copy in the node; none when it has none, Spb.uses).
-def Snapd.uses(+pl: PC.Place, +m: Maybe<&2, B.SpProbe>) -> IO(List<&2, S.LUse>):
+def Snapd.uses(+m: Maybe<&2, B.SpProbe>) -> IO(List<&2, S.LUse>):
   match m:
     case None{}:
       IO.pure(List<&2, S.LUse>, Nil{})
     case Some{B.SpProbe{+c, +d}}:
       do IO<List<&2, S.LUse>>:
-        text : String <- Snapd.read(PC.Place.path(pl, Maybe.default(&2, String, LF.Fill.rec.mount.v3(c), d)))
+        text : String <- Snapd.read(d)
         +us : List<&2, S.LUse> = B.Spb.uses(Some{B.SpProbe{c, d}}, text)
         Snapd.uses.log(us, c)
         return us
@@ -768,15 +768,14 @@ def Snapd.log(+name: String, +key: String, t0: Nat, +sn: S.Sn) -> IO(S.Sn):
     return sn
 
 # The rest of a call once its shared layer is probed (have): Cleanup's
-# directories, a Usage's record, the clock, the decision, its effects
-# and its answer.
+# directories, the clock, the decision, its effects and its answer.
+# Snapd.decoded handles Usage directly. Only Prepare resumes after a fill.
 def Snapd.run(+op: S.Op, +name: String, t0: Nat, k: R.GSink, +c: SnCfg, +sn: S.Sn, have: List<&2, String>) -> IO(S.Sn):
   do IO<S.Sn>:
     found : List<&2, String> <- Snapd.found(B.Spb.is_cleanup(op), SnCfg.root(c))
-    us : List<&2, S.LUse> <- Snapd.uses(SnCfg.place(c), B.Spb.rec.probe(sn, op))
     +now : U32 <- Snapd.now()
     +dirty : Bool = B.Spb.dirty(op)
-    sn2 : S.Sn <- Snapd.done(S.Sn.apply.v2(sn, B.Spb.fill(op, found), have, us, now), dirty, k, c)
+    sn2 : S.Sn <- Snapd.done(S.Sn.apply.v2(sn, B.Spb.fill(op, found), have, Nil{}, now), dirty, k, c)
     Snapd.log(name, B.Spb.key(op), t0, sn2)
 
 def Snapd.owned.left(m: Maybe<&2, B.SpProbe>, sn: S.Sn, +c: SnCfg) -> IO(Unit):
@@ -1003,7 +1002,7 @@ def Snapd.decoded(r: Result<&2, &2, String, S.Op>, +name: String, t0: Nat, k: R.
       do IO<S.Sn>:
         # The probe and the answer use the same immutable snapshot.
         +found : Maybe<&2, S.Snap> = S.Sn.find(S.Sn.snaps(sn), key)
-        us : List<&2, S.LUse> <- Snapd.uses(SnCfg.place(c), B.Spb.rec.of(found))
+        us : List<&2, S.LUse> <- Snapd.uses(B.Spb.rec.at(found, PC.Place.store(SnCfg.place(c))))
         Snapd.poll(S.Sn.usage.v2.key(found, sn, us), name, key, t0, k, c)
     case Done{op}:
       Snapd.apply(op, name, t0, k, evs, c, sn)

@@ -1145,3 +1145,51 @@ the Kubernetes service. All three system pods showed zero restarts.
 Only the 256 KiB XZ base received a live check. The savings in the
 table apply to the base image alone. This trial establishes no
 steady-state CPU or memory improvement.
+
+## Snapshot Usage, 2026-12-13
+
+For a shared committed snapshot the guest builds a single validated
+record path in the configured store. It skips construction of the
+local writable directory path. A native macOS arm64 test compared
+ae9a3de with this change using Clang -Oz and one Bend thread. Each
+process ran 10,000 lookups against one snapshot, checked the store
+prefix, parsed an in-memory record and summed the returned inode
+counts to 700,000,000. Ten pairs alternated execution order. Median
+process CPU time fell from 87.70 to 66.47 ms (24.2%). This excludes
+file reads and gRPC.
+
+A fresh VM used the small 643df3b host with bend-vmm 61be8f9, the
+updated guest, 256 KiB XZ base, 64 KiB XZ roles and Zstd level 4
+shared layers. The monolithic guest compile hit the host memory
+reserve. For this trial we compiled three parts serially with Zig
+-Oz using the macOS build splitter. Peak compiler RSS was 2.64 GiB.
+The resulting executable was 11,830,592 bytes, compared with
+10,382,072 for the previous guest. The split was local to the trial.
+
+We used Kubernetes v1.36.6, SQLite, one vCPU, 1536 MiB guest RAM,
+GOMAXPROCS=1, watch cache off and sleep disabled. CoreDNS rolled out
+37 seconds after starting create. After a two-minute settling period
+we sampled ten minutes awake, including the VMM and both host services.
+The reference is the sequential December 12 original build run.
+
+| Metric | Original | This trial | Reduction | 80% target |
+| --- | ---: | ---: | ---: | ---: |
+| Host physical memory | 1,332 MiB | 948 MiB | 28.8% | 266.4 MiB |
+| CPU as a share of one core | 9.555% | 5.188% | 45.7% | 1.911% |
+| Allocated disk | 433.9 MiB | 255.5 MiB | 41.1% | 86.8 MiB |
+
+The trial halves vCPU capacity and reduces configured RAM by 25%.
+It combines several changes. The previous one-vCPU trial with the
+watch cache off used slightly less CPU and memory. These samples
+cannot establish a cluster-wide CPU benefit from the lookup change.
+
+The isolated home used 103,920 KiB and the executable and assets
+another 157,692 KiB. The two compressed role disks alone occupied
+129,648 KiB (126.6 MiB). Guest AnonPages reached 335,200 KiB.
+
+Three batches of ten pod lists took 0.286, 0.284 and 0.341 seconds.
+All system pods showed zero restarts. A fresh pod got IPv4 and
+resolved the Kubernetes service. For a committed shared chain
+starting with 09d44280, `ctr snapshots --snapshotter bend usage -b`
+reported zero bytes and nine inodes, matching the store record.
+The API remained ready and cleanup left no test processes.

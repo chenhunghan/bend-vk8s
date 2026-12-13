@@ -599,19 +599,17 @@ def Spb.decoded.v2(m: SpMeth, r: Result<&2, &2, String, List<&2, P.PbField>>) ->
 def Spb.request.v2(m: SpMeth, bs: List<&2, U32>) -> Result<&2, &2, String, S.Op>:
   Spb.decoded.v2(m, P.Pb.decode(bs))
 
-def Spb.rec.kind(k: S.SKind, +l: String) -> Maybe<&2, SpProbe>:
-  match k:
-    case S.KCommitted{}:
-      Bool.pick(Maybe<&2, SpProbe>, String.is_empty(l), None{}, Spb.probe.of(l, F.Fill.rec.mount(l)))
+# Validate the chain once, before forming a path in the actual store.
+# Lay.hex also rejects the empty layer of a local committed snapshot.
+def Spb.rec.at(m: Maybe<&2, S.Snap>, +store: String) -> Maybe<&2, SpProbe>:
+  match m:
+    case Some{S.Snap{k, i, S.KCommitted{}, p, +l, ls, c, u}}:
+      Spb.probe.of(l, Y.Lay.under(Y.Lay.hex(l), store ++ "/", ".rec"))
     case _:
       None{}
 
 def Spb.rec.of(m: Maybe<&2, S.Snap>) -> Maybe<&2, SpProbe>:
-  match m:
-    case None{}:
-      None{}
-    case Some{S.Snap{k, i, kd, p, l, ls, c, u}}:
-      Spb.rec.kind(kd, l)
+  Spb.rec.at(m, "/mnt/layers")
 
 # The record a Usage call needs: of a committed snapshot that stands for
 # a shared layer, the chain ID and the layer's record in the node

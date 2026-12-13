@@ -743,10 +743,17 @@ def Sn.use.rec(m: Maybe<&2, LUse>, +layer: String) -> Res:
     case Some{LUse{c, s, n}}:
       RUsage{s, n}
 
+def Sn.use.committed(local: Bool, +root: String, +id: U32, +layer: String, us: List<&2, LUse>) -> Res:
+  match local:
+    case True{}:
+      RMeasure{Sn.upper(root, id)}
+    case False{}:
+      Sn.use.rec(Sn.use.find(us, layer), layer)
+
 def Sn.use.kind.v2(k: SKind, +root: String, +id: U32, +layer: String, us: List<&2, LUse>) -> Res:
   match k:
     case KCommitted{}:
-      Bool.pick(Res, String.is_empty(layer), RMeasure{Sn.upper(root, id)}, Sn.use.rec(Sn.use.find(us, layer), layer))
+      Sn.use.committed(String.is_empty(layer), root, id, layer, us)
     case kd:
       Sn.use.kind(kd, root, id, layer)
 

@@ -5,6 +5,13 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+[Snapshot Usage](ref/footprint-2026-12-11.md#snapshot-usage-2026-12-13)
+now validates the chain once when forming the record path. A native
+test of 10,000 lookups used 24.2% less CPU. The latest one-vCPU
+trial measured 948 MiB of host memory, 5.188% of one core and
+255.5 MiB allocated. Only disk improved over the previous one-vCPU
+trial with the watch cache off. Several build settings changed.
+
 [Optional XZ compression of the common guest disk](ref/footprint-2026-12-11.md#common-guest-disk-2026-12-13)
 reduced base.img from 11,072 to 9,184 KiB with 256 KiB blocks on
 arm64. The node and control-plane disks can keep their default Zstd

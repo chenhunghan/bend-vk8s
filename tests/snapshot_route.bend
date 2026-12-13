@@ -1,4 +1,6 @@
 import Base
+import ../src/layers/snap.bend as S
+import ../src/layers/place.bend as PC
 import ../src/layers/pb.bend as B
 
 # containerd api/services/snapshots/v1/snapshots.proto. A call has
@@ -36,6 +38,21 @@ def T.check(+path: String, want: String, suffix: String, busy: Bool) -> IO(Unit)
       && Bool.pick(Bool, busy, B.Spb.busy.v7(m), Bool.not(B.Spb.busy.v7(m)))
     IO.print(Bool.pick(String, ok, "PASS ", "FAIL ") ++ path)
 
+# Usage reads metadata from the store, even when a native node mounts
+# the layer itself elsewhere. Never use an unchecked chain as a filename.
+def T.path(m: Maybe<&2, B.SpProbe>, +chain: String) -> String:
+  match m:
+    case None{}:
+      ""
+    case Some{B.SpProbe{c, path}}:
+      Bool.pick(String, String.eq(c, chain), path, "wrong chain")
+
+def T.record(+name: String, pl: PC.Place, k: S.SKind, +layer: String, +want: String) -> IO(Unit):
+  do IO<Unit>:
+    +m : Maybe<&2, B.SpProbe> = B.Spb.rec.at(Some{S.Snap{"key", 1, k, "", layer, [], 0, 0}}, PC.Place.store(pl))
+    +ok : Bool = String.eq(T.path(m, layer), want)
+    IO.print(Bool.pick(String, ok, "PASS ", "FAIL ") ++ name)
+
 def main() -> IO(Unit):
   do IO<Unit>:
     +s : String = "/containerd.services.snapshots.v1.Snapshots/"
@@ -54,3 +71,13 @@ def main() -> IO(Unit):
     T.check(s ++ "usage", "", "usage", False{})
     T.check("/containerd.services.snapshots.v2.Snapshots/Prepare", "", "Prepare", False{})
     T.check("/Stat", "", "", False{})
+    +hex : String = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    +chain : String = "sha256:" ++ hex
+    +vm : PC.Place = PC.Place.of("", "")
+    +native : PC.Place = PC.Place.of("/home/dev/.vk8s/layers", "/node/layers")
+    T.record("VM record", vm, S.KCommitted{}, chain, "/mnt/layers-store/" ++ hex ++ ".rec")
+    T.record("native record", native, S.KCommitted{}, chain, "/home/dev/.vk8s/layers/" ++ hex ++ ".rec")
+    T.record("local snapshot", native, S.KCommitted{}, "", "")
+    T.record("active snapshot", vm, S.KActive{}, chain, "")
+    T.record("view", vm, S.KView{}, chain, "")
+    T.record("invalid digest", native, S.KCommitted{}, "sha256:../" ++ hex, "")

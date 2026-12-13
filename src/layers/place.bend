@@ -27,6 +27,11 @@ import ./snap.bend as S
 type Place is Data:
   Place{store: String, mounts: String}
 
+def Place.store(p: Place) -> String:
+  match p:
+    case Place{st, mt}:
+      st
+
 # The node's own places: a VM node's and a node container's.
 def Place.node_store() -> String:
   "/mnt/layers-store"
