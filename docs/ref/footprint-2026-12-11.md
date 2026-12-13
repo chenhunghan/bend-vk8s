@@ -1262,3 +1262,73 @@ over nine alternating pairs include writes, replacements and cleanup.
 
 The harness uses separated pages. Contiguous pages can share a remap.
 The live trial did not measure how often replacement preceded cleanup.
+
+## Balloon page buffers and guest refaults, 2026-12-13
+
+### Processing a buffer
+
+Local bend-vmm 6c88a1d consumes a four-byte page number in one
+step. Previously each step also counted the remaining bytes. The
+new code combines consecutive masks for the same 16 KiB block
+before sorting. A strictly increasing list of blocks needs no sort
+or further merging. The VMM constructs a release range only for a
+complete block. Refilling an older snapshot still accepts unordered
+masks.
+
+We built the pure Bend buffer operations with Clang -Oz for macOS
+arm64 and used one Bend thread. Each iteration decoded a 1,024-byte
+buffer, inflated and deflated the balloon and counted the released
+blocks and remaining pages. Each input held 256 page numbers.
+Times are median process CPU over nine alternating runs per build.
+These exclude guest exits, host memory remaps and virtqueue IO.
+
+| Page numbers | Iterations | 48ea405 ms | 6c88a1d ms | Reduction |
+| --- | ---: | ---: | ---: | ---: |
+| Consecutive from 1,024 | 512 | 310.634 | 22.371 | 92.8% |
+| From 1,024 in steps of 15,485,863 | 512 | 320.587 | 31.350 | 90.2% |
+| Every other page after 8,192 partial blocks | 64 | 126.594 | 75.302 | 40.5% |
+
+### Reclaim during the backoff period
+
+We ran two fresh VMs sequentially on macOS, each using vk8s d966711
+with the same one-vCPU settings and 1 MiB XZ role images as above.
+The host builds used the two local VMM revisions. The same private
+initramfs in each trial added a probe. We waited two minutes after
+CoreDNS rolled out. The probe recorded guest counters before each
+150-second window. Each window started five seconds after the probe
+finished. We checked readiness and timed three batches of ten pod
+lists after each window. Just before window three the probe requested
+`64M swappiness=0` once through the guest root cgroup's memory.reclaim.
+Regular PID 1 maintenance continued.
+
+| Window | CPU 48ea405 | CPU 6c88a1d | Physical MiB 48ea405 | Physical MiB 6c88a1d |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 5.633% | 5.286% | 938 | 924 |
+| 2 | 5.740% | 5.946% | 972 | 975 |
+| 3 | 6.386% | 6.826% | 957 | 953 |
+| 4 | 5.466% | 5.406% | 964 | 957 |
+
+CPU is a percentage of one core. Including the gaps, probes and API
+checks from the first to the final probe, the VMM and host services
+used 41.33 and 41.84 CPU seconds respectively. The two boots saw
+different compaction activity. Before window three the guest
+compact_isolated counters were 2,302 and 18,374. This pair gives
+no evidence of an overall idle CPU benefit from the faster decoder.
+
+The extra reclaim took 16,379 and 16,385 file pages. By the last
+probe about 315 seconds later, workingset_refault_file had risen by
+5,885 and 5,132 respectively. Host physical memory went from 974 to
+964 MiB and from 978 to 958 MiB over those intervals. Both recorded
+higher CPU in the first window after reclaim. Keep the existing
+backoff. No extra reclaim or probe ships.
+
+Both boots passed readiness, shared snapshot Usage, fresh pod IPv4
+and DNS checks. The system pods kept zero restarts. No guest OOM
+kills were recorded. Both cleanups left no test processes.
+
+A separate small macOS host build of c9687e7 with 6c88a1d passed
+code-signature verification. With the local Node compiler shim the
+6,200 MiB JavaScript heap was too small for this combination. A
+6,496 MiB heap completed under the same 7,200 MiB process limit at
+6,775,856 KiB peak RSS. The live comparison used d966711 for both
+builds to isolate the VMM change.

@@ -5,6 +5,12 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+[Local bend-vmm 6c88a1d](ref/footprint-2026-12-11.md#balloon-page-buffers-and-guest-refaults-2026-12-13)
+decodes each balloon buffer in one pass. Its isolated CPU cost fell
+40.5–92.8% across three workloads. The live pair showed no overall
+CPU reduction. A second 64 MiB reclaim caused over 5,000 file
+refaults on each build, so the existing reclaim backoff stays.
+
 The [shared layer writer](ref/layers-compress.md#inode-table-memory-2026-12-13)
 emits stored block sizes in the first inode pass. Peak writer RSS
 fell from 18.7 to 16.9 MiB across the system layers and from 112.8
