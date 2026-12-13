@@ -77,16 +77,21 @@ with tempfile.TemporaryDirectory(prefix="small build ") as tmp:
     assert pack(parts[1]) == parts[1]
     unknown = parts[0].replace("#define STAT_LEN ", "#define STAT_LEN (unsigned)")
     assert pack(unknown) == unknown
-    # A pointer to a different cell, an octal literal and an out-of-range
-    # character must retain their original C representation.
+    # Test the paired character boundary, a standalone string link,
+    # an octal literal and a character outside the one-byte encoding.
     header = "#define STAT_LEN 8\nconst u64 STAT_IMG[] = { "
-    body = ("0ull, 127ull, 128ull, term_ctr(CID_SCon, STAT_OFF + 0), "
-            "term_ctr(CID_SCon, STAT_OFF + 0), 010ull, 42ull, 99ull")
+    body = ("0ull, 127ull, 125ull, term_ctr(CID_SCon, STAT_OFF + 0), "
+            "term_ctr(CID_SCon, STAT_OFF + 0), 010ull, 42ull, 128ull")
     tail = " };\nmemcpy(H + STAT_OFF, STAT_IMG, STAT_LEN * sizeof(u64));"
     fixture = header + body + tail
     encoded = pack(fixture)
-    assert "vk8s_codes[] = { 0, 127, 129, 128, 129, 129, 42, 99 }" in encoded
-    assert "vk8s_literals[] = { 128ull, term_ctr(CID_SCon, STAT_OFF + 0), 010ull }" in encoded
+    assert "vk8s_codes[] = { 0, 127, 253, 254, 0, 0, 0, 255, 42, 255 }" in encoded
+    assert "vk8s_literals[] = { 010ull, 128ull }" in encoded
+    boundary = fixture.replace("125ull", "126ull").replace(" + 0), 010", " + 66051), 010")
+    assert "126, 254, 0, 0, 0, 254, 3, 2, 1, 255" in pack(boundary)
+    for offset in ("010", "16777216"):
+        escaped = pack(boundary.replace("66051", offset))
+        assert f"vk8s_literals[] = {{ term_ctr(CID_SCon, STAT_OFF + {offset}), 010ull, 128ull }}" in escaped
     for invalid in (fixture.replace("42ull", "f(g(42))"), fixture.replace("LEN 8", "LEN 7"),
                     fixture + "\nread(STAT_IMG);", fixture.replace("memcpy", "copy")):
         assert pack(invalid) == invalid

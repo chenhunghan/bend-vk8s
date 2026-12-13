@@ -89,15 +89,30 @@ def pack_static(part):
         return part
     codes = bytearray()
     literals = []
-    for i, word in enumerate(words):
+    # 0..127 store one word. 128..253 also emit a string link to the
+    # previous cell. 254 carries a 24-bit table offset, 255 a literal.
+    i = 0
+    links = 0
+    while i < len(words):
+        word = words[i]
         if re.fullmatch(r"(?:0|[1-9][0-9]{0,2})ull", word) and int(word[:-3]) < 128:
-            codes.append(int(word[:-3]))
-        elif i >= 3 and word == f"term_ctr(CID_SCon, STAT_OFF + {i - 3})":
-            codes.append(128)
+            code = int(word[:-3])
+            if (code < 126 and 2 <= i < len(words) - 1 and
+                    words[i + 1] == f"term_ctr(CID_SCon, STAT_OFF + {i - 2})"):
+                code += 128
+                links += 1
+                i += 1
+            codes.append(code)
+        elif ((link := re.fullmatch(r"term_ctr\(CID_SCon, STAT_OFF \+ (0|[1-9][0-9]{0,7})\)", word))
+              and int(link[1]) < 1 << 24):
+            codes.append(254)
+            codes.extend(int(link[1]).to_bytes(3, "little"))
+            links += 1
         else:
-            codes.append(129)
+            codes.append(255)
             literals.append(word)
-    if 128 not in codes or len(codes) + 8 * len(literals) >= 8 * len(words):
+        i += 1
+    if not links or len(codes) + 8 * len(literals) >= 8 * len(words):
         return part
     # The original table is available only in the verification build.
     data = f"""#ifdef VK8S_VERIFY_STATIC
@@ -106,13 +121,25 @@ def pack_static(part):
 static const unsigned char vk8s_codes[] = {{ {', '.join(map(str, codes))} }};
 static const u64 vk8s_literals[] = {{ {', '.join(literals)} }};"""
     decode = """{
-    u64 lit = 0;
+    u64 lit = 0, pos = 0;
     for (u64 i = 0; i < STAT_LEN; ++i) {
-      unsigned code = vk8s_codes[i];
-      H[STAT_OFF + i] = code < 128 ? code :
-        code == 128 ? term_ctr(CID_SCon, STAT_OFF + i - 3) : vk8s_literals[lit++];
+      unsigned code = vk8s_codes[pos++];
+      if (code < 254) {
+        H[STAT_OFF + i] = code & 127;
+        if (code >= 128) {
+          H[STAT_OFF + i + 1] = term_ctr(CID_SCon, STAT_OFF + i - 2);
+          ++i;
+        }
+      } else if (code == 254) {
+        unsigned off = vk8s_codes[pos] | (vk8s_codes[pos + 1] << 8) | (vk8s_codes[pos + 2] << 16);
+        pos += 3;
+        H[STAT_OFF + i] = term_ctr(CID_SCon, STAT_OFF + off);
+      } else {
+        H[STAT_OFF + i] = vk8s_literals[lit++];
+      }
     }
 #ifdef VK8S_VERIFY_STATIC
+    if (pos != sizeof vk8s_codes || lit != sizeof vk8s_literals / sizeof(u64)) abort();
     if (memcmp(H + STAT_OFF, STAT_IMG, STAT_LEN * sizeof(u64))) abort();
 #endif
   }"""

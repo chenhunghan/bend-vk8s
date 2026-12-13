@@ -682,6 +682,32 @@ of a saved macOS host with clang `-Oz` reduced the constant section
 from 502,712 to 302,008 bytes. Code grew by 312 bytes. The object
 size change does not establish a signed executable or VM disk saving.
 
+## String table packing after the last complete measurement
+
+The compact host and guest builds now store a common character and
+its link to the previous string cell in one byte. Other string links
+use a three-byte table offset after a marker when the offset fits.
+The compiler still evaluates other expressions as C literals. Decoding
+goes straight into the original Bend heap at startup. The expanded
+heap size is unchanged.
+
+We compared the tables from the saved 82c372d macOS host and the
+release-era guest C used above. Both decoders reproduced every
+original word in a separate verification build. The timing test
+compiled each table and decoder with clang `-Oz` on macOS ARM64,
+alternated execution order over twelve pairs and timed 600 warm
+decodes per process. Times are median process CPU per decode.
+
+| Table | Words | Packed bytes before → after | CPU µs before → after |
+| --- | ---: | ---: | ---: |
+| Host | 141,709 | 193,477 → 106,648 | 64.4 → 53.8 |
+| Guest | 89,495 | 133,815 → 74,832 | 40.5 → 34.4 |
+
+With the same 128-part object check as the sparse writer, the host
+constant section shrank by 86,832 bytes and code grew by 84 bytes.
+These measurements exclude linking, signing, guest compression and
+VM startup. A new guest release is required for the guest change.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run
