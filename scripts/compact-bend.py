@@ -203,7 +203,37 @@ def compact_io_wait(part):
     return part[:first] + wait + part[last:]
 
 
+def compact_unz(source):
+    """Bound file decompression buffers in the pinned bend-kube-runtime 0.12.0.0."""
+    end = ("  io_eff(CID_0x9e77ca668bf7a778a1520b32b67729c2_src_unz_Unz_file_sha256, "
+           "unz_file_sha256_run);\n}\n#endif\n")
+    if end not in source:
+        return source
+    first = source.index("// Unz\n// ===\n")
+    last = source.index(end, first) + len(end)
+    effect = source[first:last]
+    before = "6bff0167cd3e4cdc327c044723d0329001880a49cf14f3d66e2bdbeee7b59790"
+    after = "8d9284d6067ddbef4fca4dae72187385ea56d97e1d636236cd1c8cc0cb448291"
+    digest = hashlib.sha256(effect.encode()).hexdigest()
+    if digest == after:
+        return source
+    if digest != before:
+        raise ValueError("unexpected pinned bend-kube-runtime decompressor")
+
+    # Keep the existing 128 KiB of extra room for a full Zstd block.
+    effect = effect.replace("#define UNZ_FLUSH (4u << 20)", "#define UNZ_FLUSH (128u << 10)")
+    effect = effect.replace("#define UNZ_CHUNK (1u << 20)", "#define UNZ_CHUNK (128u << 10)")
+    # A complete frame can fill the buffer exactly. Calling the decoder
+    # again with no input would clear 'ended' while waiting for a new frame.
+    effect = effect.replace("zin.pos == zin.size && zout.pos < zout.size",
+                            "zin.pos == zin.size && (s->ended || zout.pos < zout.size)")
+    if hashlib.sha256(effect.encode()).hexdigest() != after:
+        raise ValueError("incomplete decompressor transformation")
+    return source[:first] + effect + source[last:]
+
+
 def host_runtime(part):
+    part = compact_unz(part)
     return compact_io_wait(split_lan_storage(backport_vmm(pack_static(part))))
 
 

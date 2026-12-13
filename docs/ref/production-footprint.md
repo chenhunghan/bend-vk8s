@@ -597,6 +597,34 @@ control, with identical output. These offline tests measure cold
 image creation. They do not measure awake cluster memory or idle CPU.
 The guest build change reaches installed clusters after a guest release.
 
+## File decompression after the last complete measurement
+
+The default macOS and Linux host builds use a 128 KiB input buffer
+and a 256 KiB output buffer when decompressing a layer or a snapshot.
+Together these request 384 KiB per active file, down from 5,248 KiB.
+The output includes room for a full 128 KiB Zstd block. The build
+also fixes a decoder error when the last Zstd frame ends exactly at
+the end of the buffer. A second call with no input could otherwise
+make the decoder report that a complete stream ended early.
+
+We ran the native probe in `tests/compact_unz.py` on macOS ARM64 with
+clang `-Oz` and the default worker pool. We alternated the order over
+eight pairs, starting one process per compressed system layer. Each
+round decompressed the 28 distinct v1.36.6 blobs to 272,065,536 bytes.
+All reported sizes and SHA-256 hashes matched the expected layer
+diffIDs and file sizes. We independently hashed the written files in
+the first round. Values below are medians across rounds.
+
+| 28 layers | Previous | Smaller buffers |
+| --- | ---: | ---: |
+| Largest process peak RSS, KiB | 11,120 | 6,224 |
+| Total process CPU, ms | 401.1 | 406.5 |
+| Total elapsed, ms | 451.9 | 460.5 |
+
+These are offline measurements of decompression, hashing and file
+output. They exclude downloads and SquashFS packing. The peak RSS
+reduction cannot be subtracted from the idle VM footprint.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run
