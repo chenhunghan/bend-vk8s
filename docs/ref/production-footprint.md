@@ -567,6 +567,36 @@ system calls. The Linux ARM64 and x86-64 builds of the host runtime
 both emitted the two calls, and the I/O test linked for both targets.
 No live Linux cache or whole-cluster reduction has been measured here.
 
+## Initial Bend heap allocations after the last complete measurement
+
+The default compact builds now allocate fresh chains of small objects
+in 1 KiB batches while the Bend heap is below 1 MiB. Previously each
+worker could touch 32 KiB for the first object of each small size class.
+Recycled chains, large objects and the worker count are unchanged.
+Larger heaps return to the original batch size to limit contention.
+
+We compared native macOS ARM64 layer writers built with clang `-Oz`
+and the default runtime pool of 15 workers on this machine. Six rounds
+alternated the order of the builds. Each round launched a new process
+for each of the 28 v1.36.6 system layers. CPU sums the process times
+and peak RSS takes the largest process reading per round. Values are
+medians. Every writer report and image SHA-256 matched.
+
+| 28 layers | Previous | Adaptive |
+| --- | ---: | ---: |
+| Peak writer RSS, KiB | 20,696 | 19,856 |
+| Largest Bend heap high-water counter, 1 KiB pages | 9,921 | 9,008 |
+| Writer CPU, s | 1.459 | 1.448 |
+| Elapsed, s | 1.158 | 1.153 |
+| Image bytes | 85,573,632 | 85,573,632 |
+
+With 32,000 entries in one layer, keeping 1 KiB batches throughout
+raised median CPU from 2.214 to 2.304 seconds. In four follow-up
+rounds, the adaptive build used 2.232 seconds versus 2.231 for its
+control, with identical output. These offline tests measure cold
+image creation. They do not measure awake cluster memory or idle CPU.
+The guest build change reaches installed clusters after a guest release.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run

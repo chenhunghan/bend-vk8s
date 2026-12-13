@@ -13,6 +13,22 @@ GUEST_PARTS = 20
 LINUX_PARTS = 32
 
 
+def small_initial_batches(head):
+    """Grow small CPU heaps one Bend page per size class and worker at a time."""
+    # A fresh chain normally touches 32 KiB, even for one object. While
+    # the heap is below 1 MiB, use one 1 KiB page. This still holds at
+    # least one block of every class below NCLS. Keep recycled lists at
+    # their exact KEEP length and amortize bank locks as usual on big heaps.
+    original = "u32 n = got ? KEEP(cls) : cls < NCLS ? QUANTUM >> cls : 1;"
+    layout = ("#define PAGE_BITS 7", "#define PAGE_LEN  (1ull << PAGE_BITS)",
+              "#define NCLS      8", "u32 pages = (n << cls) >> PAGE_BITS;",
+              "u32 p     = a32_add(a32_at(H, H_BUMP), pages);", original)
+    if any(head.count(line + "\n") != 1 for line in layout):
+        return head
+    return head.replace(original, """u32 n = got ? KEEP(cls) : cls < NCLS ?
+      (a32_load(a32_at(H, H_BUMP)) < 1024 ? PAGE_LEN : QUANTUM) >> cls : 1;""")
+
+
 def split(source, parts=MAC_PARTS):
     # Bend 2.0.40 emits a table of functions for the CPU and a single
     # switch for the GPU. Only split the former, between complete cases.
@@ -22,6 +38,7 @@ def split(source, parts=MAC_PARTS):
     start = source.index(case)
     end = source.index("// Monk\n", start)
     head, tail = source[:start], source[end:]
+    head = small_initial_batches(head)
     if head.count("#define WL_FN      FAR PRESERVE") != 1:
         raise ValueError("unknown Bend function declaration")
     head = head.replace("#define WL_FN      FAR PRESERVE",

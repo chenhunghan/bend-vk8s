@@ -10,7 +10,7 @@ record triggers the existing measurement fallback. The record must be
 a regular file and the last path component cannot be a symbolic link.
 
 A native macOS ARM64 benchmark compared 581ff9c with the new reader
-using clang `-Oz` and one Bend thread. Each process opened and read a
+using clang `-Oz`. Each process opened and read a
 300-byte version 2 layer record 5,000 times and checked the accumulated
 length. We alternated order over eight pairs per path. Values are median
 process CPU times on a warm local filesystem.
@@ -33,7 +33,7 @@ shares list tails between adjacent fields and stops reading names at
 the first NUL or field boundary. The Zstd settings are unchanged.
 
 We compared native builds of `tests/layer_image.bend` on macOS ARM64
-with clang `-Oz`, one Bend thread and the default compressor. Each run
+with clang `-Oz` and the default compressor. Each run
 wrote all 28 distinct layer tars from the four v1.36.6 system images.
 Eight pairs alternated which build ran first. CPU includes user and
 system time in the writer processes. Elapsed time sums the writes,
@@ -76,7 +76,7 @@ separate home when testing with kernels that lack the decoder.
 ### ARM64 XZ measurements, 2026-12-13
 
 We alternated four pairs of offline writes with the native
-`tests/layer_image.bend` executable, clang -O1, one Bend thread,
+`tests/layer_image.bend` executable, clang -O1,
 liblzma 5.8.5 and 28 system layer tars. Times are medians for the
 whole set, excluding downloads and decompression. CPU covers the
 child writer processes. Elapsed time sums the individual writes.
@@ -112,7 +112,7 @@ modes use built-in LZ4. Blocks remain independently readable at 128 KiB.
 
 Four paired runs on macOS arm64 alternated which mode went first.
 Each run used a native `tests/layer_image.bend` writer built with
-`clang -O1`, one Bend thread and the same 28 unpacked system layer
+`clang -O1` and the same 28 unpacked system layer
 tars from the v1.36.6 bundle. Times are medians for writing all 28
 images sequentially. They exclude downloads and tar decompression.
 
@@ -143,7 +143,7 @@ index entry under their host path. Only directories need parent,
 listing, subdirectory count and listing size lookups.
 
 We compared b68fb02 and this change on macOS arm64 with the same
-native `tests/layer_image.bend` writer, Clang -O1, one Bend thread and
+native `tests/layer_image.bend` writer, Clang -O1 and
 Zstd level 4. Trials alternated execution order. Each system sample
 summed process CPU over 28 separate writer invocations and kept the
 largest peak RSS. The other input had 8,000 directories, each with

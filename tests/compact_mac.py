@@ -45,6 +45,15 @@ with tempfile.TemporaryDirectory(prefix="small build ") as tmp:
     text = source.read_text()
     parts = list(compiler["split"](text))
     assert len(parts) == 5
+    resize = compiler["small_initial_batches"]
+    assert resize(text) != text and resize(resize(text)) == resize(text)
+    for part in parts:
+        assert part.count("a32_load(a32_at(H, H_BUMP)) < 1024 ? PAGE_LEN : QUANTUM") == 1
+    for changed in (text.replace("#define PAGE_BITS 7", "#define PAGE_BITS 6"),
+                    text.replace("#define NCLS      8", "#define NCLS      9"),
+                    text.replace("KEEP(cls)", "KEEP_OTHER(cls)")):
+        assert resize(changed) == changed
+    print("PASS initial allocation batches across parts and fallback on layout changes")
     assert cases(text) == [case for part in parts for case in cases(part)]
     for definition in ("u64*    CORPUS;", "const WlFn wl_tab[] = { WL_TABLE };",
                        "u32    CUBE_LOG = 7;"):
