@@ -26,6 +26,11 @@ for e in $(cd "$a" && ls); do
   [ "$n" = 1 ] || { echo "mksets.sh: $a/$e is in $n sets of $sets (want 1)" >&2; exit 1; }
 done
 awk '!/^#/ && NF' "$sets" > "$w/sets"
+if [ -n "$version" ]; then
+  # Both roles can share the source archive, compiler and temporary Go cache.
+  python3 "$here/kube-multicall.py" "$out/.kube-cache" "$w/bin" \
+    --guest "$version" --arch "${ARCH:?}" --inputs "$a"
+fi
 while read -r s files <&3; do
   # Stream the selected files from the original tree directly to sqfstar.
   set --
@@ -37,16 +42,18 @@ while read -r s files <&3; do
     continue
   fi
   src=$a
-  if [ "$s" = control-plane ] && [ -n "$version" ]; then
-    python3 "$here/kube-multicall.py" "$out/.kube-cache" "$w/bin" --guest "$version" --arch "${ARCH:?}"
-    if [ -d "$w/bin" ]; then
-      # Stage the remaining role entries without modifying the original
-      # release inputs, which also supply worker-only builds.
-      src=$w/bin
-      for f in "$@"; do
-        [ -e "$src/$f" ] || cp -RP "$a/$f" "$src/$f"
-      done
-    fi
+  if [ -d "$w/bin/$s" ]; then
+    src=$w/bin/$s
+    # Preserve the command links and stage the rest without modifying
+    # the release inputs. Prefer clones on APFS and reflinks on Linux.
+    for f in "$@"; do
+      [ ! -e "$src/$f" ] || continue
+      if [[ $OSTYPE == darwin* ]]; then
+        cp -RPc "$a/$f" "$src/" 2>/dev/null || cp -RP "$a/$f" "$src/"
+      else
+        cp -RP --reflink=auto "$a/$f" "$src/"
+      fi
+    done
   fi
   "$here/mksqfs.sh" "$w/$s.img" "$src" --entries "$@"
   kib=$(cd "$src" && du -sk -- "$@" | awk '{sum += $1} END {print sum}')

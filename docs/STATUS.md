@@ -11,9 +11,11 @@ physical memory, 7.246% of one core and 307.95 MiB allocated disk.
 The VM accounted for 1,194 MiB and 43.45 of 43.48 CPU seconds.
 
 The [ARM64 v1.36.6 guest build](ref/kube-multicall.md) now combines
-four commands. The XZ control-plane disk shrank from 54,032 to 31,644
-KiB. A fresh Linux guest passed readiness, networking, DNS and watch
-checks. A same-version packaging change preserved a ConfigMap in both
+six commands into two executables with Zig 0.14.1 or 0.17.1. The XZ
+control-plane and node disks together shrank from 107,716 to 81,012
+KiB. Fresh Linux guests with both toolchains passed readiness,
+networking, DNS and watch checks. A same-version control-plane
+packaging change preserved a ConfigMap in both
 directions. The published downloads remain unchanged. Cross-version
 upgrades and full conformance remain unverified.
 

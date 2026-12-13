@@ -202,6 +202,30 @@ def check_multicall(work):
     assert all((source / name).read_text() == name for name in config["COMMANDS"])
     print("PASS version and architecture selection, corrupt cache rejection and input preservation")
 
+    # A worker-only input must never fetch or embed the control plane.
+    node = work / "worker"
+    node.mkdir()
+    for name in config["NODE_COMMANDS"]:
+        (node / name).write_text(name)
+    pack_node = [guest / "mksets.sh", node, out, config["VERSION"]]
+    zig = tools / "zig"
+    zig.write_text("#!/bin/sh\necho unknown\n")
+    zig.chmod(0o755)
+    subprocess.run(pack_node, env=env, check=True)
+    node_image = out / "node.img"
+    for name in config["NODE_COMMANDS"]:
+        assert subprocess.check_output(["unsquashfs", "-processors", "1", "-cat",
+                                        node_image, name]) == name.encode()
+    previous = node_image.read_bytes()
+    for version, digest in config["NODE_LINUX_ARM64"].items():
+        zig.write_text(f"#!/bin/sh\necho {version}\n")
+        bad = cache / f'kube-{config["VERSION"]}-arm64-{digest}'
+        bad.write_bytes(b"corrupt")
+        failed = subprocess.run(pack_node, env=env, capture_output=True)
+        assert failed.returncode and bad.name.encode() in failed.stderr, failed.stderr
+        assert node_image.read_bytes() == previous
+    print("PASS worker-only Zig fallback and per-toolchain cache verification")
+
     links = work / "commands"
     links.mkdir()
     main, *aliases = config["COMMANDS"]

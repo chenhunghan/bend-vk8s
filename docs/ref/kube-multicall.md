@@ -1,4 +1,4 @@
-# Sharing a Kubernetes executable across control-plane processes
+# Sharing Kubernetes executables by role
 
 New ARM64 v1.36.6 guest builds use this layout by default. Existing
 vk8s binaries still download the published role disks. The [live measurements](production-footprint.md)
@@ -23,6 +23,23 @@ The Zstd control matches the allocated size of the published role.
 These savings apply only to that disk. No memory or idle CPU
 improvement is established.
 
+### Node disk
+
+The original kubelet and kubeadm binaries total 118.75 MiB. The
+combined executable is 97.13 MiB. We kept the rest of the files from
+the [previous XZ node image](production-footprint.md#guest-packaging-for-a-future-release),
+including the stripped kube-router and CNI plugins. The original
+kubelet and kubeadm in that image matched the release inputs byte for
+byte. We packed the node role with 1 MiB XZ blocks and the ARM64 filter.
+
+| Disk, KiB | Separate files | Combined commands | Saved |
+| --- | ---: | ---: | ---: |
+| Node | 53,684 | 49,368 | 8.0% |
+| Node and control plane | 107,716 | 81,012 | 24.8% |
+
+Both Zig versions below produced the same sizes. The two disks exclude
+the kernel, base, data, host binary, system layers and cluster state.
+
 ## Linux guest checks on macOS ARM64
 
 We used the signed host from d10cfd2 with the published ARM64 guest
@@ -43,6 +60,13 @@ with local assets, excluded from production footprint measurements.
   survived both transitions. The prototype passed the same API and
   networking checks. It predates the final build timestamp and package
   name changes. This test kept Kubernetes at v1.36.6 throughout.
+- Two more fresh clusters used the combined node and control-plane
+  disks. One used Zig 0.14.1 and the other used 0.17.1. In each guest
+  we checked both VMM disk paths, the API server commit and kubelet
+  version v1.36.6. Bootstrap succeeded, all three system containers
+  stayed Ready with zero restarts and the new pod passed IPv4 and
+  DNS checks. Both runs passed 30 pod lists, ConfigMap creation and
+  watch replay. These single-node tests did not exercise a worker join.
 
 ## Why keep separate processes
 
@@ -52,11 +76,11 @@ but [does not support importing its internal packages as libraries](https://gith
 using [its own Kubernetes fork](https://github.com/k3s-io/k3s/blob/main/go.mod).
 For vk8s the smaller maintenance commitment is to build inside the
 upstream tree. The build adapts only the package and function names
-of four entry points in a temporary directory. No Kubernetes Go source
+of the entry points in a temporary directory. No Kubernetes Go source
 is vendored into vk8s.
 
 The guest supervisor already supplies the invoked path in argv[0].
-Three relative symlinks point at the same executable. Dispatch by
+Relative symlinks point at one executable per role. Dispatch by
 basename preserves each command's startup, flags, signals and exit path.
 Each process still has its own Go heap, API clients and informer caches.
 Linux can share clean executable pages for the same inode. All linked
@@ -64,21 +88,30 @@ packages still initialize in each process, so extra initialization may
 offset those gains. Measure per-process PSS, host physical footprint,
 idle CPU and startup latency on the next published guest release.
 
-Keep kubeadm on the node disk so worker-only hosts can still join
-without downloading the control plane. Keep kubelet separate because
-its release build enables CGO. Kube-proxy stays in its existing image.
+The node disk keeps kubeadm alongside kubelet so workers can join
+without downloading the control plane. Kube-proxy stays in its existing image.
+The node build retains cgo for kubelet. Kubeadm now uses the same
+dynamic runtime instead of a static binary. The guest supplies libc,
+libpthread, libresolv and libdl. Both node builds target glibc 2.17.
+Go's internal linker avoids the extra dynamic symbol tables seen with
+external linking, which produced a 126.59 MiB executable with Zig 0.17.1.
 
 ## Release build and pin updates
 
 `scripts/guest/build.sh` supplies the Kubernetes version and architecture
-to the role packer. For ARM64 v1.36.6, the packer checks the cached
+to the role packer. For ARM64 v1.36.6, the packer checks each cached
 executable under `out/guest/sets-v1.36.6/.kube-cache` or builds it from
 the source archive at the pinned commit. Go selects the pinned toolchain.
 Compilation uses a temporary object cache and the vendored dependencies.
 The build marks the adapted source tree dirty and uses the commit time
 as the reproducible build date. The packer checks the executable SHA-256
-on every use and checks the three links inside the completed image.
+on every use and checks each command link inside the completed image.
 A mismatched hash aborts the build. Other targets use the bundle as-is.
+
+Zig 0.14.1 and 0.17.1 each have a separate node SHA-256 pin. Each
+clean build on macOS ARM64 matched the earlier executable for its
+toolchain. The pin for each compiler is in `NODE_LINUX_ARM64`.
+Unrecognized Zig versions leave kubelet and kubeadm separate.
 
 To add another version, check the release binaries' source revisions,
 Go version, CGO setting and tags with `go version -m`. Update the source
@@ -87,7 +120,22 @@ the standalone commands below to build and inspect the new executable.
 Verify independent builds agree on the SHA-256 before pinning it for a
 specific target. Exercise fresh boot and data retention before publishing.
 
-## Reproduce the build
+## Reproduce the role builds
+
+Run `scripts/guest/build.sh` after fetching the inputs. To repeat just
+the role packing with an empty build cache on an XZ-capable builder,
+use the following commands. The node command link should resolve to
+`kubelet` when a pinned Zig version is on PATH.
+
+```sh
+out=$(mktemp -d)
+ARCH=arm64 VK8S_ROLE_COMPRESSION=xz-1m SQFSTAR_PROCESSORS=1 \
+  scripts/guest/mksets.sh out/assets/v1.36.6/bin "$out" v1.36.6
+du -k "$out/node.img" "$out/control-plane.img"
+unsquashfs -lln "$out/node.img" kubeadm
+```
+
+### Standalone control-plane comparison
 
 Use Python 3.11+, Go 1.26.10, the normal guest packaging tools and the
 v1.36.6 ARM64 inputs from `scripts/guest/fetch-assets.sh`. Start in

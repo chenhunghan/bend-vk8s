@@ -35,11 +35,13 @@ Homebrew's `openssl@3`; its license is the release's
 ## Kubernetes and the container runtime (the `node`, `control-plane`, `etcd` and `classic` sets)
 
 These components come from the release bundle of
-https://github.com/loft-sh/kubernetes v1.36.6 (Apache-2.0), with one
-packaging change for new ARM64 builds. The control-plane disk combines
+https://github.com/loft-sh/kubernetes v1.36.6 (Apache-2.0), with
+packaging changes for new ARM64 builds. The control-plane disk combines
 kube-apiserver, kube-controller-manager, kube-scheduler and kubectl in
 one executable built from [upstream Kubernetes v1.36.6](https://github.com/kubernetes/kubernetes/tree/1b2171b110bb2a2542e1322035c6583ec86eb976).
-vk8s adapts the four Go entry points and adds dispatch by executable name.
+With a pinned Zig version, the node disk combines kubelet and kubeadm
+in a second executable from the same source. vk8s adapts the Go entry
+points and adds dispatch by executable name.
 
 | Component | Version | License | Source |
 |---|---|---|---|
