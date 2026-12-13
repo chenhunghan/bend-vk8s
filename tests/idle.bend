@@ -91,3 +91,8 @@ def main() -> IO(Unit):
     T.check("classic forwards", String.eq(I.Idle.forwards(True{}, 10001, 41234), "127.0.0.1:41234:6443,127.0.0.1:14001:8132,127.0.0.1:17001:10250"))
     T.check("with_forward", String.eq(String.join(I.Idle.with_forward(["--mem", "1", "--forward", "x", "--lan", "y"], "z"), " "), "--mem 1 --forward z --lan y"))
     T.check("wake requests", String.eq(I.Idle.req_wake(True{}), "idle-wake-clock") && String.eq(I.Idle.req_wake(False{}), "idle-wake"))
+    T.check("quiet proxy waits for the full idle timeout", U32.is_eq(I.Idle.wait_ms(I.Idle.start(10), 900, 10), 900000))
+    T.check("active relays still poll for close", U32.is_eq(I.Idle.wait_ms(I.IdleSt{2, 1, False{}}, 60, 90), 1000))
+    T.check("overdue timer stays armed", U32.is_eq(I.Idle.wait_ms(I.Idle.start(10), 60, 70), 1))
+    T.check("clock rollback prompts a tick", U32.is_eq(I.Idle.wait_ms(I.Idle.start(10), 60, 9), 1))
+    T.check("long wait cannot overflow milliseconds", U32.is_eq(I.Idle.wait_ms(I.Idle.start(0), 4294967295, 0), 3600000))

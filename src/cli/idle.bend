@@ -274,9 +274,40 @@ def Idle.step(+limit: U32, st: Idle.St, ev: Idle.Ev) -> Idle.Out:
     case IdleSt{+c, +last, +asleep}:
       Idle.step.ev(limit, c, last, asleep, ev)
 
-# How often the proxy ticks when no connection comes (milliseconds).
+# Poll interval while a relay may report a close (milliseconds).
 def Idle.tick_ms() -> U32:
   1000
+
+# With no open relays only a new client or the sleep deadline can
+# change the state. Cap long waits before converting seconds to ms.
+# A due deadline or a clock rollback needs a tick on the next round.
+def Idle.until_ms(reset: Bool, +limit: U32, +elapsed: U32) -> U32:
+  match reset:
+    case True{}:
+      1
+    case False{}:
+      (U32.min(3600, (limit - elapsed : U32)) * 1000 : U32)
+
+def Idle.remaining_ms(+limit: U32, +last: U32, +now: U32) -> U32:
+  +elapsed = (now - last : U32)
+  Idle.until_ms(U32.is_lt(now, last) || U32.is_ge(elapsed, limit), limit, elapsed)
+
+# Zero parks on the listener without arming a timer.
+def Idle.wait_ms.go(asleep: Bool, count: U32, limit: U32, +last: U32, +now: U32) -> U32:
+  match asleep count limit:
+    case True{} _ _:
+      0
+    case False{} 0 0:
+      0
+    case False{} 0 +secs:
+      Idle.remaining_ms(secs, last, now)
+    case _ _ _:
+      Idle.tick_ms()
+
+def Idle.wait_ms(st: Idle.St, limit: U32, now: U32) -> U32:
+  match st:
+    case IdleSt{c, last, asleep}:
+      Idle.wait_ms.go(asleep, c, limit, last, now)
 
 # The guest side
 # --------------

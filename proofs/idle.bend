@@ -165,3 +165,18 @@ def L.idle.vm_dirs_two_workers():
 
 def L.idle.vm_dirs_alone():
   {==}
+
+def L.idle.wait_asleep(c, last, limit, now):
+  {==}
+
+def L.idle.wait_disabled(last, now):
+  {==}
+
+def L.idle.wait_relay(last, limit, now):
+  {==}
+
+def L.idle.wait_default():
+  {==}
+
+def L.idle.wait_partial():
+  {==}

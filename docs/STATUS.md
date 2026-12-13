@@ -19,6 +19,17 @@ reduced the signed host from 5,420 to 5,036 KiB. The cluster started
 successfully but a memory guard ended the trial before a full sample.
 The figures above still refer to the prior completed benchmark.
 
+### Idle proxy
+
+With no open relay, the proxy waits on the listener until a connection
+or the sleep deadline. With open relays it still checks once a second
+for closes. A trace of the native TCP accept effect over 10.2 seconds
+of silence showed eleven one-second waits before the change and one
+900-second wait after it. Both relayed traffic immediately when the
+test client arrived. This counts listener waits only. It establishes
+no reduction in whole-cluster CPU. `python3 tests/idle_proxy.py` checks
+the timeout and wake order with loopback sockets and a mock command.
+
 ### Guest release builds
 
 With a compatible ARM64 kernel and sqfstar, scripts/guest/build.sh now

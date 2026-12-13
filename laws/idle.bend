@@ -189,3 +189,25 @@ law idle.vm_dirs_two_workers:
   {I.Idle.vm_dirs("/c", ["demo-worker-1", "demo-worker-2"]) == ["/c", "/c/nodes/demo-worker-1", "/c/nodes/demo-worker-2"] : List<&2, String>}
 law idle.vm_dirs_alone:
   {I.Idle.vm_dirs("/c", []) == ["/c"] : List<&2, String>}
+
+# Proposed: vk8s can wait on the API listener until sleep is due when
+# no relay is open. An active relay can report a close on the channel.
+law idle.wait_asleep:
+  for +c: U32
+  for +last: U32
+  for +limit: U32
+  for +now: U32
+  {I.Idle.wait_ms(I.IdleSt{c, last, True{}}, limit, now) == 0 : U32}
+law idle.wait_disabled:
+  for +last: U32
+  for +now: U32
+  {I.Idle.wait_ms(I.IdleSt{0, last, False{}}, 0, now) == 0 : U32}
+law idle.wait_relay:
+  for +last: U32
+  for +limit: U32
+  for +now: U32
+  {I.Idle.wait_ms(I.IdleSt{1, last, False{}}, limit, now) == I.Idle.tick_ms() : U32}
+law idle.wait_default:
+  {I.Idle.wait_ms(I.Idle.start(10), I.Idle.default_secs(), 10) == 900000 : U32}
+law idle.wait_partial:
+  {I.Idle.wait_ms(I.Idle.start(10), 60, 53) == 17000 : U32}

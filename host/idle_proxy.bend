@@ -15,7 +15,7 @@ import ./tls_server.bend as S
 # resumes the nodes and PID 1 restarts the controllers (src/guest/plan.bend
 # Plan.idle_wake); then it is relayed. Each connection runs in its own
 # computation and reports its end on a channel; the main loop alone keeps
-# the idle clock (Idle.step), ticking each second while awake.
+# the idle clock (Idle.step), polling for closes only while relaying.
 
 type IdleCfg is Data:
   IdleCfg{self: String, name: String, port: U32, host: String, up: U32, limit: U32}
@@ -184,22 +184,20 @@ def IdleP.got(r: Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, U
         IdleP.act(I.Idle.Out.act(o), c)
         next(l, I.Idle.Out.st(o))
 
-# Idle.tick is a no-op while asleep (idle.asleep_stays). No connection
-# remains to report a close. Park on the listener until a client wakes
-# the cluster, keeping the open and error paths identical.
+# A listener without a deadline keeps the same open and error paths.
 def IdleP.ready(p: Listener & Result<&1, &1, U32 & String, Socket>) -> Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit>:
   match p:
     case (l, r):
       (l, Ready{r})
 
-def IdleP.accept(l: Listener, st: I.Idle.St) -> IO(Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit>):
-  match st:
-    case I.IdleSt{count, last, True{}}:
+def IdleP.accept(l: Listener, ms: U32) -> IO(Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit>):
+  match ms:
+    case 0:
       do IO<Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit>>:
         p : Listener & Result<&1, &1, U32 & String, Socket> <- TCP.accept(l)
         return IdleP.ready(p)
-    case _:
-      TCP.try_accept(l, I.Idle.tick_ms())
+    case +wait:
+      TCP.try_accept(l, wait)
 
 def IdleP.loop(n: Nat, l: Listener, +c: IdleCfg, +ch: Chan(Unit), +st: I.Idle.St) -> IO(Unit):
   match n:
@@ -209,7 +207,7 @@ def IdleP.loop(n: Nat, l: Listener, +c: IdleCfg, +ch: Chan(Unit), +st: I.Idle.St
       do IO<Unit>:
         +t0 : U32 <- IdleP.now()
         +s1 : I.Idle.St <- IdleP.drain(64n, ch, IdleCfg.limit(c), st, t0)
-        r : Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit> <- IdleP.accept(l, s1)
+        r : Listener & Poll<&1, &1, Result<&1, &1, U32 & String, Socket>, Unit> <- IdleP.accept(l, I.Idle.wait_ms(s1, IdleCfg.limit(c), t0))
         +t1 : U32 <- IdleP.now()
         IdleP.got(r, c, ch, s1, t1, l2 => s2 => IdleP.loop(p, l2, c, ch, s2))
 
