@@ -479,6 +479,41 @@ sets, down from 1.2 million. This measures the cost of polling. The test
 does not establish how often an idle cluster polls or how much memory
 it retains. The guest change requires newly published assets.
 
+## Hibernation and snapshot files after the last complete measurement
+
+The default host build backports bend-vmm 327d16d, 9c7935b and 721ec17.
+The writer checks each host page within a 64 KiB probe. It skips untouched
+anonymous pages on macOS and preserves clean pages in an incremental
+snapshot. Within changed pages it separates zero ranges at 4 KiB
+boundaries and batches adjacent writes up to 1 MiB. On an existing file,
+it frees the blocks for zero ranges or writes zeros when the filesystem
+cannot free them. The file layout and logical size stay the same.
+
+The following offline comparison used the generated writer before and
+after the backport on macOS ARM64 with APFS, Clang `-Oz` and 2 MiB of
+private memory. Each sparse case set the last byte of every 64 KiB to
+a nonzero value. The incremental case started with a fully allocated
+file and changed all other bytes to zero. We checked every output byte.
+CPU times are medians over eight samples per version and exclude fsync
+and verification.
+
+| Input | Allocated KiB before → after | Writer CPU µs before → after |
+| --- | ---: | ---: |
+| Fresh, dense | 2,048 → 2,048 | 327 → 170 |
+| Fresh, sparse | 2,048 → 128 | 462 → 285 |
+| Incremental, dense | 2,048 → 2,048 | 192 → 117 |
+| Incremental, sparse | 2,048 → 128 | 245 → 1,310 |
+
+In the fresh sparse case, 512 KiB of the input mapping was resident
+after the save, down from 2,048 KiB. Reclaiming the many short zero
+ranges in the incremental case cost more CPU. `python3 tests/ram_write.py`
+also checks short writes, failed updates, a changed RAM offset, fallback
+when hole punching fails and simulated Linux page states.
+
+These are synthetic checks. An awake cluster has no hibernation file
+before its first sleep. The earlier [sleeping disk trials](footprint-2026-12-11.md#follow-up-on-sleeping-disk)
+used development builds. Neither result enters the awake benchmark.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run

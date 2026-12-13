@@ -35,3 +35,6 @@ The disk I/O backport and its test derive from bend-vmm commit
 The balloon release and RAM settling backports and tests derive from
 bend-vmm commits 4d4569ecc6f3bbfdf54957144ab560c07c855e86 and
 48ea405184e8a876f5f577deb714ad14f527f7c8 under the same license.
+The sparse snapshot writer backport and its test derive from bend-vmm commits
+327d16d7b0c0441ca97118d73744cd9914736535, 9c7935b94a4f46e73da4be837d67f6f48e34b963
+and 721ec17a64bdfc35e31259780046d63e9b5ef726 under the same license.

@@ -556,10 +556,11 @@ Host and guest builds compile Bend's generated CPU code serially
 with `-Oz` by default. The macOS host uses five parts, the Linux host
 uses 32 and the Linux guest uses 20. These builds require Python 3
 and the Bend 2.0.40 C layout. Host builds also use `patch` to apply
-vCPU wait, disk I/O and balloon memory fixes to the pinned VMM.
+vCPU wait, disk I/O, balloon memory and sparse snapshot fixes to the pinned VMM.
 Check these integrations without starting a VM by running
 `python3 tests/vcpu_wait.py`, `python3 tests/disk_iov.py`,
-`python3 tests/ram_release.py` and `python3 tests/ram_settle.py`.
+`python3 tests/ram_release.py`, `python3 tests/ram_settle.py` and
+`python3 tests/ram_write.py`.
 Run `python3 tests/io_wait.py`, `python3 tests/compact_mac.py`
 and `python3 tests/compact_guest.py`
 when changing compilers. The Linux tests need Zig. For a single-unit

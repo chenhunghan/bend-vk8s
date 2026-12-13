@@ -106,7 +106,8 @@ def backport_vmm(source):
     """Backport bend-vmm fixes to the pinned effect emitted by Bend 2.0.40.
 
     Includes 35bd116 (vCPU waits), 116e5f6 (disk IO), 4d4569e (balloon
-    batching) and 48ea405 (skip settling replaced pages).
+    batching), 48ea405 (skip settling replaced pages) and the sparse RAM
+    writer from 327d16d, 9c7935b and 721ec17.
 
     Remove together with scripts/patches/bend-vmm.patch on the next
     VMM pin that includes these fixes. Never edit the user's Bend cache.
@@ -120,7 +121,7 @@ def backport_vmm(source):
     last = source.index(end, first) + len(end)
     effect = source[first:last].encode()
     before = "f06e5a1d9a891158b909419903f7d80a01b6c2ab82e85b312bc927f7cab2136e"
-    after = "c1f0753169be8950bd4a34a340f370f476e3c8657d4bb25790e4249e3dd60a56"
+    after = "5bdc1210d5f2969e4bc040cd522ceb444923dfecc7559d6b8a1759be74a507e2"
     digest = hashlib.sha256(effect).hexdigest()
     if digest == after:
         return source
