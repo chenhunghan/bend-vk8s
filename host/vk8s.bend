@@ -2539,7 +2539,8 @@ def Vk8s.create_x.v2(reserved: Bool, +name: String, +port0: U32, +cpus: U32, +me
     Vk8s.unless(made, Vk8s.die("could not set up " ++ dir))
     hk : Bool <- Vk8s.fs.write_if(hostkc, dir ++ "/share/host-kubeconfig", True{})
     v1 : Bool <- Vk8s.fs.write_if(values, dir ++ "/vcluster.yaml", False{})
-    v2 : Bool <- Vk8s.fs.write_if(values, dir ++ "/share/vcluster.yaml", False{})
+    guest : String = C.Cli.vm_guest_values(String.is_empty(hostkc), etcd, nodes, values)
+    v2 : Bool <- Vk8s.fs.write_if(guest, dir ++ "/share/vcluster.yaml", False{})
     +vy : Bool = v1 && v2
     Vk8s.unless(vy, Vk8s.die("could not write the vcluster.yaml of " ++ name))
     Vk8s.unless(hk, Vk8s.die("could not write the host kubeconfig for " ++ name))

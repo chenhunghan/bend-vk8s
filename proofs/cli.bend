@@ -1039,3 +1039,15 @@ def L.cli.go_flags.default(flags):
 
 def L.cli.go_flags.kept(flags):
   {==}
+
+def L.cli.vm_guest_values.explicit(c, tail):
+  {==}
+
+def L.cli.vm_guest_values.classic(etcd, workers, values):
+  {==}
+
+def L.cli.vm_guest_values.etcd(workers, values):
+  {==}
+
+def L.cli.vm_guest_values.worker(values):
+  {==}

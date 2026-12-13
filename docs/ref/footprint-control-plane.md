@@ -55,4 +55,6 @@ connectivity, so treat these as exploratory results.
 
 The home measurement excludes the executable and shared guest assets.
 The example reduced idle CPU by 18% in this pair. There was no disk
-saving. The default retains the watch cache for LIST performance.
+saving. The default at the time retained the watch cache. See the
+[new production comparison](production-footprint.md) for the subsequent
+change to standalone SQLite VMs.

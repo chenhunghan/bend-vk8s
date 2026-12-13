@@ -7,11 +7,12 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 [Production defaults](ref/production-footprint.md) are the reference
 for the 80% target. With bare create and pinned downloads, the average
-of two runs per build moved from 1,318.5 to 1,225.5 MiB physical memory,
-from 8.7595% to 8.914% of one core, and from 439.14 to 312.75 MiB
-allocated. CPU increased in both pairs. The default macOS host now
-uses three serial size-optimized compilations. Guest and VMM pins are
-unchanged.
+of two runs per build moved from 1,318.5 to 1,237.5 MiB physical memory,
+from 8.7595% to 7.303% of one core, and from 439.14 to 312.58 MiB
+allocated. New standalone SQLite VMs with no initial workers or caller
+settings now skip the API server watch cache. This reduced idle CPU
+but roughly doubled latency for lists of 300 ConfigMaps. Guest and VMM
+pins are unchanged. All three metrics remain above target.
 
 ### Component measurements and development profiles
 

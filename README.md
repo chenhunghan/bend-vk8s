@@ -17,10 +17,11 @@ Labs, Inc., whose name vCluster is. It is Apache-2.0
 ## How light it is
 
 With `vk8s create one` and no flags, the current macOS arm64 build
-averaged **1,225.5 MiB of physical memory, 8.914% of one CPU core and
-312.75 MiB of allocated disk**. Compared with release v1.36.6-0c159773,
-memory fell 7.1%, disk fell 28.8% and CPU rose 1.8% in two pairs on one
-Mac. Both used the same downloaded guest assets. See the
+averaged **1,237.5 MiB of physical memory, 7.303% of one CPU core and
+312.58 MiB of allocated disk**. Across two runs per build on one Mac,
+memory fell 6.1%, awake idle CPU fell 16.6% and disk fell 28.8% compared
+with release v1.36.6-0c159773. Both used the same downloaded guest assets.
+Listing 300 ConfigMaps took about twice as long. See the
 [production measurements](docs/ref/production-footprint.md) for all runs
 and the effect of the registry cache.
 
@@ -261,16 +262,23 @@ compete for one CPU under load, so leave pinning off for busy clusters.
 Both settings default to off. Set them again on later cold boots.
 Waking a sleeping VM retains its existing settings.
 
-For a small cluster that rarely lists many objects, you can also turn off
-the API server's watch cache and run the entire VM on one vCPU. From the
+New standalone SQLite VMs created without workers or a values file
+skip the API server watch cache to reduce idle CPU. Watches still
+work, but listing hundreds of objects can take about twice as long.
+For a list-heavy cluster, set
+`controlPlane.distro.k8s.apiServer.extraArgs` to
+`["--watch-cache=true"]` in your values file. Any nonempty values file
+takes precedence over the generated settings. Adding workers later
+leaves the original control plane unchanged.
+
+To try the earlier one-vCPU profile with an explicit values file, from the
 repository root, run
 
 ```sh
 VK8S_GOMAXPROCS=1 vk8s create small --cpus 1 --memory 1536 --connect=false -f docs/examples/low-idle-cpu.yaml
 ```
 
-Watches still work. Large LIST requests can take longer and make more
-database queries. All pods share the single CPU with the control plane.
+All pods share the single CPU with the control plane.
 In [one ten-minute awake trial](docs/ref/footprint-2026-12-11.md#one-vcpu-with-the-watch-cache-off-2026-12-13)
 this used 5.148% of one core and 937 MiB of host physical memory. The
 trial used a size-optimized build with 64 KiB XZ role disks.

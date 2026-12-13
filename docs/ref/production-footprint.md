@@ -1,5 +1,65 @@
 # Production defaults on macOS arm64, 2026-12-13
 
+## Current defaults
+
+Each run used `vk8s create one` without flags, a settings file or resource
+overrides. The default VM still has two vCPUs, 2,048 MiB and a 900-second
+sleep timeout. We used the published guest, host libraries and pinned VMM
+in both builds. The updated build adds a host-generated API server
+setting to the control-plane share at creation. It skips the watch cache
+for standalone SQLite VMs with zero initial workers and empty values.
+Nonempty caller values pass through unchanged. Existing clusters keep
+their configuration, including when a worker joins later.
+
+The baseline is the original pair of release runs below, representing
+main at 75863d7. The updated column averages two fresh ten-minute awake
+samples using the same measurement and isolation procedure.
+
+| Metric | Release | Updated | Reduction | 80% target |
+| --- | ---: | ---: | ---: | ---: |
+| Host physical memory, MiB | 1,318.5 | 1,237.5 | 6.1% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.303 | 16.6% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 312.58 | 28.8% | 87.83 |
+
+Compared with the earlier compact build at e2be542, skipping the cache
+reduced idle CPU by 18.1% and increased memory by 12 MiB. Disk use
+changed by less than 1 MiB. The pinned assets alone occupy 200.6 MiB.
+These samples do not establish a market ranking.
+
+### Follow-up runs in order
+
+| Build | Physical MiB | CPU, % of one core | Allocated KiB | Cold start, s | Watch cache initializations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Updated | 1,238 | 7.326 | 320,244 | 52 | 0 |
+| Release workload control | 1,344 | 8.730 | 449,792 | 54 | 58 |
+| Updated | 1,237 | 7.280 | 319,916 | 50 | 0 |
+
+The updated executable had SHA-256
+`ec75b0efbb05a7fa98fea820468055daaa78970802ffdcf1b6f0990976ec6abb`.
+All three runs passed readiness, pod listing, pod IPv4 and DNS, and
+shared snapshot Usage checks after the idle window. The system pods
+had zero restarts. A watch from an earlier resource version replayed
+ADDED, MODIFIED and DELETED for the test ConfigMap in order on all three.
+
+We then used two HTTPS clients to create 300 ConfigMaps with 1 KiB
+values in a new namespace. Each of two rounds issued 24 LISTs with
+resourceVersion=0, 24 ordinary LISTs and 60 single-object GETs. The
+middle release run provides the workload control because the original
+two release runs ended before this additional test.
+
+| Build | Create 300, s | Ordinary LIST median, ms | LIST with rv=0 median, ms | GET median, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Updated 1 | 0.841 | 13.93 / 14.05 | 17.89 / 13.81 | 1.05 / 1.26 |
+| Release | 4.208 | 7.02 / 7.63 | 9.12 / 7.10 | 0.86 / 0.80 |
+| Updated 2 | 0.702 | 16.09 / 15.51 | 18.01 / 15.80 | 0.92 / 1.06 |
+
+Large LISTs cost roughly twice as much time. For list-heavy clusters,
+set `--watch-cache=true` in the API server extraArgs in a values file.
+The create times varied substantially across builds. One release
+workload sample cannot establish a throughput improvement.
+
+## Earlier comparison with the watch cache enabled
+
 We ran `vk8s create one` with no options in four fresh homes on the
 same Mac. Each run downloaded its pinned guest assets and OpenSSL,
 connected to the new cluster, and left automatic sleep enabled.
@@ -8,7 +68,7 @@ SQLite, the shared layer store and the API watch cache. Each API
 server reported 58 watch cache initializations. No local guest
 build, local VMM checkout, settings file or resource override was used.
 
-## Results
+### Earlier results
 
 The release is the production baseline for 75863d7. The candidate is
 a local build of main with the new default macOS build settings.

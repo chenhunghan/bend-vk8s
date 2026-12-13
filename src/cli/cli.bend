@@ -539,6 +539,16 @@ def Cli.create_classic(k: Maybe<&2, String>, ns: Maybe<&2, String>, +n: String, 
     case Some{f}:
       Classic{c, f, Cli.classic_ns(ns, n)}
 
+# Only the control-plane share gets generated settings. Keep the
+# caller's original values for config inspection and worker creation.
+# A small standalone SQLite VM can serve watches directly from kine.
+def Cli.vm_guest_values(standalone: Bool, etcd: Bool, workers: U32, values: String) -> String:
+  match standalone etcd workers values:
+    case True{} False{} 0 SNil{}:
+      "controlPlane:\n  distro:\n    k8s:\n      apiServer:\n        extraArgs:\n          - --watch-cache=false\n"
+    case _ _ _ other:
+      other
+
 def Cli.values_file.go(a: Maybe<&2, String>, b: Maybe<&2, String>) -> Maybe<&2, String>:
   match a:
     case Some{f}:

@@ -1320,3 +1320,25 @@ law cli.go_flags.default:
 law cli.go_flags.kept:
   for +flags: +List<String>
   {C.Cli.go_flags.add(True{}, flags) == flags : +List<String>}
+
+# Proposed: only a standalone SQLite VM without workers or caller
+# settings gets generated API server arguments.
+law cli.vm_guest_values.explicit:
+  for +c: Char
+  for +tail: String
+  {C.Cli.vm_guest_values(True{}, False{}, 0, SCon{c, tail}) == SCon{c, tail} : String}
+
+law cli.vm_guest_values.classic:
+  for +etcd: Bool
+  for +workers: U32
+  for +values: String
+  {C.Cli.vm_guest_values(False{}, etcd, workers, values) == values : String}
+
+law cli.vm_guest_values.etcd:
+  for +workers: U32
+  for +values: String
+  {C.Cli.vm_guest_values(True{}, True{}, workers, values) == values : String}
+
+law cli.vm_guest_values.worker:
+  for +values: String
+  {C.Cli.vm_guest_values(True{}, False{}, 1, values) == values : String}
