@@ -16,5 +16,9 @@ def main() -> IO(Unit):
     verify("node command order", String.contains(worker, "case \"kubeadm\": entry1.Main()"))
     verify("role separation", Bool.not(String.contains(control, "kubelet") || String.contains(worker, "kubectl")))
     verify("unknown invocation exits 64", String.contains(worker, "default: os.Exit(64)"))
+    verify("shared controller protocol only on the control plane",
+      String.contains(control, "--vk8s-paired-v1") && Bool.not(String.contains(worker, "--vk8s-paired-v1")))
+    verify("one signal handler for the shared process", U32.is_eq(
+      M.Multi.count(String.lines(control), "\tctx := server.SetupSignalContext()"), 1))
     verify("upstream metadata", String.contains(M.Multi.ldflags(False{}), "k8s.io/client-go/pkg/version.gitMinor=36"))
     verify("worker uses internal linker", String.contains(M.Multi.ldflags(True{}), "-linkmode=internal"))

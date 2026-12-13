@@ -24,7 +24,14 @@ packaging change preserved a ConfigMap in both
 directions. The published downloads remain unchanged. Cross-version
 upgrades and full conformance remain unverified.
 
-In [two matched pairs](ref/kube-multicall.md#memory-with-the-published-guest-and-multicall-roles)
+The new [shared controller process](ref/kube-multicall.md#shared-controller-process-on-arm64)
+combines the controller manager and scheduler on a matching standalone
+guest with their default arguments. A local comparison used 86.0 MiB
+of proportional memory for the pair, down from 112.7 MiB with the same
+binaries running separately. Hibernation, resume, certificate rotation
+and deployment rollout passed. The two components now restart together.
+
+Before pairing, in [two matched pairs](ref/kube-multicall.md#memory-with-the-published-guest-and-multicall-roles)
 with the published Kine and Zstd settings, multicall increased combined
 PSS for the four running Kubernetes commands by 13.4 MiB on average.
 Whole-cluster physical memory fell 34 MiB in one pair and rose 9 MiB

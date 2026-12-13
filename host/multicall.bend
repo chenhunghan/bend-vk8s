@@ -144,6 +144,14 @@ def MC.links(names: +List<String>, +dir: String, +first: String) -> IO(Unit):
         _ : String <- MC.run("ln", ["-s", first, dir ++ "/" ++ name])
         MC.links(t, dir, first)
 
+# Advertise the paired entry point only beside the verified executable.
+def MC.marker(control: Bool, dir: String) -> IO(Unit):
+  match control:
+    case True{}:
+      MC.write(dir ++ "/vk8s-paired-v1", "vk8s-paired-v1\n")
+    case False{}:
+      IO.pure(Unit, Unit{})
+
 def MC.stage(names: +List<String>, +binary: String, +dir: String, expected: String) -> IO(Unit):
   match names:
     case Nil{}:
@@ -156,6 +164,7 @@ def MC.stage(names: +List<String>, +binary: String, +dir: String, expected: Stri
         MC.verify(dest, expected, binary)
         _ : String <- MC.run("chmod", ["755", dest])
         MC.links(t, dir, name)
+        MC.marker(String.eq(name, "kube-apiserver"), dir)
 
 def MC.prepare(hit: Bool, +work: String, +node: Bool, +bin: String, hash: String) -> IO(Unit):
   match hit:

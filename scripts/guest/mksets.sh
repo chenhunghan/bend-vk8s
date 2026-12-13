@@ -55,6 +55,9 @@ while read -r s files <&3; do
         cp -RP --reflink=auto "$a/$f" "$src/"
       fi
     done
+    if [ "$s" = control-plane ] && [ -f "$src/vk8s-paired-v1" ]; then
+      set -- "$@" vk8s-paired-v1
+    fi
   fi
   "$here/mksqfs.sh" "$w/$s.img" "$src" --entries "$@"
   kib=$(cd "$src" && du -sk -- "$@" | awk '{sum += $1} END {print sum}')

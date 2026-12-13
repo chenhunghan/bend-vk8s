@@ -4,7 +4,86 @@ New ARM64 v1.36.6 guest builds use this layout by default. Existing
 vk8s binaries still download the published role disks. The [live measurements](production-footprint.md)
 use those downloads.
 
-## Result on ARM64
+## Shared controller process on ARM64
+
+In new v1.36.6 ARM64 role builds, PID 1 starts the controller manager
+and scheduler together by default on a standalone VM. The API server
+still starts first. Kubelet keeps its own process. Six command names
+remain available, including the two separate controller entry points.
+
+The packer places `vk8s-paired-v1` on the control-plane disk only after
+verifying the multicall executable. PID 1 checks its contents and both
+resolved argument lists. The commands must be adjacent, use the expected
+paths and match the standalone defaults exactly. An older guest ignores
+the marker. A new guest with an older disk, classic mode or different
+controller or scheduler arguments keeps the original startup plan.
+A change to API server arguments alone leaves pairing available.
+
+Bend generates the Go adapter in `src/guest/controller_entry.bend`.
+Each component uses its own upstream option parser, kubeconfig, clients
+and informers. The adapter sets up the process-wide feature registry,
+logging and signal handling once, then runs the upstream loops concurrently.
+They share a Go heap with a 384 MiB soft limit, the sum of the previous
+limits. The two HTTPS listeners keep ports 10257 and 10259. Process-wide
+metrics and diagnostics can include both components. Both write to
+`share/logs/kube-controller-manager.log`.
+
+The pair is one supervised service. An unexpected return from either
+loop ends the process so PID 1 can restart both. Idle wake and certificate
+rotation also restart both. On a paired restart, PID 1 checks the local
+API listener first. If it is unavailable the supervisor moves the pair
+to the next tick and continues starting other due services. Normal idle
+ticks have no new probes.
+
+A fresh ARM64 guest on macOS ran both listeners in one PID. A hibernation
+and resume produced one new shared PID. Certificate rotation produced
+another. The API server took about a minute to drain during rotation.
+The pair restarted once, one second after the API server restarted.
+A fresh deployment rolled out after each operation. The guest also
+passed pod IPv4 and DNS, watch replay and a 300-ConfigMap workload.
+Another boot with `--v=2` in scheduler extraArgs started separate PIDs
+and wrote a scheduler log. That boot also passed the workload checks.
+The clean Zig 0.17.1 build produced a 27,868 KiB control-plane disk
+and a 49,368 KiB node disk. These images are local release candidates.
+
+### Isolating the process change
+
+We booted the same local build twice on macOS ARM64, first with the
+marker omitted, then with the marker present. Both control-plane disks
+used 27,868 KiB. Each boot used the signed d6e2366 host, a fresh home
+and `vk8s create one` with the local guest directory. No CPU, RAM,
+sleep or Go settings were supplied. The published guest still has
+separate binaries. These trials isolate the change within the new build
+and stay outside the [production results](production-footprint.md).
+
+After CoreDNS rollout we waited two minutes and then measured ten
+awake minutes. We read guest PSS after the host sample, summing
+the two processes in the first boot. The two processes used a total
+of 115,410 KiB and the paired process used 88,046 KiB, a 23.7% drop.
+
+| Measurement | Separate | Shared |
+| --- | ---: | ---: |
+| Controller manager and scheduler PSS, MiB | 112.7 | 86.0 |
+| Of which anonymous, MiB | 60.8 | 46.3 |
+| Of which file-backed, MiB | 51.9 | 39.7 |
+| Host physical footprint, MiB | 961 | 944 |
+| Host CPU, % of one core | 6.668 | 6.618 |
+
+The host difference includes variation between boots. The API server
+alone had 11.6 MiB more file-backed PSS in the second run, partly
+offsetting the pair's savings. A single pair cannot establish a change
+in idle CPU. Both boots passed readiness, new pod IPv4 and DNS, watch
+replay and a 300-ConfigMap workload.
+
+The 300 creates took 0.945 s with separate processes and 3.259 s with
+the pair. We repeated the workload four times per fresh VM in reverse
+order, starting two minutes after rollout. Shared batches took 2.756,
+0.919, 2.705 and 0.854 s. Separate batches took 2.994, 0.763, 2.196 and
+0.793 s. Both alternated between slow and fast batches. This leaves the
+write latency effect uncertain. Before those repeat workloads, the pair
+used 84.7 MiB PSS versus 111.8 MiB for separate services.
+
+## Original multicall layout on ARM64
 
 The four Linux executables for kube-apiserver, kube-controller-manager,
 kube-scheduler and kubectl total 240.94 MiB in the release inputs.
@@ -41,6 +120,8 @@ Both Zig versions below produced the same sizes. The two disks exclude
 the kernel, base, data, host binary, system layers and cluster state.
 
 ## Memory with the published guest and multicall roles
+
+This earlier comparison kept one process per long-running command.
 
 The four long-running Kubernetes commands used **13.4 MiB more** on
 average with multicall. Anonymous memory accounted for 13.0 MiB of
@@ -91,6 +172,8 @@ Repeat the comparison with the next published guest because its
 compression, Kine and cache handling also change.
 
 ## SQLite-only Kine on ARM64
+
+The following builds predate controller pairing.
 
 The v1.36.6 guest runs Kine for its embedded SQLite store. The etcd
 profile runs etcd directly. New guest builds with either pinned Zig
@@ -174,7 +257,7 @@ with local assets, excluded from production footprint measurements.
   DNS checks. Both runs passed 30 pod lists, ConfigMap creation and
   watch replay. These single-node tests did not exercise a worker join.
 
-## Why keep separate processes
+## Building against pinned Kubernetes source
 
 Kubernetes exposes [command constructors](https://github.com/kubernetes/kubernetes/blob/v1.36.6/cmd/kube-apiserver/apiserver.go)
 but [does not support importing its internal packages as libraries](https://github.com/kubernetes/kubernetes/blob/v1.36.6/README.md).
@@ -192,15 +275,14 @@ command tables and compiler arguments. Bend generates a small Go
 directly. The guest runs that code inside the Kubernetes executable.
 It needs no separate launcher process or Bend runtime for dispatch.
 
-On macOS ARM64, a clean build with Go 1.26.10 and Zig 0.17.1
-reproduced both Linux ARM64 executable hashes from a491424. Packing
-those files again gave the same XZ sizes in the tables above. The
-builder change preserves the disk savings already measured.
+Before controller pairing, a clean build with Go 1.26.10 and Zig 0.17.1
+on macOS ARM64 reproduced both Linux ARM64 executable hashes from
+a491424. The shared entry point changes the control-plane hash.
 
 The guest supervisor already supplies the invoked path in argv[0].
 Relative symlinks point at one executable per role. Dispatch by
 basename preserves each command's startup, flags, signals and exit path.
-Each process still has its own Go heap, API clients and informer caches.
+The ordinary entry points run with separate Go heaps, clients and caches.
 Linux can share clean executable pages for the same inode. All linked
 packages still initialize in each process, so extra initialization may
 offset those gains. The [matched comparison](#memory-with-the-published-guest-and-multicall-roles)
@@ -240,7 +322,10 @@ Go version, CGO setting and tags with `go version -m`. Update the source
 and compiler pins together. Check the upstream entry points and use
 the standalone commands below to build and inspect the new executable.
 Verify independent builds agree on the SHA-256 before pinning it for a
-specific target. Exercise fresh boot and data retention before publishing.
+specific target. Review the controller and scheduler startup code in
+that revision for changes to process globals, logging, signal handling
+and option defaults. Check separate and shared startup, hibernation,
+certificate rotation, fresh scheduling and data retention before publishing.
 
 ## Reproduce the role builds
 

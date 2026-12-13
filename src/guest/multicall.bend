@@ -1,4 +1,5 @@
 import Base
+import ./controller_entry.bend as CE
 
 # The upstream revision, source digest, compiler and output digests move
 # together. Each guest role gets an independent executable. The worker
@@ -22,7 +23,7 @@ def Multi.go() -> String:
   "go1.26.10"
 
 def Multi.control_hash() -> String:
-  "3bd1866d1c706c813bc49a7c34ed8e227067217351f8cab9c0f0d95e9472d2f7"
+  "e9721574261946208bd1da282d9eac4bb5eff042695db256a979baedf407ea35"
 
 def Multi.node_hash(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
@@ -88,11 +89,26 @@ def Multi.cases(names: +List<String>, +i: U32) -> String:
     case Con{h, t}:
       "case \"" ++ h ++ "\": " ++ Multi.entry(i) ++ ".Main()\n" ++ Multi.cases(t, (i + 1 : U32))
 
+def Multi.controllers(node: Bool) -> String:
+  match node:
+    case True{}:
+      ""
+    case False{}:
+      CE.Controller.entry()
+
+def Multi.paired(node: Bool) -> String:
+  match node:
+    case True{}:
+      ""
+    case False{}:
+      "if filepath.Base(os.Args[0]) == \"kube-controller-manager\" && len(os.Args)>1 && os.Args[1]==\"--vk8s-paired-v1\" { controllers(os.Args[2:]); return }\n"
+
 def Multi.launcher(+node: Bool) -> String:
   +names = Multi.commands(node)
   imports cases = Multi.imports(names, 0) Multi.cases(names, 0)
   "package main\nimport (\n\"os\"\n\"path/filepath\"\n" ++ imports
-    ++ ")\nfunc main(){\nswitch filepath.Base(os.Args[0]) {\n" ++ cases
+    ++ ")\n" ++ Multi.controllers(node) ++ "func main(){\n" ++ Multi.paired(node)
+    ++ "switch filepath.Base(os.Args[0]) {\n" ++ cases
     ++ "default: os.Exit(64)\n}\n}\n"
 
 def Multi.metadata(+pkg: String) -> String:

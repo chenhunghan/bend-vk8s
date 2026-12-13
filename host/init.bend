@@ -1,4 +1,5 @@
 import Base
+import ../src/guest/controllers.bend as PC
 import bend-kube-runtime@0.12.0.0/src/json.bend as J
 import ../src/guest/plan.bend as P
 import ../src/guest/container_host.bend as CH
@@ -443,18 +444,44 @@ def Init.start_svc(c: S.Svc, svcs: +List<S.Svc>, +now: Nat) -> IO(+List<S.Svc>):
         Init.say("start " ++ name ++ Init.again(r))
         setting : Result<&1, &1, U32 & String, String> <- IO.get_env("VK8S_PIN_SERVICES")
         pin : U32 = Bool.pick(U32, P.Plan.pin_service(Init.env_str(setting), name), 1, 0)
-        res : Result<&1, &1, U32 & String, U32> <- Proc.start_env(prog, Init.lin(P.Plan.daemon_args(name, args)), Init.lin(P.Plan.go_env(name)), log, pin)
+        res : Result<&1, &1, U32 & String, U32> <- Proc.start_env(prog, Init.lin(P.Plan.daemon_args(name, args)), Init.lin(PC.Pair.env(name, args)), log, pin)
         +pid : U32 = Init.started(res)
         return Init.start_svc.done(Bool.not(U32.is_eq(pid, 0)), pid, name, now, svcs)
+
+def Init.connected(r: Result<&1, &1, U32 & String, Socket>) -> IO(Bool):
+  match r:
+    case Fail{e}:
+      IO.pure(Bool, False{})
+    case Done{sk}:
+      do IO<Bool>:
+        Socket.close(sk)
+        return True{}
+
+def Init.restart_ready(probe: Bool) -> IO(Bool):
+  match probe:
+    case False{}:
+      IO.pure(Bool, True{})
+    case True{}:
+      do IO<Bool>:
+        r : Result<&1, &1, U32 & String, Socket> <- TCP.connect("127.0.0.1", 6443)
+        Init.connected(r)
+
+def Init.start_ready(ready: Bool, c: S.Svc, svcs: +List<S.Svc>, now: Nat) -> IO(+List<S.Svc>):
+  match ready:
+    case True{}:
+      Init.start_svc(c, svcs, now)
+    case False{}:
+      IO.pure(+List<S.Svc>, PC.Pair.defer(svcs, now))
 
 def Init.start_due.go(m: Maybe<&2, S.Svc>, again: +List<S.Svc> -> IO(+List<S.Svc>), svcs: +List<S.Svc>, +now: Nat) ->
   IO(+List<S.Svc>):
   match m:
     case None{}:
       IO.pure(+List<S.Svc>, svcs)
-    case Some{c}:
+    case Some{+c}:
       do IO<+List<S.Svc>>:
-        +s2 : +List<S.Svc> <- Init.start_svc(c, svcs, now)
+        ready : Bool <- Init.restart_ready(PC.Pair.probe(c))
+        +s2 : +List<S.Svc> <- Init.start_ready(ready, c, svcs, now)
         again(s2)
 
 # Start every daemon that is due (at most n).
@@ -518,15 +545,6 @@ def Init.insmods(ms: List<&2, String>, s: St) -> IO(St):
       do IO<St>:
         +s2 : St <- Init.insmod(String.is_empty(String.trim(m)), m, s)
         Init.insmods(t, s2)
-
-def Init.connected(r: Result<&1, &1, U32 & String, Socket>) -> IO(Bool):
-  match r:
-    case Fail{e}:
-      IO.pure(Bool, False{})
-    case Done{sk}:
-      do IO<Bool>:
-        Socket.close(sk)
-        return True{}
 
 def Init.or_retry(ok: Bool, retry: IO(Bool)) -> IO(Bool):
   match ok:
@@ -1374,8 +1392,10 @@ def Init.boot_plan(sp: VL.Split, classic: Bool, +cp: Bool, +c: P.Cfg, +gv: Bool,
         ndp : String <- Init.read("/proc/sys/net/ipv6/conf/all/proxy_ndp")
         +v6 : Bool = Bool.not(String.is_empty(ndp))
         +restore : Bool = cp && Bool.not(String.is_empty(String.trim(mark)))
-        Init.steps.next(St.ok(s1), Init.steps(GX.Extras.apply(ex, P.Plan.with_gvisor(gv, Init.join_node(CF.Config.parse(vtext), cp, P.Plan.with_ipv6_off(v6, NP.Netpol.with_cfg.v2(cp, c, Init.with_values(CF.Config.parse(vtext), Init.restore_post(restore, Init.post.of(VL.Values.split(rplan)), post), classic, c,
-          Bool.not(String.is_empty(vtext)), v6)))))), s1), s1)
+        marker : String <- Init.read.limit(P.Plan.bin() ++ "/vk8s-paired-v1", 32)
+        +steps : +List<P.Step> = GX.Extras.apply(ex, P.Plan.with_gvisor(gv, Init.join_node(CF.Config.parse(vtext), cp, P.Plan.with_ipv6_off(v6, NP.Netpol.with_cfg.v2(cp, c, Init.with_values(CF.Config.parse(vtext), Init.restore_post(restore, Init.post.of(VL.Values.split(rplan)), post), classic, c,
+          Bool.not(String.is_empty(vtext)), v6))))))
+        Init.steps.next(St.ok(s1), Init.steps(PC.Pair.plan(PC.Pair.enabled(cp, marker), c, steps), s1), s1)
 
 def Init.gvisor_note(on: Bool) -> String:
   match on:

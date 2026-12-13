@@ -64,6 +64,12 @@ hash. With Go 1.26.10, run `tests/kine_watch.sh /path/to/kine.tgz -race`
 on the source archive. This tests the same generated handler that ships
 in the image, using simulated time and an idle storage backend.
 
+The verified ARM64 control-plane image includes `vk8s-paired-v1`.
+Check that both listeners start under one PID in the controller manager
+log and that scheduler overrides start a separate scheduler. Repeat a
+deployment rollout after resume and certificate rotation. See the
+[shared controller checks](ref/kube-multicall.md#shared-controller-process-on-arm64).
+
 For a version bump, follow the [role build checks](ref/kube-multicall.md). Other
 version and architecture pairs keep the original bundle commands.
 
