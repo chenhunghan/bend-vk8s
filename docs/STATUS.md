@@ -5,6 +5,11 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+[Go heap growth trials](ref/footprint-2026-12-11.md#go-heap-growth-trials-2026-12-13)
+kept the one-vCPU host and role disks fixed. GOGC=25 saved 17 MiB
+of host memory while CPU rose from 5.356% to 6.023% of one core.
+GOGC=100 improved neither metric. The default stays at 50.
+
 [Dense shared layers](ref/layers-compress.md#dense-compression-for-new-layers)
 saved 9.35 MiB across 28 system images offline. Median writer CPU
 rose from 1.40 to 14.04 seconds. This is opt-in for new fills with

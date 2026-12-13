@@ -1332,3 +1332,51 @@ code-signature verification. With the local Node compiler shim the
 6,496 MiB heap completed under the same 7,200 MiB process limit at
 6,775,856 KiB peak RSS. The live comparison used d966711 for both
 builds to isolate the VMM change.
+
+## Go heap growth trials, 2026-12-13
+
+We reused the host executable and VM settings from the one-vCPU,
+1 MiB role block trial above. The two private guest builds changed
+the GOGC value at the daemon launcher and kept each GOMEMLIMIT.
+We repacked the base disk and checked the guest executable against
+the decoded file. Each VM ran alone in a fresh home. After CoreDNS
+rolled out, we waited two minutes and measured ten awake minutes.
+
+| GOGC | Host physical MiB | CPU, one core | Guest AnonPages KiB | Guest Cached KiB | Allocated MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 50, earlier control | 971 | 5.356% | 335,624 | 420,640 | 234.2 |
+| 25 | 954 | 6.023% | 308,252 | 417,708 | 234.0 |
+| 100 | 998 | 5.488% | 366,256 | 413,880 | 234.0 |
+
+The 25 build replaced GOGC=50 in the launch arguments. The test pod
+lacked permission to confirm the setting through /proc/PID/environ.
+For the 100 build we instead logged just the GOGC field in the
+environment passed to spawn. All six launches reported GOGC=100.
+The plan applies this setting to the API server, controller manager,
+scheduler, kubelet, containerd and kine on the SQLite profile.
+
+With 25 we saw 17 MiB less host memory at the cost of 0.667 percentage
+points of CPU. With 100 both metrics were higher than the earlier
+control. These are single samples. The small allocation differences
+include mutable cluster state. Keep GOGC=50. Neither probe ships.
+
+Both builds passed readiness, 30 pod lists, new pod IPv4 and service
+DNS, and shared snapshot Usage (zero bytes and nine inodes). All
+three system pods showed zero restarts. Cleanup left no test processes.
+
+### Duplicate blocks in the role files
+
+We read the local v1.36.6 node and control-plane inputs listed in
+scripts/guest/sets.txt, following file links and restarting alignment
+at each file. Across 645,506,580 input bytes, we counted each nonzero
+chunk after its first SHA-256 occurrence, including short tails.
+
+| Chunk size | Repeated bytes | Repeated across roles | All-zero bytes |
+| --- | ---: | ---: | ---: |
+| 4 KiB | 242,474 | 127,786 | 1,744,896 |
+| 128 KiB | 324 | 324 | 0 |
+
+At 4 KiB less than 0.04% of the raw input repeated outside zero
+blocks. An index for sharing these aligned chunks would have very
+little to recover. This check says nothing about sequences at
+different offsets or savings from a shared executable.
