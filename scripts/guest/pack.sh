@@ -5,7 +5,7 @@
 #               stage 0 needs to mount the assets disk. Stage 0 (/init),
 #               busybox, the virtio and squashfs modules (modules.early.txt),
 #               small files under /etc/vk8s, and symlinks into /assets.
-#   assets.img  the read-only assets disk (/dev/vda), squashfs (zstd,
+#   assets.img  the read-only assets disk (/dev/vda), squashfs (zstd by default,
 #               scripts/guest/mksqfs.sh): the Kubernetes
 #               binaries at its root (PID 1 mounts it at /var/lib/vcluster/bin)
 #               and the guest root under guest/: vk8s-guest (host/
@@ -26,7 +26,8 @@
 #
 # usage: pack.sh KERNEL_ROOT DEBROOT_TAR GUEST_BIN BUSYBOX CACERT ASSETS_BIN OUT_CPIO OUT_IMG
 # Needs python3 and sqfstar (squashfs-tools 4.6+: brew install squashfs;
-# $SQFSTAR overrides it).
+# $SQFSTAR overrides it). VK8S_BASE_COMPRESSION selects the base codec
+# (see build.sh). XZ also needs unsquashfs for read-back.
 set -euo pipefail
 [ $# = 8 ] || { sed -n 's/^# usage: //p' "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)

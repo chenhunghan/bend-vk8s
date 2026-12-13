@@ -11,7 +11,7 @@
 #                macOS; see footprint M5)
 #   vk8s.cpio    initramfs (stays in RAM): stage 0, busybox, the virtio and
 #                squashfs modules, symlinks into the base disk (pack.sh)
-#   base.img     squashfs (zstd), read-only, every VM's /dev/vda: under
+#   base.img     squashfs (default zstd), read-only, every VM's /dev/vda: under
 #                guest/, vk8s-guest (host/init.bend; also PID 1 through
 #                the link sbin/vk8s-init), glibc, libssl, iptables, the
 #                other modules, the CA roots
@@ -23,7 +23,8 @@
 #   data.img     the data disk template, sparse ext4
 # VK8S_ROLE_COMPRESSION=xz-64k, xz or xz-1m builds smaller role images
 # with slower decompression (64 KiB, 256 KiB or 1 MiB blocks respectively).
-# Requires sqfstar and unsquashfs with the target BCJ filter
+# VK8S_BASE_COMPRESSION accepts the same choices independently for base.img.
+# XZ requires sqfstar and unsquashfs with the target BCJ filter
 # and a guest kernel with SquashFS XZ and the corresponding XZ decoder.
 # ARCH picks the arch: arm64/aarch64 or amd64/x86_64 (default uname -m).
 # scripts/guest/fetch-assets.sh with the same ARCH fetches the binaries.

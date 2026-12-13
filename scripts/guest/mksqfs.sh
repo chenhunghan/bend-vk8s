@@ -13,16 +13,23 @@
 # usage: mksqfs.sh OUT_IMG BIN_DIR [GUEST_TAR | --entries NAME ...]
 # Needs python3 and sqfstar (squashfs-tools 4.6+: brew install squashfs;
 # apt-get install squashfs-tools); $SQFSTAR overrides it. Role images
-# also need unsquashfs to check their contents before installation.
+# and XZ base images also need unsquashfs for read-back checks.
 set -euo pipefail
 [ $# = 2 ] || [ $# = 3 ] || [ "${3:-}" = --entries ] || { sed -n 's/^# usage: //p' "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 img=$1 bin=$2; shift 2
 SQFSTAR=${SQFSTAR:-$(command -v sqfstar || echo /opt/homebrew/bin/sqfstar)}
 [ -x "$SQFSTAR" ] || { echo "mksqfs.sh: need sqfstar (squashfs-tools 4.6+: brew install squashfs, or apt-get install squashfs-tools)" >&2; exit 1; }
-# Only the role sets use --entries. Leave the common boot disk on zstd.
+# Only role sets use --entries. Keep their codec independent of the
+# common guest disk, which stage 0 must be able to mount on its own.
 compression=zstd
-if [ "${1:-}" = --entries ]; then compression=${VK8S_ROLE_COMPRESSION:-zstd}; fi
+if [ "${1:-}" = --entries ]; then
+  setting=VK8S_ROLE_COMPRESSION
+  compression=${VK8S_ROLE_COMPRESSION:-zstd}
+elif [ "$#" = 1 ]; then
+  setting=VK8S_BASE_COMPRESSION
+  compression=${VK8S_BASE_COMPRESSION:-zstd}
+fi
 case "$compression" in
   zstd) codec=(-comp zstd -Xcompression-level 19 -b 262144) ;;
   xz-64k|xz|xz-1m)
@@ -38,7 +45,7 @@ case "$compression" in
     esac
     codec=(-comp xz -Xbcj "$bcj" -b "$block")
     ;;
-  *) echo "mksqfs.sh: VK8S_ROLE_COMPRESSION must be zstd, xz-64k, xz or xz-1m" >&2; exit 2 ;;
+  *) echo "mksqfs.sh: $setting must be zstd, xz-64k, xz or xz-1m" >&2; exit 2 ;;
 esac
 # sqfstar 4.7.5 produced unreadable kubectl blocks with fragment packing
 # under both codecs. Keep role tails with each file. The base image has
@@ -50,7 +57,12 @@ if [ "${1:-}" = --entries ]; then
   # The 1 MiB block mode requires at least 16 MiB in sqfstar.
   if [ "$compression" = xz-1m ]; then cache=16M; fi
 fi
-rm -f "$img"
+# Stage beside the destination so a failed decode leaves it intact.
+[ ! -d "$img" ] || { echo "mksqfs.sh: output is a directory: $img" >&2; exit 1; }
+destination=$img
+work=$(mktemp -d "$img.tmp.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+img=$work/${destination##*/}
 python3 "$here/disktar.py" - "$bin" "$@" |
   "$SQFSTAR" -processors "${SQFSTAR_PROCESSORS:-2}" -mem "$cache" -reproducible "${codec[@]}" -mkfs-time 0 -root-time 0 -root-mode 0755 -root-uid 0 -root-gid 0 -all-root -no-xattrs "$img" >/dev/null
 
@@ -79,4 +91,9 @@ fi
 if [ "${1:-}" = --entries ]; then
   shift
   python3 "$here/verify-role.py" "$img" "$bin" "$@"
+elif [ "$compression" != zstd ]; then
+  # Read every block, including fragments, without extracting names
+  # that may differ only by case on the guest filesystem.
+  "${UNSQUASHFS:-unsquashfs}" -processors 1 -mem 32M -no-progress -pf - "$img" >/dev/null
 fi
+mv -f "$img" "$destination"

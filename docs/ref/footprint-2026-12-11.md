@@ -1107,3 +1107,41 @@ had been read back. Host physical memory went from 954 MiB before
 the request to 993, 996 and 996 MiB at the ends of the next three
 150-second windows. CPU went from 7.333% to 8.013%, 7.533% and
 7.453% of one core. We left compressed swap out of the guest.
+
+## Common guest disk, 2026-12-13
+
+The base disk carries PID 1, shared libraries, kernel modules and
+guest tools. Set `VK8S_BASE_COMPRESSION` at guest build time to change
+its codec. The role images use their own setting. The default Zstd
+image matched the original byte for byte. Every XZ base image is
+decoded before replacement so a read failure leaves the prior file
+intact.
+
+| Base codec | Block size | base.img KiB | Saving vs default |
+| --- | ---: | ---: | ---: |
+| zstd | 256 KiB | 11,072 | — |
+| xz-64k | 64 KiB | 9,944 | 10.2% |
+| xz | 256 KiB | 9,184 | 17.1% |
+| xz-1m | 1 MiB | 8,720 | 21.2% |
+
+We packed the same 43,580 KiB guest tar twice per codec with one
+sqfstar worker and the arm64 BCJ filter for XZ. Each pair matched
+byte for byte. The initramfs was unchanged. All four decoded
+`unsquashfs -pf` exports including metadata had SHA-256
+`855d5a058d759db00542fc0e4de3ad9ee76039b07fe0cd9af70b6e06e7165aa2`.
+The second builds including packing and verification took 4.15,
+7.59, 7.83 and 8.30 seconds in table order.
+
+One fresh macOS arm64 boot used the 256 KiB XZ base, Zstd role disks,
+the small 643df3b host build with bend-vmm 61be8f9, two vCPUs, 2048 MiB,
+SQLite, Kubernetes v1.36.6, GOMAXPROCS=1 and sleep disabled. Node
+readiness and CoreDNS rollout took 32 seconds. After two minutes to
+settle, a ten-minute idle sample used 7.413% of one core. Host physical
+memory ended at 969 MiB and allocated disk at 278,772 KiB (272.2 MiB).
+Three batches of ten pod lists took 0.280, 0.272 and 0.277 seconds.
+The readiness endpoint passed and a new pod obtained IPv4 and resolved
+the Kubernetes service. All three system pods showed zero restarts.
+
+Only the 256 KiB XZ base received a live check. The savings in the
+table apply to the base image alone. This trial establishes no
+steady-state CPU or memory improvement.

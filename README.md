@@ -551,6 +551,14 @@ scripts/build-mac.sh           # out/vk8s, signed for Hypervisor.framework
 VK8S_ASSETS=~/.vk8s/assets/v1.36.6 out/vk8s create demo
 ```
 
+For a smaller local build, set `VK8S_BASE_COMPRESSION=xz` when running
+`scripts/guest/build.sh`. This shrinks the common guest disk independently
+of `VK8S_ROLE_COMPRESSION`, which controls the Kubernetes role disks.
+Both default to `zstd` and also accept `xz-64k`, `xz` and `xz-1m` for
+64 KiB, 256 KiB and 1 MiB blocks. XZ takes longer to compress and can
+slow cold reads. It requires XZ and the target architecture's BCJ filter
+in squashfs-tools and the guest kernel. See the [base image measurements](docs/ref/footprint-2026-12-11.md#common-guest-disk-2026-12-13).
+
 `scripts/release-assets.sh` packs one arch's assets for a release and pins
 their SHA-256 in src/cli/manifest_<arch>.bend; a released binary needs
 nothing else but OpenSSL 3 on the host (see Install). The arm64 release carries `vk8s-darwin-arm64` and

@@ -6,6 +6,7 @@ from pathlib import Path
 import runpy
 import shutil
 import subprocess
+import tarfile
 import tempfile
 
 
@@ -52,7 +53,8 @@ def check_roles(work):
     (source / "kubectl").write_bytes(b"control")
     out.mkdir()
     (out / "images.img").touch()
-    env = dict(os.environ, SQFSTAR_PROCESSORS="1", VK8S_ROLE_COMPRESSION="zstd")
+    env = dict(os.environ, SQFSTAR_PROCESSORS="1", VK8S_ROLE_COMPRESSION="zstd",
+               VK8S_BASE_COMPRESSION="zstd")
     subprocess.run([guest / "mksets.sh", source, out], env=env, check=True)
     assert sorted(p.name for p in out.iterdir()) == ["control-plane.img", "node.img"]
     reference = work / "reference.img"
@@ -73,6 +75,33 @@ def check_roles(work):
     (source / "kubelet").write_bytes(b"node" * 300001)
     build = [guest / "mksets.sh", source, out]
     codecs = (("zstd", 262144, 6), ("xz-64k", 65536, 4), ("xz", 262144, 4), ("xz-1m", 1048576, 4))
+    guest_tar = work / "guest.tar"
+    with tarfile.open(guest_tar, "w") as archive:
+        archive.add(source / "kubelet", arcname="bin/test")
+    for codec, size, method in codecs:
+        env["VK8S_BASE_COMPRESSION"] = codec
+        command = [guest / "mksqfs.sh", base, staged, guest_tar]
+        subprocess.run(command, env=env, check=True)
+        data = base.read_bytes()
+        assert subprocess.check_output(["unsquashfs", "-processors", "1", "-cat",
+                                        base, "guest/bin/test"]) == (source / "kubelet").read_bytes()
+        assert int.from_bytes(data[12:16], "little") == size
+        assert int.from_bytes(data[16:20], "little") > 0  # keep fragments
+        assert int.from_bytes(data[20:22], "little") == method
+        assert subprocess.check_output(["unsquashfs", "-processors", "1", "-cat",
+                                        base, "cni/bin/bridge"]) == b"bridge"
+        subprocess.run(command, env=env, check=True)
+        assert base.read_bytes() == data
+    env["VK8S_BASE_COMPRESSION"] = "invalid"
+    assert subprocess.run(command, env=env, stderr=subprocess.PIPE).returncode == 2
+    assert base.read_bytes() == data
+    env["VK8S_BASE_COMPRESSION"] = "xz"
+    broken = dict(env, UNSQUASHFS="false")
+    assert subprocess.run(command, env=broken).returncode != 0
+    assert base.read_bytes() == data
+    assert not list(work.glob("base.img.tmp.*"))
+    print("PASS independent base codecs, fragments, reproducibility and read-back failure")
+
     for codec, size, method in codecs:
         env["VK8S_ROLE_COMPRESSION"] = codec
         subprocess.run(build, env=env, check=True)

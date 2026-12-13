@@ -5,6 +5,11 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+[Optional XZ compression of the common guest disk](ref/footprint-2026-12-11.md#common-guest-disk-2026-12-13)
+reduced base.img from 11,072 to 9,184 KiB with 256 KiB blocks on
+arm64. The node and control-plane disks can keep their default Zstd
+compression.
+
 The [macOS layer service](ref/footprint-2026-12-11.md#host-allocator-and-guest-memory-trials-2026-12-13)
 asks the allocator to return unused pages after scheduled cleanup.
 One trial released about 4 MiB. Two more showed no measurable change.

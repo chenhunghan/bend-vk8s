@@ -11,6 +11,8 @@
 # Needs python3 and squashfs-tools 4.6+ (sqfstar, unsquashfs). Prints
 # PASS/FAIL lines; exits 1 on any FAIL.
 set -uo pipefail
+# The default format is tested here. guest_pack.py covers codec overrides.
+unset VK8S_BASE_COMPRESSION VK8S_ROLE_COMPRESSION
 cd "$(dirname "$0")/.."
 here=$PWD
 
@@ -148,35 +150,38 @@ check "late list: nothing stage 0 loaded" bash -c "! printf '%s\n' '$late' | gre
 check "late list: iptable_nat loads where the kernel has it" bash -c "printf '%s\n' '$late' | grep -qx /lib/modules/iptable_nat.ko"
 check "late list: 9p and virtio_net load late" bash -c "printf '%s\n' '$late' | grep -qx /lib/modules/9p.ko && printf '%s\n' '$late' | grep -qx /lib/modules/virtio_net.ko"
 
-# The assets disk: squashfs, zstd, extracted on this (case-sensitive) host.
-x=$tmp/x
-"$UNSQUASHFS" -n -d "$x" "$out/assets.img" >"$tmp/unsquashfs.log" 2>&1 || { cat "$tmp/unsquashfs.log"; }
-same() { cmp -s "$x$1" "$2"; } # same IMAGE-PATH HOST-FILE
-mode_of() { stat -c %a "$x$1"; }
-# unsquashfs -lln: "MODE UID/GID SIZE DATE TIME squashfs-root/PATH[ -> TARGET]"
-owner_of() { "$UNSQUASHFS" -lln "$out/assets.img" 2>/dev/null | awk -v p="squashfs-root$1" '$6 == p { print $2 }'; }
+# Inspect the image in place. Extracting to a case-insensitive volume
+# would merge libxt_MARK.so and libxt_mark.so. Read all file data once
+# to catch errors even in files outside the individual checks below.
+"$UNSQUASHFS" -processors 1 -mem 32M -pf - "$out/assets.img" > /dev/null || fail "disk: decode all files"
+"$UNSQUASHFS" -lln "$out/assets.img" > "$tmp/list" || fail "disk: list entries"
+same() { "$UNSQUASHFS" -processors 1 -mem 32M -no-wildcards -cat "$out/assets.img" "${1#/}" | cmp -s - "$2"; }
+# unsquashfs -lln: MODE UID/GID SIZE DATE TIME squashfs-root/PATH [-> TARGET]
+field() { awk -v p="squashfs-root$1" -v n="$2" '$6 == p {print $n}' "$tmp/list"; }
+owner_of() { field "$1" 2; }
+target_of() { field "$1" 8; }
 check "disk: squashfs" bash -c "'$UNSQUASHFS' -s '$out/assets.img' 2>/dev/null | grep -q 'SQUASHFS 4:0'"
 check "disk: zstd" bash -c "'$UNSQUASHFS' -s '$out/assets.img' 2>/dev/null | grep -q '^Compression zstd'"
 check "disk: 256 KiB blocks" bash -c "'$UNSQUASHFS' -s '$out/assets.img' 2>/dev/null | grep -q '^Block size 262144'"
 check "disk: the Kubernetes binaries stay at its root" same /kubelet "$tmp/bin/kubelet"
-check "disk: kubelet is 0755" test "$(mode_of /kubelet)" = 755
+check "disk: kubelet is 0755" test "$(field /kubelet 1)" = -rwxr-xr-x
 # One guest binary: PID 1 is vk8s-guest, the dynamic glibc build, through
 # a relative link, so /sbin/vk8s-init resolves on the disk wherever it is
 # mounted (stage 0's /assets, a node container's /assets).
 check "disk: guest/usr/bin/vk8s-guest" same /guest/usr/bin/vk8s-guest "$tmp/vk8s-guest"
-check "disk: vk8s-guest is 0755" test "$(mode_of /guest/usr/bin/vk8s-guest)" = 755
+check "disk: vk8s-guest is 0755" test "$(field /guest/usr/bin/vk8s-guest 1)" = -rwxr-xr-x
 check "disk: vk8s-guest is root's" test "$(owner_of /guest/usr/bin/vk8s-guest)" = 0/0
-check "disk: guest/sbin/vk8s-init links to vk8s-guest" test "$(readlink "$x/guest/sbin/vk8s-init")" = ../usr/bin/vk8s-guest
+check "disk: guest/sbin/vk8s-init links to vk8s-guest" test "$(target_of /guest/sbin/vk8s-init)" = ../usr/bin/vk8s-guest
 check "disk: guest/sbin/vk8s-init resolves to vk8s-guest" same /guest/sbin/vk8s-init "$tmp/vk8s-guest"
 check "disk: one copy of the guest binary" \
-  test "$(find "$x/guest" -type f -size +1M | wc -l)" = 1
+  test "$(awk '$1 ~ /^-/ && $6 ~ /^squashfs-root\/guest\// && $3 > 1048576 {n++} END {print n+0}' "$tmp/list")" = 1
 check "disk: kubelet is root's" test "$(owner_of /kubelet)" = 0/0
-check "disk: libssl is 0644" test "$(mode_of /guest/usr/lib/aarch64-linux-gnu/libssl.so.3)" = 644
-printf 'MARK target' > "$tmp/MARK"; printf 'mark match' > "$tmp/mark"
-check "disk: libxt_MARK.so" same /guest/usr/lib/aarch64-linux-gnu/xtables/libxt_MARK.so "$tmp/MARK"
-check "disk: libxt_mark.so (differs only in case)" same /guest/usr/lib/aarch64-linux-gnu/xtables/libxt_mark.so "$tmp/mark"
-check "disk: ld.so link" test "$(readlink "$x/guest/usr/lib/ld-linux-aarch64.so.1")" = aarch64-linux-gnu/ld-linux-aarch64.so.1
-check "disk: iptables -> xtables-nft-multi" test "$(readlink "$x/guest/usr/sbin/iptables")" = xtables-nft-multi
+check "disk: libssl is 0644" test "$(field /guest/usr/lib/aarch64-linux-gnu/libssl.so.3 1)" = -rw-r--r--
+printf 'MARK target' > "$tmp/mark-target"; printf 'mark match' > "$tmp/mark-match"
+check "disk: libxt_MARK.so" same /guest/usr/lib/aarch64-linux-gnu/xtables/libxt_MARK.so "$tmp/mark-target"
+check "disk: libxt_mark.so (differs only in case)" same /guest/usr/lib/aarch64-linux-gnu/xtables/libxt_mark.so "$tmp/mark-match"
+check "disk: ld.so link" test "$(target_of /guest/usr/lib/ld-linux-aarch64.so.1)" = aarch64-linux-gnu/ld-linux-aarch64.so.1
+check "disk: iptables -> xtables-nft-multi" test "$(target_of /guest/usr/sbin/iptables)" = xtables-nft-multi
 check "disk: CA roots" same /guest/etc/ssl/certs/ca-certificates.crt "$tmp/cacert.pem"
 printf 'module bridge\n' > "$tmp/bridge.ko"
 check "disk: late modules, decompressed" same /guest/usr/lib/modules/bridge.ko "$tmp/bridge.ko"
