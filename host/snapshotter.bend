@@ -402,6 +402,14 @@ def Snapd.found(cleanup: Bool, +root: String) -> IO(List<&2, String>):
     case False{}:
       IO.pure(List<&2, String>, Nil{})
 
+# The shared store publishes regular records by rename. Read the current
+# file for each poll, including changes to the holder list. Keep the
+# 64 MiB snapshotter limit. Sysfs serials still need Snapd.read.
+def Snapd.record(path: String) -> IO(String):
+  do IO<String>:
+    r : BF.BinFile.Res(String) <- BF.BinFile.record(path, 67108864)
+    return Result.default(&1, &1, U32 & String, String, r, "")
+
 # As for Stat, avoid writing one log line per successful poll.
 def Snapd.uses.log(us: List<&2, S.LUse>, c: String) -> IO(Unit):
   match us:
@@ -418,7 +426,7 @@ def Snapd.uses(+m: Maybe<&2, B.SpProbe>) -> IO(List<&2, S.LUse>):
       IO.pure(List<&2, S.LUse>, Nil{})
     case Some{B.SpProbe{+c, +d}}:
       do IO<List<&2, S.LUse>>:
-        text : String <- Snapd.read(d)
+        text : String <- Snapd.record(d)
         +us : List<&2, S.LUse> = B.Spb.uses(Some{B.SpProbe{c, d}}, text)
         Snapd.uses.log(us, c)
         return us
@@ -943,7 +951,7 @@ def Snapd.resume.mounted(m: SnMount, +ch: String, +d: String, +op: S.Op, +name: 
   match m:
     case MtNew{}:
       do IO<S.Sn>:
-        text : String <- Snapd.read(PC.Place.path(SnCfg.place(c), Maybe.default(&2, String, LF.Fill.rec.mount.v3(ch), d)))
+        text : String <- Snapd.record(PC.Place.path(SnCfg.place(c), Maybe.default(&2, String, LF.Fill.rec.mount.v3(ch), d)))
         Snapd.warmed(B.Spb.warm.v6(B.Spb.uses(Some{B.SpProbe{ch, d}}, text)), ch, d, op, name, t0, k, evs, c, sn)
     case MtOld{}:
       Snapd.run(op, name, t0, k, c, sn, B.Spb.have(Some{B.SpProbe{ch, d}}, True{}))

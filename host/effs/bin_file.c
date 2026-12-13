@@ -38,10 +38,24 @@ static __attribute__((unused)) Term binf_fail(Env e, IoWork* w) {
 // Open
 // ----
 
-#if defined(CID(BinFile.open)) || defined(CID(BinFile.create))
+#if defined(CID(BinFile.small)) || defined(CID(BinFile.record))
+#define BINF_WHOLE
+#endif
 
-static void binf_open_call(IoWork* w) {
-  int flags = (int)w->word;
+#if defined(CID(BinFile.open)) || defined(CID(BinFile.create)) || defined(BINF_WHOLE)
+
+static Term binf_path_start(Env e, Term* f, IoWork* w, u32 word, IoCall call, IoPack pack) {
+  w->data = io_cstr(e, f[0], &w->size);
+  w->word = word;
+  w->text = NULL;
+  if (io_nul(w->data, w->size)) {
+    free(w->data);
+    return io_fail(e, EINVAL, NULL);
+  }
+  return io_work(w, call, pack);
+}
+
+static void binf_open_checked(IoWork* w, int flags, struct stat* st) {
   int fd;
   do {
     fd = open(w->data, flags | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
@@ -50,8 +64,7 @@ static void binf_open_call(IoWork* w) {
     io_sys_end(w, fd);
     return;
   }
-  struct stat st;
-  int bad = fstat(fd, &st) != 0 ? errno : !S_ISREG(st.st_mode) ? EINVAL : 0;
+  int bad = fstat(fd, st) != 0 ? errno : !S_ISREG(st->st_mode) ? EINVAL : 0;
   w->text = bad == EINVAL ? (char*)"BinFile: not a regular file" : NULL;
   if (bad == 0 && (flags & O_CREAT) && fchmod(fd, 0600) != 0) {
     bad = errno;
@@ -70,20 +83,18 @@ static void binf_open_call(IoWork* w) {
   w->made = (intptr_t)fd;
 }
 
+#endif
+
+#if defined(CID(BinFile.open)) || defined(CID(BinFile.create))
+
+static void binf_open_call(IoWork* w) {
+  struct stat st;
+  binf_open_checked(w, (int)w->word, &st);
+}
+
 static Term binf_open_pack(Env e, IoWork* w) {
   free(w->data);
   return w->code ? binf_fail(e, w) : io_done(e, io_hand(w->made));
-}
-
-static Term binf_open_start(Env e, Term* f, IoWork* w, int flags) {
-  w->data = io_cstr(e, f[0], &w->size);
-  w->word = (u32)flags;
-  w->text = NULL;
-  if (io_nul(w->data, w->size)) {
-    w->code = EINVAL;
-    return binf_open_pack(e, w);
-  }
-  return io_work(w, binf_open_call, binf_open_pack);
 }
 
 #endif
@@ -92,7 +103,7 @@ static Term binf_open_start(Env e, Term* f, IoWork* w, int flags) {
 
 // BinFile.open(path): read only.
 Term binf_open_run(Env e, Term* f, IoWork* w) {
-  return binf_open_start(e, f, w, O_RDONLY);
+  return binf_path_start(e, f, w, O_RDONLY, binf_open_call, binf_open_pack);
 }
 
 #endif
@@ -102,7 +113,7 @@ Term binf_open_run(Env e, Term* f, IoWork* w) {
 // BinFile.create(path): write only, created or truncated, every write at
 // the end.
 Term binf_create_run(Env e, Term* f, IoWork* w) {
-  return binf_open_start(e, f, w, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND);
+  return binf_path_start(e, f, w, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, binf_open_call, binf_open_pack);
 }
 
 #endif
@@ -153,7 +164,7 @@ Term binf_append_run(Env e, Term* f, IoWork* w) {
 // Read
 // ----
 
-#ifdef CID(BinFile.read)
+#if defined(CID(BinFile.read)) || defined(BINF_WHOLE)
 
 // pread until max bytes or the end of the file. An error after some bytes
 // answers them.
@@ -177,6 +188,9 @@ static void binf_read_call(IoWork* w) {
   w->size = got;
 }
 
+#endif
+
+#ifdef CID(BinFile.read)
 static Term binf_read_pack(Env e, IoWork* w) {
   Term r = w->code ? io_fail(e, w->code, NULL) : io_done(e, io_list(e, w->data, w->size));
   free(w->data);
@@ -192,6 +206,61 @@ Term binf_read_run(Env e, Term* f, IoWork* w) {
   return io_work(w, binf_read_call, binf_read_pack);
 }
 
+#endif
+
+// A metadata read uses one IO worker submission. The fstat that checks
+// the open descriptor also bounds the allocation. Never reopen a path
+// between checking its size and reading its contents.
+#ifdef BINF_WHOLE
+static void binf_whole_call(IoWork* w) {
+  struct stat st;
+  binf_open_checked(w, O_RDONLY, &st);
+  if (w->code) return;
+  int fd = (int)w->made;
+  if ((u64)st.st_size > UINT32_MAX) {
+    w->code = EOVERFLOW;
+  } else if ((u64)st.st_size > w->word) {
+    w->code = EFBIG;
+    w->text = (char*)"BinFile: the file is larger than max";
+  } else {
+    free(w->data);
+    w->word = (u32)st.st_size;
+    w->data = malloc((size_t)w->word + 1);
+    if (!w->data) {
+      w->code = ENOMEM;
+    } else {
+      w->hand = fd;
+      w->made = 0;
+      binf_read_call(w);
+    }
+  }
+  close(fd);
+}
+
+#endif
+
+#ifdef CID(BinFile.small)
+static Term binf_small_pack(Env e, IoWork* w) {
+  Term r = w->code ? binf_fail(e, w) : io_done(e, io_list(e, w->data, w->size));
+  free(w->data);
+  return r;
+}
+
+static Term binf_small_run(Env e, Term* f, IoWork* w) {
+  return binf_path_start(e, f, w, (u32)f[1], binf_whole_call, binf_small_pack);
+}
+#endif
+
+#ifdef CID(BinFile.record)
+static Term binf_record_pack(Env e, IoWork* w) {
+  Term r = w->code ? binf_fail(e, w) : io_done(e, io_str(e, w->data, w->size));
+  free(w->data);
+  return r;
+}
+
+static Term binf_record_run(Env e, Term* f, IoWork* w) {
+  return binf_path_start(e, f, w, (u32)f[1], binf_whole_call, binf_record_pack);
+}
 #endif
 
 // Size
@@ -313,6 +382,12 @@ Term binf_close_run(Env e, Term* f, IoWork* w) {
 // Each effect registers only when the program uses it: an unused def has
 // no id.
 static void __attribute__((constructor)) binf_use(void) {
+#ifdef CID(BinFile.small)
+  io_eff(CID(BinFile.small), binf_small_run);
+#endif
+#ifdef CID(BinFile.record)
+  io_eff(CID(BinFile.record), binf_record_run);
+#endif
 #ifdef CID(BinFile.open)
   io_eff(CID(BinFile.open), binf_open_run);
 #endif

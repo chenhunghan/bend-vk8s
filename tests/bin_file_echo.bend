@@ -228,6 +228,37 @@ def Copy(src: String, dst: String, what: String) -> IO(Unit):
 # Errors
 # ------
 
+def Check.record(r: Res(String), want: String, what: String) -> IO(Unit):
+  match r:
+    case Done{s}:
+      Main.ok(String.eq(s, want), what)
+    case Fail{e}:
+      IO.print("FAIL " ++ what)
+
+def Check.record_fail(r: Res(String), +a: U32, +b: U32, what: String) -> IO(Unit):
+  match r:
+    case Fail{(+c, m)}:
+      Main.ok(U32.is_eq(c, a) || U32.is_eq(c, b), what)
+    case Done{s}:
+      IO.print("FAIL " ++ what)
+
+def Check.metadata(+dir: String) -> IO(Unit):
+  do IO<Unit>:
+    a : Res(List<&2, U32>) <- B.BinFile.read_all(dir ++ "/all256.bin", 256)
+    Main.ok(Bytes.eq(Result.default(&1, &1, U32 & String, List<&2, U32>, a, Nil{}), Gen.seq(256n, 0)), "small file at exact byte limit")
+    b : Res(String) <- B.BinFile.record(dir ++ "/bad.bin", 0)
+    Check.record(b, "", "empty record at zero limit")
+    c : Res(String) <- B.BinFile.record(dir ++ "/note", 4)
+    Check.record(c, "aé\n", "UTF-8 record at exact byte limit")
+    d : Res(String) <- B.BinFile.record(dir ++ "/note", 3)
+    Check.record_fail(d, 27, 27, "record limit counts bytes")
+    e : Res(String) <- B.BinFile.record(dir ++ "/out2/file", 64)
+    Check.record_fail(e, 40, 62, "record refuses symbolic link")
+    f : Res(String) <- B.BinFile.record(dir, 64)
+    Check.record_fail(f, 22, 22, "record refuses directory")
+    g : Res(String) <- B.BinFile.record(dir ++ "/missing.bin", 64)
+    Check.record_fail(g, 2, 2, "record fails on missing file")
+
 def Check.errors(+dir: String) -> IO(Unit):
   do IO<Unit>:
     m : Res(File) <- B.BinFile.open(dir ++ "/missing.bin")
@@ -292,8 +323,10 @@ def Main.run(+dir: String) -> IO(Unit):
     Check.all256(dir ++ "/all256.bin")
     Check.big(dir ++ "/big.bin")
     Copy(dir ++ "/all256.bin", dir ++ "/all256.copy", "copy all256.bin with read_all and write")
+    Copy(dir ++ "/partial.bin", dir ++ "/partial.copy", "copy 1 MiB plus a partial range")
     Copy(dir ++ "/big.bin", dir ++ "/big.copy", "copy big.bin with read_all and write")
     Check.errors(dir)
+    Check.metadata(dir)
     Check.place(dir)
     IO.print("done")
 

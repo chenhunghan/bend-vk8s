@@ -3,8 +3,8 @@ import Base
 # Binary files
 # ============
 #
-# Raw bytes to and from regular files, for what vk8s moves that is not
-# text: the open-format snapshot's tar stream, which the proven codec in
+# Raw bytes to and from regular files, and bounded text records.
+# Binary data includes the snapshot tar stream, which the proven codec in
 # src/standalone/snapshot.bend makes and reads (bytes are List<&2, U32>,
 # one byte per U32, 0..255; gzip -3 runs in the shell), and store dumps.
 # Base's File.open creates files 0644; these create them 0600. Both
@@ -77,6 +77,17 @@ def BinFile.close(file: File) -> IO(Unit):
   import "./effs/bin_file.c"
   import "./effs/bin_file.js"
 
+# Regular metadata files with a known size. Check the descriptor and
+# read at most max bytes in one IO job. A larger file fails with EFBIG.
+def BinFile.small(path: String, max: U32) -> IO(BinFile.Res(List<&2, U32>)):
+  import "./effs/bin_file.c"
+  import "./effs/bin_file.js"
+
+# The same operation decoded as text like Base File.read.
+def BinFile.record(path: String, max: U32) -> IO(BinFile.Res(String)):
+  import "./effs/bin_file.c"
+  import "./effs/bin_file.js"
+
 # Composed
 # --------
 
@@ -139,24 +150,35 @@ def BinFile.read_all.next(r: File & BinFile.Res(List<&2, U32>), acc: List<&2, Li
     case (f, Fail{e}):
       IO.pure(File & BinFile.Res(List<&2, U32>), (f, Fail{e}))
 
-# n ranges of BinFile.chunk() bytes from at; acc holds the ranges read so
-# far, the last first.
-def BinFile.read_all.loop(n: Nat, f: File, +at: U32, acc: List<&2, List<&2, U32>>) ->
+# Read only the bytes left at the measured size, even if the file grows.
+# acc holds the ranges read so far, the last first.
+def BinFile.read_all.loop(n: Nat, f: File, +at: U32, +left: U32, acc: List<&2, List<&2, U32>>) ->
   IO(File & BinFile.Res(List<&2, U32>)):
   match n:
     case 0n:
       IO.pure(File & BinFile.Res(List<&2, U32>), (f, Done{BinFile.read_all.join(acc)}))
     case 1n+p:
       do IO<File & BinFile.Res(List<&2, U32>)>:
-        r : File & BinFile.Res(List<&2, U32>) <- BinFile.read(f, at, BinFile.chunk())
-        BinFile.read_all.next(r, acc, f2 => acc2 => BinFile.read_all.loop(p, f2, (at + BinFile.chunk() : U32), acc2))
+        +count : U32 = U32.min(left, BinFile.chunk())
+        r : File & BinFile.Res(List<&2, U32>) <- BinFile.read(f, at, count)
+        BinFile.read_all.next(r, acc, f2 => acc2 => BinFile.read_all.loop(p, f2, (at + count : U32), (left - count : U32), acc2))
+
+# A small file under a large caller limit fits in one range. Return
+# that list directly. For larger files round up without U32 overflow.
+def BinFile.read_all.ranges(one: Bool, f: File, +size: U32) -> IO(File & BinFile.Res(List<&2, U32>)):
+  match one:
+    case True{}:
+      BinFile.read(f, 0, size)
+    case False{}:
+      n = U32.to_nat(((size - 1 : U32) / BinFile.chunk() + 1 : U32))
+      BinFile.read_all.loop(n, f, 0, size, Nil{})
 
 def BinFile.read_all.fit(f: File, +size: U32, big: Bool) -> IO(File & BinFile.Res(List<&2, U32>)):
   match big:
     case True{}:
       IO.pure(File & BinFile.Res(List<&2, U32>), (f, Fail{(27, "BinFile: the file is larger than max")}))
     case False{}:
-      BinFile.read_all.loop(U32.to_nat((size / BinFile.chunk() + 1 : U32)), f, 0, Nil{})
+      BinFile.read_all.ranges(U32.is_le(size, BinFile.chunk()), f, size)
 
 def BinFile.read_all.sized(s: File & BinFile.Res(U32), +max: U32) -> IO(File & BinFile.Res(List<&2, U32>)):
   match s:
@@ -175,10 +197,17 @@ def BinFile.read_all.opened(r: BinFile.Res(File), +max: U32) -> IO(BinFile.Res(L
         a : File & BinFile.Res(List<&2, U32>) <- BinFile.read_all.sized(s, max)
         BinFile.end(List<&2, U32>, a)
 
-# The whole regular file at path, read in 1 MiB ranges. A file larger
-# than max bytes fails with EFBIG (27) before any byte is read. Every
-# byte is in memory at the end: stream a big file with BinFile.read.
+def BinFile.read_all.pick(small: Bool, +path: String, +max: U32) -> IO(BinFile.Res(List<&2, U32>)):
+  match small:
+    case True{}:
+      BinFile.small(path, max)
+    case False{}:
+      do IO<BinFile.Res(List<&2, U32>)>:
+        r : BinFile.Res(File) <- BinFile.open(path)
+        BinFile.read_all.opened(r, max)
+
+# The whole regular file at path. Small limits need only one IO job.
+# Larger limits use the streaming reader in 1 MiB ranges. A file larger
+# than max bytes fails with EFBIG (27) before any byte is read.
 def BinFile.read_all(path: String, +max: U32) -> IO(BinFile.Res(List<&2, U32>)):
-  do IO<BinFile.Res(List<&2, U32>)>:
-    r : BinFile.Res(File) <- BinFile.open(path)
-    BinFile.read_all.opened(r, max)
+  BinFile.read_all.pick(U32.is_le(max, BinFile.chunk()), path, max)

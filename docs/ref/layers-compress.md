@@ -1,5 +1,31 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## Layer metadata reads, 2026-12-13
+
+For binary reads with a limit of 1 MiB or less, a single worker job
+opens the file, checks its type and size, reads it and closes it. The
+snapshotter uses the same operation with text decoding for shared
+layer records. It still checks the current file on each poll. A missing
+record triggers the existing measurement fallback. The record must be
+a regular file and the last path component cannot be a symbolic link.
+
+A native macOS ARM64 benchmark compared 581ff9c with the new reader
+using clang `-Oz` and one Bend thread. Each process opened and read a
+300-byte version 2 layer record 5,000 times and checked the accumulated
+length. We alternated order over eight pairs per path. Values are median
+process CPU times on a warm local filesystem.
+
+| Path | Previous | Revised | Reduction |
+| --- | ---: | ---: | ---: |
+| Host binary read, 64 KiB limit | 246.91 ms | 151.33 ms | 38.7% |
+| Snapshotter text read, 64 MiB limit | 193.37 ms | 156.78 ms | 18.9% |
+
+The temporary read buffer for this file now requests 301 bytes.
+Previously the binary reader requested 1,048,577 bytes and the text
+reader requested 4,097. These are allocation requests. Resident memory
+and VM idle CPU were outside this test. The snapshotter change requires
+a guest release before it reaches installations using pinned assets.
+
 ## Default layer writer CPU, 2026-12-13
 
 The layer reader now walks the tar header once for its checksum,

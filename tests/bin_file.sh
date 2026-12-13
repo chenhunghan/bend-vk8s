@@ -53,6 +53,8 @@ d="$tmp/d"
 mkdir "$d"
 printf 'old content, longer than three bytes\n' >"$d/pre.bin"
 chmod 0644 "$d/pre.bin"
+printf 'aé\n' >"$d/note"
+perl -e 'print "x" x 1048576, "tail"' >"$d/partial.bin"
 # For BinFile.place: a directory behind a symbolic link, and a link at the
 # name that points at a file the place must not touch.
 mkdir "$d/target" "$d/out2" "$d/deep"
@@ -73,6 +75,7 @@ perl -e 'binmode STDOUT; for my $c (0..47) { print join "", map { chr($_ % 251) 
 printf '\001\002\003' >"$tmp/pre.want"
 check "all256.bin holds every byte value 0..255" cmp -s "$d/all256.bin" "$tmp/all256.want"
 check "all256.copy matches" cmp -s "$d/all256.copy" "$tmp/all256.want"
+check "partial final range matches" cmp -s "$d/partial.bin" "$d/partial.copy"
 check "big.bin is 3145728 bytes" test "$(size "$d/big.bin")" = 3145728
 check "big.bin matches" cmp -s "$d/big.bin" "$tmp/big.want"
 want=$(sha "$tmp/big.want")
