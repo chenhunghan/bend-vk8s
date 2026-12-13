@@ -124,6 +124,58 @@ The size measurements cover files. Guest page cache, tmpfs metadata and host mem
 also affect the physical footprint. The plugins exit after each request,
 so combining them does not remove any idle Go runtimes.
 
+## Sharing containerd and ctr
+
+The ARM64 v1.36.6 node packer combines the two v2.2.3 commands only
+when both inputs are regular files with the pinned SHA-256 digests and
+the builder uses Zig 0.14.1 or 0.17.1. A custom command, missing input
+or existing symlink keeps both original entries. The shim remains a
+separate executable. Its long-lived processes do not need to initialize
+the daemon plugins.
+
+Both upstream binaries identify the unmodified containerd revision
+`77c84241c7cbdd9b4eca2591793e3d4f4317c590`. Bend verifies the source
+archive, adapts the two upstream main functions into importable Go
+packages and generates the dispatcher. Go 1.26.10 builds the result
+using the vendored dependencies, CGO, PIE, immediate symbol binding
+and the upstream `urfave_cli_no_docs` build tag. The packer checks the
+per-toolchain executable digest even on cache hits. The role disk
+contains a relative `ctr` link to `containerd`.
+
+Both commands originally register a process-wide version printer in
+their package initializers. Only the daemon prints the Git revision.
+The adapter moves each registration to the start of its own CLI
+constructor. It checks for exactly one initializer and one construction
+site in each of `cmd/containerd/command/main.go` and
+`cmd/ctr/app/main.go`. Check these assumptions and the other package
+initializers again before updating the source pin.
+
+With Zig 0.17.1 the two input executables total 68,810,865 bytes
+and the combined executable occupies 46,793,006 bytes. The full node
+image with 1 MiB ARM64 XZ blocks fell from 46,992 KiB at 86d9c3c to
+42,252 KiB. Packing just these two commands gave the same 4,740 KiB
+saving, from 14,284 to 9,544 KiB with Zig 0.14.1. Independent builds
+matched each toolchain's pinned output byte for byte.
+
+A local compatibility boot used the new Zig 0.17.1 node image with
+the earlier separate control-plane disk. The node became Ready and
+CoreDNS rolled out. Two successive pods used the same host port,
+received different IPv4 addresses and resolved the Kubernetes service.
+Each pod mounted the guest command and library directories read-only.
+Using the guest dynamic loader, both printed the expected version
+lines, found `--discard-unpacked-layers` in the import help and read
+version 3 from the daemon's default configuration. The runtime socket
+was not exposed to the test pods.
+
+```text
+containerd github.com/containerd/containerd/v2 v2.2.3 77c84241c7cbdd9b4eca2591793e3d4f4317c590
+ctr github.com/containerd/containerd/v2 v2.2.3
+```
+
+The daemon and client still run as separate processes. The client
+exits after each invocation. These disk figures do not establish a
+change in resident memory or CPU.
+
 ## Original multicall layout on ARM64
 
 The four Linux executables for kube-apiserver, kube-controller-manager,

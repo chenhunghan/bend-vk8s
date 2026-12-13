@@ -89,6 +89,12 @@ def Multi.cases(names: +List<String>, +i: U32) -> String:
     case Con{h, t}:
       "case \"" ++ h ++ "\": " ++ Multi.entry(i) ++ ".Main()\n" ++ Multi.cases(t, (i + 1 : U32))
 
+def Multi.simple(root: String, +names: +List<String>) -> String:
+  imports cases = Multi.imports(root, names, 0) Multi.cases(names, 0)
+  "package main\nimport (\n\"os\"\n\"path/filepath\"\n" ++ imports
+    ++ ")\nfunc main(){\nswitch filepath.Base(os.Args[0]) {\n" ++ cases
+    ++ "default: os.Exit(64)\n}\n}\n"
+
 def Multi.controllers(node: Bool) -> String:
   match node:
     case True{}:

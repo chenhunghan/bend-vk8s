@@ -66,6 +66,13 @@ executable hash in `src/guest/cni.bend`. Verify all four command names,
 pod networking, DNS and host port reuse on a fresh node. See the
 [CNI build checks](ref/kube-multicall.md#sharing-the-cni-plugins).
 
+For the matching ARM64 containerd v2.2.3 pair the builder fetches the
+pinned containerd source archive from GitHub codeload. Check both input
+hashes, the source hash and both executable pins in
+`src/guest/containerd.bend`. Verify the [two command entry points](ref/kube-multicall.md#sharing-containerd-and-ctr)
+in a fresh guest. Only `containerd --version` should include the revision.
+Check image import and pod startup with the packaged shim.
+
 When refreshing Kine, review the watch handler against the pinned file
 hash. With Go 1.26.10, run `tests/kine_watch.sh /path/to/kine.tgz -race`
 on the source archive. This tests the same generated handler that ships

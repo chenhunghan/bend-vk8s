@@ -30,6 +30,12 @@ v1.36.6 inputs. The Zig 0.17.1 node image shrank from 49,368 to
 46,992 KiB. The guest copies 8.26 MiB less executable data to tmpfs.
 The effect on host RAM and CPU remains unmeasured.
 
+[Sharing containerd and ctr](ref/kube-multicall.md#sharing-containerd-and-ctr)
+reduced the same node image from 46,992 to 42,252 KiB. Both supported
+Zig toolchains reproduced their respective ARM64 executables. A local
+Zig 0.17.1 guest passed readiness, command dispatch, pod networking and
+DNS checks. The published guest still uses separate executables.
+
 The new [shared controller process](ref/kube-multicall.md#shared-controller-process-on-arm64)
 combines the controller manager and scheduler on a matching standalone
 guest with their default arguments. A local comparison used 86.0 MiB

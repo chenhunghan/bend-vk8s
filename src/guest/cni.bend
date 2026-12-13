@@ -59,11 +59,7 @@ def Cni.exact(top: String, files: String) -> Bool:
   String.eq(top, "bin\n") && String.eq(files, String.join(Cni.commands(), "\n") ++ "\n")
 
 def Cni.launcher() -> String:
-  +names = Cni.commands()
-  imports cases = M.Multi.imports("github.com/containernetworking/plugins", names, 0) M.Multi.cases(names, 0)
-  "package main\nimport (\n\"os\"\n\"path/filepath\"\n" ++ imports
-    ++ ")\nfunc main(){\nswitch filepath.Base(os.Args[0]) {\n" ++ cases
-    ++ "default: os.Exit(64)\n}\n}\n"
+  M.Multi.simple("github.com/containernetworking/plugins", Cni.commands())
 
 def Cni.build(env: +List<String>, src: String, exe: String) -> +List<String>:
   List.append(&2, String, M.Multi.tool_env(env, "arm64", False{}),

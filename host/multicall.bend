@@ -1,4 +1,5 @@
 import Base
+import ../src/guest/containerd.bend as D
 import ../src/guest/cni.bend as C
 import ../src/guest/kine.bend as K
 import ../src/guest/multicall.bend as M
@@ -77,6 +78,14 @@ def MC.write(path: String, text: String) -> IO(Unit):
     pair : File & Result<&1, &1, U32 & String, Unit> <- File.write(f, text)
     MC.close(pair)
 
+def MC.entry(+file: String, +dest: String, output: String, i: U32) -> IO(Unit):
+  do IO<Unit>:
+    body : String <- MC.run("cat", [file])
+    +entry : String = M.Multi.adapt(body, i)
+    MC.check(Bool.not(String.is_empty(entry)), "review changed upstream entry point " ++ file)
+    _ : String <- MC.run("mkdir", [dest])
+    MC.write(dest ++ "/" ++ output, entry)
+
 def MC.entries(names: +List<String>, +i: U32, +src: String, +cmd: String) -> IO(Unit):
   match names:
     case Nil{}:
@@ -85,11 +94,7 @@ def MC.entries(names: +List<String>, +i: U32, +src: String, +cmd: String) -> IO(
       do IO<Unit>:
         +dest : String = cmd ++ "/" ++ M.Multi.entry(i)
         +file : String = src ++ "/cmd/" ++ name ++ "/" ++ M.Multi.source(name)
-        body : String <- MC.run("cat", [file])
-        +entry : String = M.Multi.adapt(body, i)
-        MC.check(Bool.not(String.is_empty(entry)), "review changed upstream entry point " ++ file)
-        _ : String <- MC.run("mkdir", [dest])
-        MC.write(dest ++ "/entry.go", entry)
+        MC.entry(file, dest, "entry.go", i)
         MC.entries(t, (i + 1 : U32), src, cmd)
 
 def MC.source(have: Bool, +archive: String) -> IO(Unit):
@@ -344,6 +349,65 @@ def MC.cni.check(complete: Bool, +root: String, work: String, cache: String) -> 
         known : Bool <- MC.cni.known(C.Cni.commands(), root ++ "/bin")
         MC.cni.stage(known && String.is_empty(links) && C.Cni.exact(top, files), work, cache)
 
+def MC.runtime.cli(+file: String) -> IO(Unit):
+  do IO<Unit>:
+    body : String <- MC.run("cat", [file])
+    +adapted : String = D.Containerd.cli(body)
+    MC.check(Bool.not(String.is_empty(adapted)), "review changed CLI initialization " ++ file)
+    MC.write(file, adapted)
+
+def MC.runtime.build(+work: String, exe: String) -> IO(Unit):
+  do IO<Unit>:
+    +archive : String = work ++ "/containerd.tgz"
+    +src : String = work ++ "/containerd-" ++ D.Containerd.commit()
+    _ : String <- MC.run("curl", ["-fsSL", "--retry", "3", "-o", archive,
+      "https://codeload.github.com/containerd/containerd/tar.gz/" ++ D.Containerd.commit()])
+    MC.verify(archive, D.Containerd.source_hash(), archive)
+    _ : String <- MC.run("tar", ["-xzf", archive, "-C", work])
+    MC.runtime.cli(src ++ "/cmd/containerd/command/main.go")
+    MC.runtime.cli(src ++ "/cmd/ctr/app/main.go")
+    MC.entry(src ++ "/cmd/containerd/main.go", src ++ "/" ++ M.Multi.entry(0), "main.go", 0)
+    MC.entry(src ++ "/cmd/ctr/main.go", src ++ "/" ++ M.Multi.entry(1), "main.go", 1)
+    MC.write(src ++ "/main.go", D.Containerd.launcher())
+    env : +List<String> <- MC.compiler(work)
+    _ : String <- MC.run("env", D.Containerd.build(env, src, exe))
+    IO.pure(Unit, Unit{})
+
+def MC.runtime.prepare(hit: Bool, +work: String, +bin: String, hash: String) -> IO(Unit):
+  match hit:
+    case True{}:
+      MC.stage(D.Containerd.commands(), bin, work ++ "/bin/node", hash)
+    case False{}:
+      do IO<Unit>:
+        +exe : String = work ++ "/containerd.exe"
+        MC.runtime.build(work, exe)
+        MC.stage(D.Containerd.commands(), exe, work ++ "/bin/node", hash)
+        _ : String <- MC.run("mv", [exe, bin])
+        IO.pure(Unit, Unit{})
+
+def MC.runtime.stage(known: Bool, work: String, cache: String, +hash: String) -> IO(Unit):
+  match known:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
+      do IO<Unit>:
+        +bin : String = cache ++ "/containerd-arm64-" ++ hash
+        hit : Bool <- MC.exists(bin)
+        MC.runtime.prepare(hit, work, bin, hash)
+
+def MC.runtime.check(complete: Bool, +root: String, work: String, cache: String, hash: String) -> IO(Unit):
+  match complete:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
+      do IO<Unit>:
+        +daemon : String = root ++ "/containerd"
+        +client : String = root ++ "/ctr"
+        links : String <- MC.run("find", [daemon, client, "-type", "l", "-print"])
+        a : String <- MC.hash(daemon)
+        b : String <- MC.hash(client)
+        MC.runtime.stage(String.is_empty(links) && D.Containerd.known(a, b), work, cache, hash)
+
 def MC.guest(ok: Bool, +inputs: String, +cache: String, +work: String) -> IO(Unit):
   match ok:
     case False{}:
@@ -364,6 +428,9 @@ def MC.guest(ok: Bool, +inputs: String, +cache: String, +work: String) -> IO(Uni
         +worker : String = M.Multi.node_hash(zig)
         MC.pinned(Bool.not(node) || String.is_empty(worker), True{}, cache, work, worker)
         cni : Bool <- MC.all(C.Cni.commands(), inputs ++ "/cni/bin")
+        runtime : Bool <- MC.all(D.Containerd.commands(), inputs)
+        +hash : String = D.Containerd.output(zig)
+        MC.runtime.check(runtime && Bool.not(String.is_empty(hash)), inputs, work, cache, hash)
         MC.cni.check(cni && Bool.not(String.is_empty(worker)), inputs ++ "/cni", work, cache)
 
 def MC.probe(+dir: String, +name: String, args: +List<String>, +expected: String) -> IO(Unit):

@@ -267,6 +267,43 @@ esac
     sha.unlink()
     print("PASS custom Kine preservation and per-toolchain cache verification")
 
+    runtime = work / "runtime"
+    runtime.mkdir()
+    for name in ("containerd", "ctr", "containerd-shim-runc-v2"):
+        (runtime / name).write_text(name)
+    pack_runtime = [guest / "mksets.sh", runtime, out, config["VERSION"]]
+    subprocess.run(pack_runtime, env=env, check=True)
+    for command in runtime.iterdir():
+        assert subprocess.check_output(["unsquashfs", "-processors", "1", "-cat",
+                                        node_image, command.name]) == command.read_bytes()
+    previous = node_image.read_bytes()
+    # Report the pinned digests for the two inputs only. The staged
+    # daemon still has to pass its own verification before installation.
+    sha.write_text("""#!/bin/sh
+case "$3" in
+  */runtime/containerd) digest=3767af0036181088921aefcf99fc3bbef208d88cc697b7a79b8960b6525c2470;;
+  */runtime/ctr) digest=a914e8d53d71ac29cb3971e445733af4a3c41db22c0e485e4b220ee8687d5d5c;;
+  *) digest=bad;;
+esac
+echo "$digest  $3"
+""")
+    sha.chmod(0o755)
+    for version, digest in [
+        ("0.14.1", "dc0063b5ad37f4627ada6a4e7757c835a60a911d1689013107999152b61a2602"),
+        ("0.17.1", "4b6166b1824ba9c605fc79ceae0033054f4f45969caec036b5061091f9337003"),
+    ]:
+        zig.write_text(f"#!/bin/sh\necho {version}\n")
+        bad = cache / f"containerd-arm64-{digest}"
+        bad.write_bytes(b"corrupt")
+        failed = subprocess.run(pack_runtime, env=env, capture_output=True)
+        assert failed.returncode and bad.name.encode() in failed.stderr, failed.stderr
+        assert node_image.read_bytes() == previous
+    (runtime / "ctr").unlink()
+    (runtime / "ctr").symlink_to("containerd")
+    subprocess.run(pack_runtime, env=env, check=True)
+    sha.unlink()
+    print("PASS custom containerd preservation, symlink fallback and cache rejection")
+
     network = work / "network"
     plugins = network / "cni/bin"
     plugins.mkdir(parents=True)
