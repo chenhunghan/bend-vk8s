@@ -348,6 +348,24 @@ These are offline executable sizes across revisions. The Linux hosts
 were cross-compiled on macOS and have yet to run on Linux. No savings
 from this table enter the macOS cluster measurements.
 
+## Host vCPU waits after the last complete measurement
+
+The default macOS and Linux host builds adapt bend-vmm 35bd116 to the
+published VMM pin. The build checks the generated effect's SHA-256 before
+and after patching a temporary copy. Remove this backport when updating
+to a pin with the fix.
+
+Idle vCPU workers now wait for a request or a snapshot notification.
+Previously each idle worker woke every 20 ms. After a run takes at least
+200 µs, the next run skips the usual 40 µs spin. Short replies restore
+spinning. To keep register requests fast, the backport leaves the original
+request fields in place, reads the previous run's history before publishing
+the request and stores a timestamp only when waiting on the pipe.
+
+`python3 tests/vcpu_wait.py` exercises the generated worker with simulated
+guest replies, including a snapshot arriving between checks. This test
+cannot measure Kubernetes CPU use. The table above predates this change.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run

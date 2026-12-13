@@ -27,3 +27,6 @@ license and where its source is.
 The vk8s binary links bend-kube-runtime and bend-vmm
 (https://github.com/chenhunghan/bend-kube,
 https://github.com/chenhunghan/bend-vmm), both MIT.
+
+The vCPU wait backport and its test derive from bend-vmm commit
+35bd1167810940fdba70438359aaf232183c707b. See scripts/patches/bend-vmm.LICENSE.

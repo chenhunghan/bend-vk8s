@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build a size-optimized CPU-only Bend host or guest in serial compiler jobs."""
+import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -101,6 +102,39 @@ static const u64 vk8s_literals[] = {{ {', '.join(literals)} }};"""
     return (part[:image.start()] + data + part[image.end():]).replace(copy, decode)
 
 
+def backport_vcpu_wait(source):
+    """Adapt bend-vmm 35bd116 to the exact effect emitted by Bend 2.0.40.
+
+    Remove together with scripts/patches/vcpu-wait.patch on the next
+    VMM pin that includes the fix. Never edit the user's Bend cache.
+    """
+    start = "// bend-vmm host layer: hypervisor effects for Bend on arm64, over\n"
+    end = ("  io_eff(CID_0x2324e729258ea5021b37b97947af4c3f_host_hvf_Hvf_inflate_disk, "
+           "hvf_inflate_disk_run);\n#endif\n}\n")
+    if end not in source:
+        return source  # Other pins, development checkouts and CLI tests.
+    first = source.index(start)
+    last = source.index(end, first) + len(end)
+    effect = source[first:last].encode()
+    before = "f06e5a1d9a891158b909419903f7d80a01b6c2ab82e85b312bc927f7cab2136e"
+    after = "5da151ee832b1c3d8cd74f8997b3b79e54203f33ecee6513d1980162f5576c03"
+    digest = hashlib.sha256(effect).hexdigest()
+    if digest == after:
+        return source
+    if digest != before:
+        raise ValueError("unexpected pinned bend-vmm effect, review vcpu-wait.patch")
+    patch = Path(__file__).with_name("patches") / "vcpu-wait.patch"
+    with tempfile.TemporaryDirectory(prefix="vk8s-vmm-") as tmp:
+        path = Path(tmp) / "hvf.c"
+        path.write_bytes(effect)
+        subprocess.run(["patch", "-s", "-f", "-F", "0", "hvf.c"], cwd=tmp,
+                       input=patch.read_bytes(), check=True)
+        result = path.read_bytes()
+    if hashlib.sha256(result).hexdigest() != after:
+        raise ValueError("unexpected result applying vcpu-wait.patch")
+    return source[:first] + result.decode() + source[last:]
+
+
 def split_lan_storage(part):
     """Apply bend-vmm ec27ac4 to the older pinned host effect."""
     # The nonzero descriptor sentinels keep the otherwise empty receive
@@ -121,12 +155,16 @@ def split_lan_storage(part):
     return re.sub(r"\bhvf_lan\.(fd|wake)\b", r"hvf_lan_io.\1", part)
 
 
+def host_runtime(part):
+    return split_lan_storage(backport_vcpu_wait(pack_static(part)))
+
+
 def build(source, output, verify=False, parts=MAC_PARTS):
     with tempfile.TemporaryDirectory(prefix="vk8s-clang-") as tmp:
         objects = []
         for n, part in enumerate(split(Path(source).read_text(), parts)):
             path = Path(tmp) / f"part{n}.c"
-            path.write_text(split_lan_storage(pack_static(part)) if n == 0 else part)
+            path.write_text(host_runtime(part) if n == 0 else part)
             obj = path.with_suffix(".o")
             subprocess.run(["/usr/bin/clang", "-Xclang", "-clear-ast-before-backend",
                             "-Xclang", "-no-disable-free", "-x", "objective-c",
@@ -157,9 +195,7 @@ def linux(source, output, target, parts, *, host=False, include=None, verify=Fal
         for n, part in enumerate(split(Path(source).read_text(), parts)):
             path = Path(tmp) / f"part{n}.c"
             if n == 0:
-                part = pack_static(part)
-                if host:
-                    part = split_lan_storage(part)
+                part = host_runtime(part) if host else pack_static(part)
             path.write_text(part)
             obj = path.with_suffix(".o")
             # Keep __FILE__ independent of the random staging directory.
