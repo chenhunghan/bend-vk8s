@@ -115,13 +115,15 @@ def Multi.compile_env(node: Bool) -> +List<String>:
 def Multi.role(node: Bool) -> String:
   Bool.pick(String, node, "node", "control-plane")
 
-def Multi.tool_env(+work: String, +root: String, +path: String, +arch: String, node: Bool) -> +List<String>:
-  target = Bool.pick(+List<String>, String.eq(arch, "native"), [], ["GOOS=linux", "GOARCH=" ++ arch])
-  List.append(&2, String,
-    ["-u", "GOOS", "-u", "GOARCH", "-u", "GOWORK", "-u", "GOEXPERIMENT", "-u", "GOARM64", "-u", "GOAMD64",
+def Multi.base_env(work: String, +root: String, path: String) -> +List<String>:
+  ["-u", "GOOS", "-u", "GOARCH", "-u", "GOWORK", "-u", "GOEXPERIMENT", "-u", "GOARM64", "-u", "GOAMD64",
      "-u", "CGO_CPPFLAGS", "-u", "CGO_CXXFLAGS", "-u", "CGO_FFLAGS",
-     "GOENV=off", "GOFLAGS=", "GOTOOLCHAIN=local", "GOPROXY=off", "GOMAXPROCS=2", "GOMEMLIMIT=1450MiB",
-     "GOROOT=" ++ root, "PATH=" ++ root ++ "/bin:" ++ path, "GOCACHE=" ++ work ++ "/objects"],
+     "GOENV=off", "GOFLAGS=", "GOTOOLCHAIN=local", "GOMAXPROCS=2", "GOMEMLIMIT=1450MiB",
+     "GOROOT=" ++ root, "PATH=" ++ root ++ "/bin:" ++ path, "GOCACHE=" ++ work ++ "/objects"]
+
+def Multi.tool_env(base: +List<String>, +arch: String, node: Bool) -> +List<String>:
+  target = Bool.pick(+List<String>, String.eq(arch, "native"), ["GOPROXY=off"], ["GOPROXY=off", "GOOS=linux", "GOARCH=" ++ arch])
+  List.append(&2, String, base,
     List.append(&2, String, target, Multi.compile_env(node)))
 
 def Multi.build(env: +List<String>, src: String, exe: String, node: Bool) -> +List<String>:

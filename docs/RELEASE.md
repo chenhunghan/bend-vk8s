@@ -53,8 +53,11 @@ GitHub codeload by commit and the Go 1.26.10 toolchain. These inputs
 are outside the mirror. `host/multicall.bend` checks the
 source and Linux executable SHA-256. A first build needs Go 1.26.10
 or a Go 1.21+ launcher that can fetch it. Use Zig 0.14.1 or 0.17.1
-to combine the two node commands. The generated ELF differs between
-these toolchains. Record the exact Zig version for reproducibility.
+to combine the two node commands and build SQLite-only Kine. The
+first Kine build fetches the pinned loft-sh/kine tarball and Go modules
+listed in its go.mod and go.sum. Check the source, original executable
+and per-toolchain hashes in `src/guest/kine.bend` when changing the
+bundle. Record the exact Zig version for reproducibility.
 For a version bump, follow the [role build checks](ref/kube-multicall.md). Other
 version and architecture pairs keep the original bundle commands.
 

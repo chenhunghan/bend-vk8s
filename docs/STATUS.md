@@ -12,9 +12,9 @@ The VM accounted for 1,194 MiB and 43.45 of 43.48 CPU seconds.
 
 The [ARM64 v1.36.6 guest build](ref/kube-multicall.md) now combines
 six commands into two executables with Zig 0.14.1 or 0.17.1. Bend generates
-the Go launchers and runs the upstream build. The XZ
-control-plane and node disks together shrank from 107,716 to 81,012
-KiB. Fresh Linux guests with both toolchains passed readiness,
+the Go launchers and runs the upstream build. The XZ control-plane and
+node disks together shrank from 107,716 to 81,012 KiB with multicall,
+then to 77,232–77,236 KiB with SQLite-only Kine. Fresh Linux guests with both toolchains passed readiness,
 networking, DNS and watch checks. A same-version control-plane
 packaging change preserved a ConfigMap in both
 directions. The published downloads remain unchanged. Cross-version

@@ -1,0 +1,14 @@
+import Base
+import ../src/guest/kine.bend as K
+
+# Proposed: vk8s packages Kine only for the embedded endpoint of
+# vcluster pkg/k8s/k8s.go StartKineWithDone. See Plan.kine_args.base.
+law kine.sqlite:
+  {K.Kine.registration() == "package endpoint\n\nimport _ \"github.com/k3s-io/kine/pkg/drivers/sqlite\"\n" : String}
+
+# A missing or unpinned compiler preserves the supplied executable.
+law kine.no_compiler:
+  {K.Kine.output("") == "" : String}
+
+law kine.unknown_compiler:
+  {K.Kine.output("0.18.0") == "" : String}

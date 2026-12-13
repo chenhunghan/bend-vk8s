@@ -73,3 +73,4 @@ import ./proofs/extras.bend as Proofs_extras
 import ./proofs/upgrade.bend as Proofs_upgrade
 import ./proofs/ports.bend as Proofs_ports
 import ./proofs/multicall.bend as Proofs_multicall
+import ./proofs/kine.bend as Proofs_kine

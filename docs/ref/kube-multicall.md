@@ -9,7 +9,7 @@ use those downloads.
 The four Linux executables for kube-apiserver, kube-controller-manager,
 kube-scheduler and kubectl total 240.94 MiB in the release inputs.
 The combined executable is 113.31 MiB. The role also contains the
-unchanged Kine and etcdctl. We rebuilt both sides with the same
+original Kine and etcdctl in this comparison. We used the same
 `scripts/guest/mksqfs.sh` settings per row and read the files back.
 The release executables and the combined build use the same Kubernetes commit,
 Go version, build tags and CGO setting. The linker metadata differs.
@@ -39,6 +39,43 @@ byte. We packed the node role with 1 MiB XZ blocks and the ARM64 filter.
 
 Both Zig versions below produced the same sizes. The two disks exclude
 the kernel, base, data, host binary, system layers and cluster state.
+
+## SQLite-only Kine on ARM64
+
+The v1.36.6 guest runs Kine for its embedded SQLite store. The etcd
+profile runs etcd directly. New guest builds with either pinned Zig
+version also specialize the Kine executable on the control-plane disk.
+The input binary embeds Go 1.26.10, revision
+`c56253a9ac18635d00239f7d760dbcdce6bdc9bb` and the nats build tag.
+
+Bend verifies the original executable hash and the source archive.
+In a temporary copy of that revision, it replaces the imports in
+`pkg/endpoint/init.go` with the SQLite registration. This leaves out
+the MySQL, PostgreSQL, NATS and remote drivers and the AWS identity
+provider. The SQLite implementation, schema, watch and compaction
+code come from the pinned source. Zig links a static musl executable.
+The build retains `SQLITE_USE_ALLOCA` and the upstream version flags.
+
+| macOS ARM64 builder | Kine bytes | Control plane KiB | Plus node KiB |
+| --- | ---: | ---: | ---: |
+| Multicall with original Kine | 39,335,312 | 31,644 | 81,012 |
+| SQLite only, Zig 0.14.1 | 19,931,400 | 27,868 | 77,236 |
+| SQLite only, Zig 0.17.1 | 19,931,576 | 27,864 | 77,232 |
+
+For each compiler the packer reproduced the executable hash from a
+separate build. Reading Kine back from the XZ image gave that hash again.
+The two disks together use 28.3% less space than the 107,716 KiB pair
+with separate executables. These figures exclude all other cluster files.
+
+For a compatibility check on macOS ARM64, we created one cluster
+with the published v1.36.6-0c159773 disks. Three sequential
+`vk8s create one --upgrade` calls switched the control-plane disk
+to the Zig 0.17.1 build, then 0.14.1, then back to the published disk.
+Each boot passed readiness and retained the original ConfigMap UID
+and contents. After rollback, the API also returned the values written
+by each new build. The 0.17.1 run passed 30 pod lists, new pod IPv4
+and DNS, watch replay and a 300-ConfigMap workload. These checks cover
+one Kubernetes version. They do not measure production footprint.
 
 ## Linux guest checks on macOS ARM64
 
@@ -123,7 +160,11 @@ A mismatched hash aborts the build. Other targets use the bundle as-is.
 Zig 0.14.1 and 0.17.1 each have a separate node SHA-256 pin. Each
 clean build on macOS ARM64 matched the earlier executable for its
 toolchain. The pin for each compiler is in `Multi.node_hash`.
-Unrecognized Zig versions leave kubelet and kubeadm separate.
+Unrecognized Zig versions leave kubelet and kubeadm separate and
+retain the original Kine. A different Kine input also passes through
+unchanged. Kine has its own source and compiler-specific output hashes
+in `src/guest/kine.bend`. The first build needs access to the pinned
+source and the dependencies in its Go module files.
 
 To add another version, check the release binaries' source revisions,
 Go version, CGO setting and tags with `go version -m`. Update the source
@@ -147,7 +188,7 @@ du -k "$out/node.img" "$out/control-plane.img"
 unsquashfs -lln "$out/node.img" kubeadm
 ```
 
-### Standalone control-plane comparison
+### Standalone control-plane comparison with original Kine
 
 Use Bend 2.0.40, a host C compiler, Go 1.26.10, the normal guest packaging tools and the
 v1.36.6 ARM64 inputs from `scripts/guest/fetch-assets.sh`. Start in

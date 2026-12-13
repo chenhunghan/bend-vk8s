@@ -236,6 +236,37 @@ def check_multicall(work):
         assert node_image.read_bytes() == previous
     print("PASS worker-only Zig fallback and per-toolchain cache verification")
 
+    # Keep custom binaries intact. Simulate the pinned release input only
+    # for the corrupt-cache check so this test never needs a release download.
+    store = work / "store"
+    store.mkdir()
+    (store / "kine").write_bytes(b"custom")
+    pack_store = [guest / "mksets.sh", store, out, config["VERSION"]]
+    subprocess.run(pack_store, env=env, check=True)
+    assert subprocess.check_output(["unsquashfs", "-processors", "1", "-cat",
+                                    image, "kine"]) == b"custom"
+    previous = image.read_bytes()
+    sha = tools / "shasum"
+    sha.write_text("""#!/bin/sh
+case "$3" in
+  */store/kine) echo "948e988426883994f3f4602e9c1b1a7afe7acdf49a56325c56a1baf10c0e0a58  $3";;
+  *) echo "bad  $3";;
+esac
+""")
+    sha.chmod(0o755)
+    for version, digest in [
+        ("0.14.1", "f5feeab22df00c2ae487564a3f3a365b914d81ceea65f0d5b4fef51e5117ddf7"),
+        ("0.17.1", "8488f23f3f0cdc0c85c732e610b0aee4d4a7c71e17349b98b46ea33fec802eb8"),
+    ]:
+        zig.write_text(f"#!/bin/sh\necho {version}\n")
+        bad = cache / f"kine-arm64-{digest}"
+        bad.write_bytes(b"corrupt")
+        failed = subprocess.run(pack_store, env=env, capture_output=True)
+        assert failed.returncode and bad.name.encode() in failed.stderr, failed.stderr
+        assert image.read_bytes() == previous
+    sha.unlink()
+    print("PASS custom Kine preservation and per-toolchain cache verification")
+
     links = work / "commands"
     links.mkdir()
     main, *aliases = config["COMMANDS"]

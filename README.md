@@ -585,7 +585,8 @@ VK8S_ASSETS=~/.vk8s/assets/v1.36.6 out/vk8s create demo
 
 For ARM64 v1.36.6, the Bend guest builder combines four control-plane
 commands as [one executable](docs/ref/kube-multicall.md). With Zig 0.14.1
-or 0.17.1 it also combines kubelet and kubeadm on the node disk. Guest builders
+or 0.17.1 it also combines kubelet and kubeadm on the node disk
+and builds Kine with only the SQLite driver. Guest builders
 need Go 1.21 or later with toolchain downloads enabled, or Go 1.26.10
 on PATH. Allow 8 GiB of temporary space for the first build. Users
 installing released clusters download prebuilt disks as usual.

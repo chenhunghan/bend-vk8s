@@ -1,4 +1,5 @@
 import Base
+import ../src/guest/kine.bend as K
 import ../src/guest/multicall.bend as M
 
 # The caller owns a new private work directory and its cleanup. Commands
@@ -53,10 +54,14 @@ def MC.digest(r: Maybe<&2, String>, file: String) -> IO(String):
     case None{}:
       MC.run("sha256sum", [file])
 
-def MC.verify(+file: String, +expected: String, label: String) -> IO(Unit):
-  do IO<Unit>:
+def MC.hash(+file: String) -> IO(String):
+  do IO<String>:
     r : Maybe<&2, String> <- MC.optional("shasum", ["-a", "256", file])
-    +hash : String <- MC.digest(r, file)
+    MC.digest(r, file)
+
+def MC.verify(file: String, +expected: String, label: String) -> IO(Unit):
+  do IO<Unit>:
+    +hash : String <- MC.hash(file)
     MC.check(String.starts_with(hash, expected ++ " "), "unexpected SHA-256 for " ++ label ++ ", expected " ++ expected ++ ", got " ++ hash)
 
 def MC.close(pair: File & Result<&1, &1, U32 & String, Unit>) -> IO(Unit):
@@ -106,6 +111,15 @@ def MC.extract(done: Bool, +work: String, +archive: String) -> IO(Unit):
         _ : String <- MC.run("tar", ["-xzf", archive, "-C", work])
         IO.pure(Unit, Unit{})
 
+def MC.compiler(work: String) -> IO(+List<String>):
+  do IO<+List<String>>:
+    path : String <- IO.try(String, IO.get_env("PATH"))
+    goroot : String <- MC.run("env", ["GOENV=off", "GOWORK=off", "GOTOOLCHAIN=" ++ M.Multi.go(), "go", "env", "GOROOT"])
+    +env : +List<String> = M.Multi.base_env(work, String.trim(goroot), path)
+    +ver : String <- MC.run("env", List.append(&2, String, env, ["go", "version"]))
+    MC.check(String.starts_with(ver, "go version " ++ M.Multi.go() ++ " "), "unexpected compiler " ++ ver)
+    return env
+
 def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +exe: String) -> IO(Unit):
   do IO<Unit>:
     +src : String = work ++ "/kubernetes-" ++ M.Multi.commit()
@@ -115,11 +129,8 @@ def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +exe: 
     _ : String <- MC.run("mkdir", [cmd])
     MC.entries(M.Multi.commands(node), 0, src, cmd)
     MC.write(cmd ++ "/main.go", M.Multi.launcher(node))
-    path : String <- IO.try(String, IO.get_env("PATH"))
-    goroot : String <- MC.run("env", ["GOENV=off", "GOWORK=off", "GOTOOLCHAIN=" ++ M.Multi.go(), "go", "env", "GOROOT"])
-    +env : +List<String> = M.Multi.tool_env(work, String.trim(goroot), path, arch, node)
-    +ver : String <- MC.run("env", List.append(&2, String, env, ["go", "version"]))
-    MC.check(String.starts_with(ver, "go version " ++ M.Multi.go() ++ " "), "unexpected compiler " ++ ver)
+    base : +List<String> <- MC.compiler(work)
+    env : +List<String> = M.Multi.tool_env(base, arch, node)
     _ : String <- MC.run("env", M.Multi.build(env, src, exe, node))
     _ : String <- MC.run("mv", [cmd, work ++ "/entry-" ++ M.Multi.role(node)])
     IO.pure(Unit, Unit{})
@@ -140,7 +151,7 @@ def MC.stage(names: +List<String>, +binary: String, +dir: String, expected: Stri
     case Con{+name, t}:
       do IO<Unit>:
         +dest : String = dir ++ "/" ++ name
-        _ : String <- MC.run("mkdir", [dir])
+        _ : String <- MC.run("mkdir", ["-p", dir])
         _ : String <- MC.run("cp", [binary, dest])
         MC.verify(dest, expected, binary)
         _ : String <- MC.run("chmod", ["755", dest])
@@ -171,14 +182,49 @@ def MC.all(names: +List<String>, +root: String) -> IO(Bool):
         rest : Bool <- MC.all(t, root)
         return ok && rest
 
-def MC.pin(node: Bool) -> IO(String):
-  match node:
-    case False{}:
-      IO.pure(String, M.Multi.control_hash())
+def MC.kine.build(+work: String, exe: String) -> IO(Unit):
+  do IO<Unit>:
+    +archive : String = work ++ "/kine.tgz"
+    +src : String = work ++ "/kine-" ++ K.Kine.commit()
+    _ : String <- MC.run("curl", ["-fsSL", "--retry", "3", "-o", archive,
+      "https://codeload.github.com/loft-sh/kine/tar.gz/" ++ K.Kine.commit()])
+    MC.verify(archive, K.Kine.source_hash(), archive)
+    _ : String <- MC.run("tar", ["-xzf", archive, "-C", work])
+    MC.write(src ++ "/pkg/endpoint/init.go", K.Kine.registration())
+    env : +List<String> <- MC.compiler(work)
+    _ : String <- MC.run("env", K.Kine.build(env, src, exe))
+    IO.pure(Unit, Unit{})
+
+def MC.kine.prepare(hit: Bool, +work: String, +bin: String, hash: String) -> IO(Unit):
+  match hit:
     case True{}:
-      do IO<String>:
-        zig : Maybe<&2, String> <- MC.optional("zig", ["version"])
-        return M.Multi.node_hash(Maybe.default(&2, String, zig, ""))
+      MC.stage(["kine"], bin, work ++ "/bin/control-plane", hash)
+    case False{}:
+      do IO<Unit>:
+        +exe : String = work ++ "/kine.exe"
+        MC.kine.build(work, exe)
+        MC.stage(["kine"], exe, work ++ "/bin/control-plane", hash)
+        _ : String <- MC.run("mv", [exe, bin])
+        IO.pure(Unit, Unit{})
+
+def MC.kine.known(known: Bool, cache: String, work: String, +hash: String) -> IO(Unit):
+  match known:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
+      do IO<Unit>:
+        +bin : String = cache ++ "/kine-arm64-" ++ hash
+        hit : Bool <- MC.exists(bin)
+        MC.kine.prepare(hit, work, bin, hash)
+
+def MC.kine(ready: Bool, input: String, cache: String, work: String, hash: String) -> IO(Unit):
+  match ready:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
+      do IO<Unit>:
+        original : String <- MC.hash(input)
+        MC.kine.known(String.starts_with(original, K.Kine.input() ++ " "), cache, work, hash)
 
 def MC.pinned(skip: Bool, node: Bool, cache: String, work: String, +hash: String) -> IO(Unit):
   match skip:
@@ -190,15 +236,6 @@ def MC.pinned(skip: Bool, node: Bool, cache: String, work: String, +hash: String
         hit : Bool <- MC.exists(bin)
         MC.prepare(hit, work, node, bin, hash)
 
-def MC.role(ready: Bool, +node: Bool, cache: String, work: String) -> IO(Unit):
-  match ready:
-    case False{}:
-      IO.pure(Unit, Unit{})
-    case True{}:
-      do IO<Unit>:
-        +hash : String <- MC.pin(node)
-        MC.pinned(String.is_empty(hash), node, cache, work, hash)
-
 def MC.guest(ok: Bool, +inputs: String, +cache: String, +work: String) -> IO(Unit):
   match ok:
     case False{}:
@@ -207,10 +244,17 @@ def MC.guest(ok: Bool, +inputs: String, +cache: String, +work: String) -> IO(Uni
       do IO<Unit>:
         _ : String <- MC.run("mkdir", [work, work ++ "/bin"])
         _ : String <- MC.run("mkdir", ["-p", cache])
+        version : Maybe<&2, String> <- MC.optional("zig", ["version"])
+        +zig : String = Maybe.default(&2, String, version, "")
         control : Bool <- MC.all(M.Multi.commands(False{}), inputs)
-        MC.role(control, False{}, cache, work)
+        MC.pinned(Bool.not(control), False{}, cache, work, M.Multi.control_hash())
+        +input : String = inputs ++ "/kine"
+        kine : Bool <- MC.exists(input)
+        +store : String = K.Kine.output(zig)
+        MC.kine(kine && Bool.not(String.is_empty(store)), input, cache, work, store)
         node : Bool <- MC.all(M.Multi.commands(True{}), inputs)
-        MC.role(node, True{}, cache, work)
+        +worker : String = M.Multi.node_hash(zig)
+        MC.pinned(Bool.not(node) || String.is_empty(worker), True{}, cache, work, worker)
 
 def MC.probe(+dir: String, +name: String, args: +List<String>, +expected: String) -> IO(Unit):
   do IO<Unit>:

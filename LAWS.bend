@@ -72,3 +72,4 @@ import ./laws/extras.bend as Laws_extras
 import ./laws/upgrade.bend as Laws_upgrade
 import ./laws/ports.bend as Laws_ports
 import ./laws/multicall.bend as Laws_multicall
+import ./laws/kine.bend as Laws_kine
