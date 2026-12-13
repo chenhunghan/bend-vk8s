@@ -1,5 +1,42 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## Inode table memory, 2026-12-13
+
+The writer now uses the stored block sizes as it emits each regular
+file inode. Previously it built raw block lists and replaced them in
+a second pass over the table. Files with shared data still look up
+the same list by data offset. Only hard link targets need a second
+index entry under their host path. Only directories need parent,
+listing, subdirectory count and listing size lookups.
+
+We compared b68fb02 and this change on macOS arm64 with the same
+native `tests/layer_image.bend` writer, Clang -O1, one Bend thread and
+Zstd level 4. Trials alternated execution order. Each system sample
+summed process CPU over 28 separate writer invocations and kept the
+largest peak RSS. The other input had 8,000 directories, each with
+an empty file, a 100-byte file and a symbolic link. Values are
+medians across pairs. Every pair produced byte-identical images.
+
+| Input | Pairs | CPU before → after (s) | Peak RSS before → after (MiB) | Output bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 28 distinct Kubernetes v1.36.6 system layers | 8 | 1.405 → 1.383 | 18.68 → 16.91 | 85,573,632 |
+| 32,000 entries | 5 | 2.371 → 2.350 | 112.77 → 98.56 | 1,609,728 |
+
+The memory reduction applies during image creation. These runs
+exclude network transfers, tar decompression and the VM. They show
+small CPU differences and no change in disk use. Running a separate
+parallel pair of map lookups for each directory raised median CPU
+time to 4.757 seconds on the larger entry count. The writer keeps
+those short operations together.
+
+The offline checks in `tests/layer_duplicates.py` unpack a file with
+two hard links, one sorted before its target and one in a different
+directory. They verify inode identity and link counts with the
+default codec and the LZ4 fallback. A separate comparison with
+extended attributes, hard links and file lengths on both sides of
+128 KiB boundaries matched the old writer byte for byte for both
+codecs.
+
 ## Zstd level 4 for new layers, 2026-12-13
 
 Level 4 saved 1,519,616 bytes across the 28 system layers on macOS

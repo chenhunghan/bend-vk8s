@@ -43,10 +43,11 @@ refilled it every run) overloaded that agent and hung the Mac twice
 - The writer (pure, src/layers/sqfs.bend): the tar entries (Tar.plan's
   Ent list, tar order) and, for each regular file, where its data went in
   the image become the inode table, the directory table, the id table and
-  the xattr tables, then the super block. Inodes are numbered and emitted
-  in post-order (children before their directory, the root last), as
-  mksquashfs does, so a directory's listing and inode are written once
-  its children's inode references are known.
+  the xattr tables, then the super block. The position pass assigns
+  inode numbers and offsets starting with the root. Directory listings
+  use those references, including the target references for hard links.
+  The inode pass then writes the final block lists using the stored
+  sizes from the data pass.
 - The host fill (host/layers/unpack.bend): blob -> one decompressed tar
   (`<root>/tmp/<hex>.<n>.tar`, as today) -> a new image file
   `<root>/tmp/<hex>.<n>.sqfs` (space for the header and options, then each regular file's

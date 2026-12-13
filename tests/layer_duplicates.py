@@ -84,6 +84,42 @@ def check_holes(writer, work):
     print('PASS zstd zero blocks, partial tails and following data')
 
 
+def check_hardlinks(writer, work):
+    # The target comes first in the tar. One link sorts before it in
+    # the directory table and another follows it in a different directory.
+    tar = work / 'hard.tar'
+    with tarfile.open(tar, 'w', format=tarfile.USTAR_FORMAT) as archive:
+        for directory in ('bin', 'other'):
+            entry = tarfile.TarInfo(directory)
+            entry.type = tarfile.DIRTYPE
+            entry.mode = 0o755
+            archive.addfile(entry)
+        for name in ('bin/tool', 'other/tool'):
+            entry = tarfile.TarInfo(name)
+            entry.size = len(name)
+            archive.addfile(entry, io.BytesIO(name.encode()))
+        for name in ('bin/alias', 'other/z'):
+            entry = tarfile.TarInfo(name)
+            entry.type = tarfile.LNKTYPE
+            entry.linkname = 'bin/tool'
+            archive.addfile(entry)
+    for codec, args in [('default', []), ('lz4', ['--lz4'])]:
+        image = work / f'hard-{codec}.img'
+        reply = subprocess.check_output([writer, *args, tar, image], text=True)
+        assert reply.startswith('OK '), reply
+        root = work / f'out-{codec}'
+        subprocess.run(['unsquashfs', '-processors', '1', '-no-xattrs', '-d',
+                        root, image], stdout=subprocess.DEVNULL, check=True)
+        target = root / 'bin/tool'
+        assert target.read_bytes() == b'bin/tool'
+        assert target.stat().st_nlink == 3
+        assert target.samefile(root / 'bin/alias')
+        assert target.samefile(root / 'other/z')
+        assert (root / 'other/tool').read_bytes() == b'other/tool'
+        assert (root / 'other/tool').stat().st_nlink == 1
+        print(f'PASS {codec} hard links across directory listings')
+
+
 def check_frames(writer, work):
     # The root and each empty file use 32-byte basic inodes. Check the
     # last complete metadata block and a one-inode tail separately.
@@ -107,3 +143,4 @@ if __name__ == '__main__':
         check(Path(sys.argv[1]).resolve(), Path(directory))
         check_holes(Path(sys.argv[1]).resolve(), Path(directory))
         check_frames(Path(sys.argv[1]).resolve(), Path(directory))
+        check_hardlinks(Path(sys.argv[1]).resolve(), Path(directory))

@@ -5,6 +5,12 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+The [shared layer writer](ref/layers-compress.md#inode-table-memory-2026-12-13)
+emits stored block sizes in the first inode pass. Peak writer RSS
+fell from 18.7 to 16.9 MiB across the system layers and from 112.8
+to 98.6 MiB on a 32,000-entry tar. All 28 system layer images matched
+the previous output byte for byte.
+
 The [one-vCPU build with 1 MiB XZ roles](ref/footprint-2026-12-11.md#one-vcpu-with-1-mib-role-blocks-2026-12-13)
 used 234.2 MiB of allocated disk, 971 MiB of physical memory and
 5.356% of one core. Disk fell 46.0% from the original build.
