@@ -493,12 +493,36 @@ Keeping just the five largest descriptors during selection bounds
 the sorted list even for long manifests. Ties keep manifest order.
 The new laws in `laws/layers_pull.bend` are proposed.
 
+### New config with shared layers, 2026-12-13
+
+For a manifest with up to 64 layers and a config advertised at up
+to 64 KiB, the standard mirror now starts or joins the config fetch
+before choosing which layer blobs to prefetch. The mirror keeps one
+plan per active config fill, retaining the repository, layer digests
+and sizes. When the fill ends, a separate task checks the stored
+config and runs the same shared-image probes as for a cache hit.
+A failed fill or invalid config falls back to the usual five largest
+layers. This adds no persistent index or polling timer.
+
+Real GETs proceed independently. A cold pull may start speculative
+layer downloads later by the duration of a config fetch. Custom store
+layouts, larger manifests or configs and a second plan for a busy
+config use the immediate lookup path. Those paths can still download
+a redundant blob and keep it for 72 hours.
+
+In the local TLS registry test, a new manifest referenced an 8 MiB
+base with a nonempty file at its published image path and an 11-byte
+top layer without one. Before an explicit GET, the 352f05c mirror
+requested and cached both blobs. The updated mirror requested only
+the top layer in three runs. An explicit GET then returned the
+complete base with the expected SHA-256. A separate missing config
+still triggered layer prefetch. The fixture exercises the mirror's
+file-presence hint with a placeholder at the image path. It measures
+avoided registry payload and cache contents only. It supplies no
+estimate of cold boot latency or total cluster savings.
+
 ### Left
 
-- Without a usable cached config the mirror still prefetches the usual
-  layers immediately. This includes a new config on a shared base.
-  A redundant blob can then stay for 72 h because only publication
-  lapses it.
 - On a cold pull the blob is still written to the cache's store, linked
   or streamed by the filler, and removed later. Filling straight from
   the registry stream would write it nowhere, at the cost of the

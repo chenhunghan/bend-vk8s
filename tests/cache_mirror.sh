@@ -85,7 +85,8 @@ echo "== stub registry and mirror"
 . tests/stub_registry.sh
 stub_registry "$tmp" "$sport" || exit 1
 pids+=("$stub_pid")
-root="$tmp/store"
+root="$tmp/cache/store"
+mkdir -p "$tmp/cache"
 VK8S_UPSTREAM="https://127.0.0.1:$sport" SSL_CERT_FILE="$tmp/ca.pem" "$tmp/mecho" serve "$root" >"$tmp/mirror.log" 2>&1 &
 pids+=($!)
 up() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
@@ -173,6 +174,54 @@ for _ in $(seq 40); do
 done
 check "and the store keeps it" test "$kept" = 1
 
+echo "== an uncached config with a shared base layer"
+# The 8 MiB base already has a published SquashFS file. The top
+# layer does not. A second manifest has an unavailable config.
+python3 -I - "$tmp" <<'PY'
+import hashlib, json, pathlib, sys
+tmp = pathlib.Path(sys.argv[1])
+def put(name, data, kind):
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    (tmp / "reg" / digest).write_bytes(data)
+    (tmp / name).write_text(digest)
+    return dict(mediaType="application/vnd.oci.image." + kind, digest=digest, size=len(data))
+def manifest(name, config, layers):
+    put(name, json.dumps(dict(schemaVersion=2, config=config, layers=layers)).encode(), "manifest.v1+json")
+base = put("base", bytes(8 * 1024 * 1024), "layer.v1.tar")
+top = put("top", b"unpublished", "layer.v1.tar")
+rootfs = dict(type="layers", diff_ids=[base["digest"], top["digest"]])
+config = put("config", json.dumps(dict(rootfs=rootfs)).encode(), "config.v1+json")
+manifest("image", config, [base, top])
+(tmp / "layers").mkdir()
+(tmp / "layers" / (base["digest"][7:] + ".sqfs")).write_bytes(b"present")
+fallback = put("fallback", b"fallback", "layer.v1.tar")
+manifest("bad", dict(config, digest="sha256:" + "2"*64), [fallback])
+PY
+cached() {
+  local digest
+  digest=$(cat "$tmp/$1")
+  test -s "$root/docker.io/blobs/sha256/${digest:7:2}/${digest#sha256:}"
+}
+await_blob() {
+  for _ in $(seq 50); do
+    if cached "$1"; then return 0; fi
+    sleep 0.1
+  done
+  return 1
+}
+: >"$tmp/reg.log"
+layer=$(cat "$tmp/base")
+get "$base/manifests/$(cat "$tmp/image")" "$tmp/manifest" >/dev/null
+check "new config fetched" await_blob config
+check "unpublished layer prefetched" await_blob top
+get "$base/manifests/$(cat "$tmp/bad")" "$tmp/manifest2" >/dev/null
+check "config failure still prefetches" await_blob fallback
+check "no speculative request for the shared base" test "$(grep -c "/blobs/$layer" "$tmp/reg.log")" = 0
+check "no duplicate stored" test ! -e "$root/docker.io/blobs/sha256/${layer:7:2}/${layer#sha256:}"
+r=$(get "$base/blobs/$layer" "$tmp/requested")
+check "explicit GET still retrieves the shared base" test "$r" = "200 8388608"
+check "explicit GET digest" test "sha256:$(hex "$tmp/requested")" = "$layer"
+
 echo "== a second mirror"
 "$tmp/mecho" serve "$tmp/store2" >"$tmp/mirror2.log" 2>&1
 check "cannot start while the first listens" test "$?" != 0
@@ -189,7 +238,7 @@ check "and the mirror removed it" test ! -e "$root.stop"
 
 echo "== the mirror's log"
 cat "$tmp/mirror.log"
-check "the mirror logs each object it cached (two blobs, a manifest)" test "$(grep -c ' cached (' "$tmp/mirror.log")" = 3
+check "the mirror logs each object it cached (six blobs, three manifests)" test "$(grep -c ' cached (' "$tmp/mirror.log")" = 9
 
 echo "== $fails failed"
 [ "$fails" = 0 ]

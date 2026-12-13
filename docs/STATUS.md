@@ -5,6 +5,12 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+The [image mirror](ref/layers-compress.md#new-config-with-shared-layers-2026-12-13)
+checks newly fetched configs for shared layers before prefetching
+blobs. In a local registry test it avoided an 8 MiB duplicate and
+still served a direct request for the blob. Cold pulls may start
+speculative layer downloads later.
+
 [Snapshot Usage](ref/footprint-2026-12-11.md#snapshot-usage-2026-12-13)
 now validates the chain once when forming the record path. A native
 test of 10,000 lookups used 24.2% less CPU. The latest one-vCPU

@@ -61,7 +61,7 @@ import ../../src/layers/tar.bend as T
 #   fetched and its bytes match its digest, an index's manifest for this
 #   host's platform, or an image's config and biggest layers, are filled
 #   before anyone asks, as if a client had asked and left. A cached
-#   config can suppress a speculative fetch for a published layer.
+#   or newly fetched config can suppress a speculative fetch for a published layer.
 # - A fill: the upstream's answer head goes to every waiting client as
 #   soon as it arrives (containerd gives a mirror 30 s); its body lands in
 #   tmp/<hex>.<n> while OciBlob.fetch hashes it; each follower streams
@@ -97,13 +97,19 @@ type MEv is Type:
   MGone{conn: U32}
   # a connection the acceptor took
   MConn{sock: Socket}
-  # fetch this object before anyone asks (Pull.prefetch.v5)
+  # Fetch before anyone asks. MConfig defers the layer hints until
+  # the mirror has the verified config (Pull.prefetch.v5).
   MPre{digest: String, blob: Bool, repo: String}
+  MConfig{digest: String, repo: String, layers: List<&2, P.Desc>}
+
+# At most one deferred prefetch per active config fill.
+type MPlan is Data:
+  MPlan{repo: String, layers: List<&2, P.Desc>}
 
 # A fill in progress, as the host knows it: its file, the upstream's
 # Content-Type and Content-Length (once its head is in).
 type MFill is Data:
-  MFill{digest: String, tmp: String, media: String, len: String}
+  MFill{digest: String, tmp: String, media: String, len: String, plan: Maybe<&2, MPlan>}
 
 # How much of a fill is on disk, and whether it is committed.
 type MHave is Data:
@@ -393,14 +399,24 @@ def Mir.pre.config(r: BF.BinFile.Res(List<&2, U32>), +d: String, ls: List<&2, P.
     case Done{bs}:
       Mir.pre.layers(ps, P.Pull.pre.cached(d, bs, ls), root, repo, inbox)
 
+def Mir.pre.read_config(+c: MCfg, +inbox: Chan(MEv), +d: String, +repo: String, +ls: List<&2, P.Desc>) -> IO(Unit):
+  do IO<Unit>:
+    r : BF.BinFile.Res(List<&2, U32>) <- BF.BinFile.read_all(Mir.blob_path(c, d), P.Pull.pre.config_max())
+    Mir.pre.config(r, d, ls, P.Pull.pre.layers(ls), MCfg.root(c), repo, inbox)
+
+def Mir.pre.image(defer: Bool, +c: MCfg, +inbox: Chan(MEv), +d: String, +repo: String, ls: List<&2, P.Desc>) -> IO(Unit):
+  match defer:
+    case True{}:
+      Mir.tell(inbox, MConfig{d, repo, P.Pull.pre.pending(ls)})
+    case False{}:
+      do IO<Unit>:
+        Mir.tell(inbox, MPre{d, True{}, repo})
+        Mir.pre.read_config(c, inbox, d, repo, ls)
+
 def Mir.pre.plan(m: P.Man, +c: MCfg, +inbox: Chan(MEv), +repo: String) -> IO(Unit):
   match m:
     case P.MImage{+desc, +ls}:
-      do IO<Unit>:
-        +d : String = P.Desc.digest(desc)
-        r : BF.BinFile.Res(List<&2, U32>) <- BF.BinFile.read_all(Mir.blob_path(c, d), P.Pull.pre.config_max())
-        Mir.tell(inbox, MPre{d, True{}, repo})
-        Mir.pre.config(r, d, ls, P.Pull.pre.layers(ls), MCfg.root(c), repo, inbox)
+      Mir.pre.image(P.Pull.pre.defer(MCfg.root(c), P.Desc.size(desc), ls), c, inbox, P.Desc.digest(desc), repo, ls)
     case other:
       Mir.pre.tell(P.Pull.prefetch.v5(other), repo, inbox)
 
@@ -783,7 +799,7 @@ def Mir.tell.back(m: Maybe<&1, Chan(MMsg)>, msg: MMsg) -> IO(Unit):
 
 def Mir.fdig(f: MFill) -> String:
   match f:
-    case MFill{d, t, m, l}:
+    case MFill{d, t, m, l, plan}:
       d
 
 def Mir.fills.find.pick(hit: Bool, f: MFill, rest: Maybe<&2, MFill>) -> Maybe<&2, MFill>:
@@ -816,10 +832,10 @@ def Mir.fills.drop(fs: List<&2, MFill>, +d: String) -> List<&2, MFill>:
 
 def Mir.fills.head.one(hit: Bool, f: MFill, +len: String, +media: String) -> MFill:
   match hit f:
-    case True{} MFill{d, t, m, l}:
-      MFill{d, t, media, len}
-    case False{} MFill{d, t, m, l}:
-      MFill{d, t, m, l}
+    case True{} MFill{d, t, m, l, plan}:
+      MFill{d, t, media, len, plan}
+    case False{} MFill{d, t, m, l, plan}:
+      MFill{d, t, m, l, plan}
 
 # The upstream's Content-Length and Content-Type, kept with fill d.
 def Mir.fills.head(fs: List<&2, MFill>, +d: String, +len: String, +media: String) -> List<&2, MFill>:
@@ -831,16 +847,25 @@ def Mir.fills.head(fs: List<&2, MFill>, +d: String, +len: String, +media: String
 
 def Mir.send_msg(m: Maybe<&2, MFill>, +len: String) -> MMsg:
   match m:
-    case Some{MFill{d, t, md, l}}:
+    case Some{MFill{d, t, md, l, plan}}:
       MSend{len, t, md}
     case None{}:
       MReply{502, ""}
 
-def Mir.commit.with(m: Maybe<&2, MFill>, +c: MCfg, +d: String, +now: U32) -> IO(Unit):
+# Never send to the main loop's own inbox synchronously. A failed
+# config fill falls back to the original speculative layer list.
+def Mir.pre.resume(plan: Maybe<&2, MPlan>, +c: MCfg, +d: String, +inbox: Chan(MEv)) -> IO(Unit):
+  match plan:
+    case None{}:
+      IO.pure(Unit, Unit{})
+    case Some{MPlan{repo, ls}}:
+      IO.spawn(Unit, Mir.pre.read_config(c, inbox, d, repo, ls))
+
+def Mir.commit.with(+inbox: Chan(MEv), m: Maybe<&2, MFill>, +c: MCfg, +d: String, +now: U32) -> IO(Unit):
   match m:
     case None{}:
       IO.pure(Unit, Unit{})
-    case Some{MFill{x, +t, md, +l}}:
+    case Some{MFill{x, +t, md, +l, plan}}:
       do IO<Unit>:
         +mp : String = Mir.meta_path(c, d)
         +b : String = Mir.blob_path(c, d)
@@ -848,15 +873,17 @@ def Mir.commit.with(m: Maybe<&2, MFill>, +c: MCfg, +d: String, +now: U32) -> IO(
         _ : U.Lu.R(Unit) <- U.Lu.write(t ++ ".meta", S.Store.meta.render(S.Store.meta.new(md, Maybe.default(&2, N.Size, N.Size.read(l), N.Size.zero()), now)))
         _ : U32 <- V.Fs.rename(t ++ ".meta", mp)
         +e : U32 <- V.Fs.rename(t, b)
+        Mir.pre.resume(plan, c, d, inbox)
         Mir.say(c, d ++ Bool.pick(String, U32.is_zero(e), " cached (" ++ l ++ " bytes)", " could not be renamed into the store (errno " ++ U32.show(e) ++ ")"))
 
-def Mir.discard.with(m: Maybe<&2, MFill>, +c: MCfg, +d: String) -> IO(Unit):
+def Mir.discard.with(+inbox: Chan(MEv), m: Maybe<&2, MFill>, +c: MCfg, +d: String) -> IO(Unit):
   match m:
     case None{}:
       IO.pure(Unit, Unit{})
-    case Some{MFill{x, +t, md, l}}:
+    case Some{MFill{x, +t, md, l, plan}}:
       do IO<Unit>:
         _ : U32 <- V.Fs.remove(t)
+        Mir.pre.resume(plan, c, d, inbox)
         Mir.say(c, d ++ " not kept (the upstream did not send it whole, or it did not match its digest)")
 
 # The context of an event's actions: the repository and kind of the
@@ -871,7 +898,7 @@ def Mir.fetch.start(ctx: MCtx, +d: String, es: List<&2, F.Entry>, bs: List<&2, M
       do IO<MSt>:
         +t : String = Mir.tmp_path(c, d, n)
         IO.spawn(Unit, Mir.fetch(c, inbox, d, blob, repo, t))
-        return MSt{es, bs, Con{MFill{d, t, "", ""}, fs}, (n + 1 : U32), sw}
+        return MSt{es, bs, Con{MFill{d, t, "", "", None{}}, fs}, (n + 1 : U32), sw}
 
 def Mir.told(p: Maybe<&1, Chan(MMsg)> & List<&2, MBack>, msg: MMsg, es: List<&2, F.Entry>, fs: List<&2, MFill>, +n: U32, +sw: U32) -> IO(MSt):
   match p:
@@ -898,9 +925,9 @@ def Mir.act(a: F.Act, st: MSt, +ctx: MCtx, +c: MCfg, +inbox: Chan(MEv), +now: U3
     case F.Fetch{+d} MSt{es, bs, fs, +n, sw}:
       Mir.fetch.start(ctx, d, es, bs, fs, n, sw, c, inbox)
     case F.Commit{+d} MSt{es, bs, +fs, n, sw}:
-      IO.bind(Unit, MSt, Mir.commit.with(Mir.fills.find(fs, d), c, d, now), u => IO.pure(MSt, MSt{es, bs, Mir.fills.drop(fs, d), n, S.Store.after_fill(sw, now)}))
+      IO.bind(Unit, MSt, Mir.commit.with(inbox, Mir.fills.find(fs, d), c, d, now), u => IO.pure(MSt, MSt{es, bs, Mir.fills.drop(fs, d), n, S.Store.after_fill(sw, now)}))
     case F.Discard{+d} MSt{es, bs, +fs, n, sw}:
-      IO.bind(Unit, MSt, Mir.discard.with(Mir.fills.find(fs, d), c, d), u => IO.pure(MSt, MSt{es, bs, Mir.fills.drop(fs, d), n, sw}))
+      IO.bind(Unit, MSt, Mir.discard.with(inbox, Mir.fills.find(fs, d), c, d), u => IO.pure(MSt, MSt{es, bs, Mir.fills.drop(fs, d), n, sw}))
 
 def Mir.acts(xs: List<&2, F.Act>, st: MSt, +ctx: MCtx, +c: MCfg, +inbox: Chan(MEv), +now: U32) -> IO(MSt):
   match xs:
@@ -991,6 +1018,24 @@ def Mir.pre.start(p: U32 & MSt, +d: String, +b: Bool, +repo: String, +c: MCfg, +
         there : Maybe<&2, N.Size> <- Mir.size(Mir.blob_path(c, d))
         Mir.step(Mir.add_back(st, id, back), F.Get{id, d, b, Maybe.is_some(&2, N.Size, there), False{}, now}, MCtx{repo, b}, c, inbox, now)
 
+# The config GET and plan attachment run in the same event. If a
+# client already started this fill, join it. A cache hit or a second
+# plan for the same config can use the normal immediate lookup.
+def Mir.pre.attach_to(m: Maybe<&2, MFill>, es: List<&2, F.Entry>, bs: List<&2, MBack>, fs: List<&2, MFill>, n: U32, sw: U32,
+  +d: String, +repo: String, ls: List<&2, P.Desc>, +c: MCfg, +inbox: Chan(MEv)) -> IO(MSt):
+  match m:
+    case Some{MFill{x, t, md, l, None{}}}:
+      IO.pure(MSt, MSt{es, bs, Con{MFill{x, t, md, l, Some{MPlan{repo, ls}}}, Mir.fills.drop(fs, d)}, n, sw})
+    case _:
+      do IO<MSt>:
+        IO.spawn(Unit, Mir.pre.read_config(c, inbox, d, repo, ls))
+        return MSt{es, bs, fs, n, sw}
+
+def Mir.pre.attach(st: MSt, +d: String, +repo: String, +ls: List<&2, P.Desc>, +c: MCfg, +inbox: Chan(MEv)) -> IO(MSt):
+  match st:
+    case MSt{es, bs, +fs, n, sw}:
+      Mir.pre.attach_to(Mir.fills.find(fs, d), es, bs, fs, n, sw, d, repo, ls, c, inbox)
+
 # The events
 # ----------
 
@@ -1019,6 +1064,10 @@ def Mir.ev(ev: MEv, st: MSt, +c: MCfg, +inbox: Chan(MEv), +now: U32) -> IO(MSt):
       Mir.step(Mir.drop_back(st, k), F.Gone{k}, MCtx{"", False{}}, c, inbox, now)
     case MConn{sock}:
       Mir.conn.start(Mir.next(st), sock, c, inbox)
+    case MConfig{+d, +repo, ls}:
+      do IO<MSt>:
+        st2 : MSt <- Mir.pre.start(Mir.next(st), d, True{}, repo, c, inbox, now)
+        Mir.pre.attach(st2, d, repo, ls, c, inbox)
     case MPre{+d, +b, +repo}:
       Mir.pre.start(Mir.next(st), d, b, repo, c, inbox, now)
 

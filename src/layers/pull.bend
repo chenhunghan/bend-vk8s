@@ -582,6 +582,23 @@ def Pull.pre.skip(m: Maybe<&2, N.Size>) -> Bool:
 def Pull.pre.config_max() -> U32:
   65536
 
+# Bound the descriptors held until a config fill finishes. Only the
+# standard mirror layout can use a sibling layer store. Oversized
+# configs cannot be verified by the bounded prefetch reader.
+def Pull.pre.defer(store: String, size: N.Size, ls: List<&2, Desc>) -> Bool:
+  String.ends_with(store, "/cache/store")
+    && Bool.not(N.Size.is_lt(N.Size.of(Pull.pre.config_max()), size))
+    && Nat.is_ge(64n, List.length(&2, Desc, ls))
+
+# Prefetch uses only the validated blob digest and its size. Do not
+# retain arbitrary media type strings while waiting for the config.
+def Pull.pre.pending(ls: List<&2, Desc>) -> List<&2, Desc>:
+  match ls:
+    case Nil{}:
+      Nil{}
+    case Con{Desc{m, d, n}, t}:
+      Con{Desc{"", d, n}, Pull.pre.pending(t)}
+
 def Pull.pre.from(ds: Maybe<&2, List<&2, String>>, ls: List<&2, Desc>) -> List<&2, Fill>:
   match ds:
     case None{}:

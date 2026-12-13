@@ -64,8 +64,23 @@ def X.probe(+root: String, digest: String, d: String) -> String:
   +ls : List<&2, P.Desc> = [P.Desc{"m", "blob-a", N.Size.of(10)}, P.Desc{"m", "blob-b", N.Size.of(20)}]
   Maybe.default(&2, String, P.Pull.pre.image(root, P.Pull.pre.cached(digest, X.config(), ls), d), "fetch")
 
+def X.layers(n: Nat) -> List<&2, P.Desc>:
+  match n:
+    case 0n:
+      Nil{}
+    case 1n+t:
+      Con{P.Desc{"media", "blob", N.Size.of(1)}, X.layers(t)}
+
+def X.plan(root: String, bytes: N.Size, count: Nat) -> String:
+  Bool.pick(String, P.Pull.pre.defer(root, bytes, X.layers(count)), "defer", "immediate")
+
 def main() -> IO(Unit):
   do IO<Unit>:
+    check("bounded config plan", X.plan("/v/cache/store", N.Size.of(65536), 64n), "defer")
+    check("oversized config", X.plan("/v/cache/store", N.Size.of(65537), 1n), "immediate")
+    check("large config high word", X.plan("/v/cache/store", N.Size{1, 0}, 1n), "immediate")
+    check("large manifest", X.plan("/v/cache/store", N.Size.of(1024), 65n), "immediate")
+    check("custom mirror", X.plan("/tmp/store", N.Size.of(1024), 1n), "immediate")
     +config : String = "sha256:6f5fcae9f4a651e48063d7612aefe1f88780d090c996cd92ad75d50f692f4ce2"
     check("base image probe", X.probe("/v/cache/store", config, "blob-a"), "/v/layers/a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e.sqfs")
     check("second image probe includes parent", X.probe("/v/cache/store", config, "blob-b"), "/v/layers/346b0db932528b3bef9d4ffefd66a9b502b0f4590ef26a74d8a8d8ed0a78cdae.sqfs")
