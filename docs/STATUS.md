@@ -14,6 +14,10 @@ settings now skip the API server watch cache. This reduced idle CPU
 but roughly doubled latency for lists of 300 ConfigMaps. Guest and VMM
 pins are unchanged. All three metrics remain above target.
 
+On fresh macOS installs, [filesystem compression](ref/production-footprint.md#fresh-macos-asset-installs-after-the-last-complete-measurement)
+saved 3,188 KiB across the pinned initramfs and OpenSSL libraries on
+APFS. This installer-only measurement is separate from the live figures.
+
 The [LAN storage change](ref/production-footprint.md#lan-buffer-storage)
 reduced the signed host from 5,420 to 5,036 KiB. The cluster started
 successfully but a memory guard ended the trial before a full sample.

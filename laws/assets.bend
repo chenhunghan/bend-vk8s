@@ -201,3 +201,13 @@ law assets.unsplit.local:
   {A.Assets.unsplit(["node", "gvisor"], [], False{}) == ["node", "gvisor"] : +List<String>}
 law assets.not_in:
   {A.Assets.not_in(["etcd", "gvisor"], ["node", "control-plane", "gvisor"]) == ["etcd"] : +List<String>}
+
+# Proposed: compact the plain boot files and leave sparse disks alone.
+law assets.compact.initramfs:
+  {A.Assets.compressible("vk8s.cpio") == True{} : Bool}
+law assets.compact.ssl:
+  {A.Assets.compressible("libssl.3.dylib") == True{} : Bool}
+law assets.compact.crypto:
+  {A.Assets.compressible("libcrypto.3.dylib") == True{} : Bool}
+law assets.compact.sparse:
+  {A.Assets.compress_sh("data.img") == "" : String}

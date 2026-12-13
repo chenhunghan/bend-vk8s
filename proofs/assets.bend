@@ -190,3 +190,15 @@ def L.assets.unsplit.local():
 
 def L.assets.not_in():
   {==}
+
+def L.assets.compact.initramfs():
+  {==}
+
+def L.assets.compact.ssl():
+  {==}
+
+def L.assets.compact.crypto():
+  {==}
+
+def L.assets.compact.sparse():
+  {==}

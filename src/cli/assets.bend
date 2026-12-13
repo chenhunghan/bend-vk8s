@@ -39,6 +39,21 @@ def Assets.fetch_one(+base: String, +ver: String, f: AssetFile) -> String:
 def Assets.sha256_check() -> String:
   "if command -v shasum >/dev/null 2>&1; then shasum -a 256 -c -s; else sha256sum -c --status; fi"
 
+# Only these release members are plain files worth compressing. The
+# kernel and SquashFS images are compressed already. Copying the sparse
+# data template as an ordinary file could allocate its entire capacity.
+def Assets.compressible(+member: String) -> Bool:
+  String.eq(member, "vk8s.cpio") || String.eq(member, "libssl.3.dylib") || String.eq(member, "libcrypto.3.dylib")
+
+# Work inside the private staging directory after verification. APFS
+# clones keep the source layout, so ask ditto for a fresh copy. A host
+# without filesystem compression can keep the verified original.
+def Assets.compress_sh(+member: String) -> String:
+  Bool.pick(String, Assets.compressible(member),
+    "if [ -x /usr/bin/ditto ] && [ \"$(uname -s)\" = Darwin ]; then src=\"$t\"/" ++ P.Plan.sh_quote(member)
+      ++ "; dst=\"$t/.compressed\"; /usr/bin/ditto --noclone --hfsCompression \"$src\" \"$dst\" 2>/dev/null"
+      ++ " && /usr/bin/cmp -s \"$src\" \"$dst\" && mv -f \"$dst\" \"$src\" || rm -f \"$dst\"; fi; ", "")
+
 # One archive, strictly (security review F7): downloaded into this run's
 # own staging directory, checked against its SHA-256, then listed: it must
 # hold exactly one regular file, named as the archive without ".tgz",
@@ -53,6 +68,7 @@ def Assets.fetch_one_strict(+base: String, +ver: String, f: AssetFile) -> String
         ++ "; l=$(tar -tvzf \"$t/" ++ name ++ "\") && [ \"$(printf '%s\\n' \"$l\" | wc -l | tr -d ' ')\" = 1 ] && case \"$l\" in -*\" " ++ member ++ "\") ;; *) false ;; esac"
         ++ " || { echo " ++ P.Plan.sh_quote("vk8s: " ++ name ++ ": unexpected archive members") ++ " >&2; rm -rf \"$t\"; exit 1; }"
         ++ "; tar -xzSf \"$t/" ++ name ++ "\" -C \"$t\" " ++ P.Plan.sh_quote(member) ++ " && rm -f \"$t/" ++ name ++ "\" || { rm -rf \"$t\"; exit 1; }; "
+        ++ Assets.compress_sh(member)
 
 def Assets.fetch_all(+base: String, +ver: String, fs: List<&2, AssetFile>) -> String:
   match fs:

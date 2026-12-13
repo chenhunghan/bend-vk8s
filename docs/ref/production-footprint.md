@@ -708,6 +708,38 @@ constant section shrank by 86,832 bytes and code grew by 84 bytes.
 These measurements exclude linking, signing, guest compression and
 VM startup. A new guest release is required for the guest change.
 
+## Fresh macOS asset installs after the last complete measurement
+
+The default release installer now asks macOS to compress three files
+after archive verification and extraction. The existing shell installer
+uses ditto because Bend has no filesystem compression effect.
+It compares each copy with
+the original before publishing it. Existing installs stay untouched.
+No flag is needed. Sparse disks and compressed images bypass this step.
+
+On APFS, the generated installers used the pinned ARM64 release archives
+from v1.36.6-0c159773 over a local file URL. Four runs per case alternated
+the order of the normal installer and a control with ditto unavailable.
+All runs gave the same allocated sizes in KiB.
+
+| File | Control | Default |
+| --- | ---: | ---: |
+| vk8s.cpio | 1,328 | 804 |
+| libcrypto.3.dylib | 4,584 | 2,376 |
+| libssl.3.dylib | 864 | 408 |
+| Total | 6,776 | 3,588 |
+
+Installing these three files saved 3,188 KiB at a one-time cost of
+125 ms more CPU time on average (151 to 276 ms). Mean elapsed time
+rose from 257 to 356 ms without network transfer. Memory-mapped bytes
+matched the originals, both library signatures passed strict verification,
+and loading libssl and creating a TLS context succeeded. This test
+measured only installation. The complete cluster figures above remain
+those measured at 82c372d.
+
+Run `python3 tests/asset_compression.py` for offline checks with synthetic
+archives, including failed compression and mismatched output.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run
