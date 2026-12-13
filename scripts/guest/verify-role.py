@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read back regular files and check top-level command links before install."""
+"""Read back regular files and check command links at every depth before install."""
 import os
 from pathlib import Path
 import subprocess
@@ -9,14 +9,13 @@ import sys
 def verify(image, root, entry):
     source = root / entry
     if source.is_symlink():
-        if len(entry.parts) == 1:
-            tool = os.environ.get("UNSQUASHFS", "unsquashfs")
-            listing = subprocess.check_output(
-                [tool, "-processors", "1", "-mem", "8M", "-no-wildcards", "-lln", image, entry],
-                text=True)
-            suffix = f" squashfs-root/{entry} -> {os.readlink(source)}"
-            if not any(line.startswith("l") and line.endswith(suffix) for line in listing.splitlines()):
-                raise SystemExit(f"{image}: wrong symlink for {entry}")
+        tool = os.environ.get("UNSQUASHFS", "unsquashfs")
+        listing = subprocess.check_output(
+            [tool, "-processors", "1", "-mem", "8M", "-no-wildcards", "-lln", image, entry],
+            text=True)
+        suffix = f" squashfs-root/{entry} -> {os.readlink(source)}"
+        if not any(line.startswith("l") and line.endswith(suffix) for line in listing.splitlines()):
+            raise SystemExit(f"{image}: wrong symlink for {entry}")
         return
     if source.is_dir():
         for name in sorted(os.listdir(source)):

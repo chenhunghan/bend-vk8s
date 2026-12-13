@@ -75,12 +75,12 @@ def Multi.adapt(+text: String, i: U32) -> String:
 
 # Emit the role's closed dispatch table into the Go main package. No
 # argument from the cluster is interpreted as a package or source name.
-def Multi.imports(names: +List<String>, +i: U32) -> String:
+def Multi.imports(+root: String, names: +List<String>, +i: U32) -> String:
   match names:
     case Nil{}:
       ""
     case Con{h, t}:
-      "\"k8s.io/kubernetes/cmd/vk8s-multicall/" ++ Multi.entry(i) ++ "\"\n" ++ Multi.imports(t, (i + 1 : U32))
+      "\"" ++ root ++ "/" ++ Multi.entry(i) ++ "\"\n" ++ Multi.imports(root, t, (i + 1 : U32))
 
 def Multi.cases(names: +List<String>, +i: U32) -> String:
   match names:
@@ -105,7 +105,7 @@ def Multi.paired(node: Bool) -> String:
 
 def Multi.launcher(+node: Bool) -> String:
   +names = Multi.commands(node)
-  imports cases = Multi.imports(names, 0) Multi.cases(names, 0)
+  imports cases = Multi.imports("k8s.io/kubernetes/cmd/vk8s-multicall", names, 0) Multi.cases(names, 0)
   "package main\nimport (\n\"os\"\n\"path/filepath\"\n" ++ imports
     ++ ")\n" ++ Multi.controllers(node) ++ "func main(){\n" ++ Multi.paired(node)
     ++ "switch filepath.Base(os.Args[0]) {\n" ++ cases

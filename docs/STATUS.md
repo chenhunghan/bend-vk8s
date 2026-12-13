@@ -24,6 +24,12 @@ packaging change preserved a ConfigMap in both
 directions. The published downloads remain unchanged. Cross-version
 upgrades and full conformance remain unverified.
 
+The [ARM64 CNI build](ref/kube-multicall.md#sharing-the-cni-plugins)
+combines four plugins into one executable by default for the matching
+v1.36.6 inputs. The Zig 0.17.1 node image shrank from 49,368 to
+46,992 KiB. The guest copies 8.26 MiB less executable data to tmpfs.
+The effect on host RAM and CPU remains unmeasured.
+
 The new [shared controller process](ref/kube-multicall.md#shared-controller-process-on-arm64)
 combines the controller manager and scheduler on a matching standalone
 guest with their default arguments. A local comparison used 86.0 MiB

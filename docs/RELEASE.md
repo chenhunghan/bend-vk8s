@@ -59,6 +59,13 @@ listed in its go.mod and go.sum. Check the source, original executable
 and per-toolchain hashes in `src/guest/kine.bend` when changing the
 bundle. Record the exact Zig version for reproducibility.
 
+The same ARM64 builds also fetch the pinned CNI plugins source from
+GitHub codeload for the matching stripped v1.9.1 binaries. On updates,
+review the source revision, file list, original hashes and combined
+executable hash in `src/guest/cni.bend`. Verify all four command names,
+pod networking, DNS and host port reuse on a fresh node. See the
+[CNI build checks](ref/kube-multicall.md#sharing-the-cni-plugins).
+
 When refreshing Kine, review the watch handler against the pinned file
 hash. With Go 1.26.10, run `tests/kine_watch.sh /path/to/kine.tgz -race`
 on the source archive. This tests the same generated handler that ships

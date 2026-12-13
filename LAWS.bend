@@ -73,4 +73,5 @@ import ./laws/upgrade.bend as Laws_upgrade
 import ./laws/ports.bend as Laws_ports
 import ./laws/multicall.bend as Laws_multicall
 import ./laws/controllers.bend as Laws_controllers
+import ./laws/cni.bend as Laws_cni
 import ./laws/kine.bend as Laws_kine

@@ -1,4 +1,5 @@
 import Base
+import ../src/guest/cni.bend as C
 import ../src/guest/kine.bend as K
 import ../src/guest/multicall.bend as M
 
@@ -260,6 +261,89 @@ def MC.pinned(skip: Bool, node: Bool, cache: String, work: String, +hash: String
         hit : Bool <- MC.exists(bin)
         MC.prepare(hit, work, node, bin, hash)
 
+def MC.cni.files(files: +List<String>, +folder: String, +dest: String, +i: U32, first: Bool) -> IO(Unit):
+  match files:
+    case Nil{}:
+      IO.pure(Unit, Unit{})
+    case Con{+name, rest}:
+      do IO<Unit>:
+        body : String <- MC.run("cat", [folder ++ "/" ++ name])
+        +entry : String = C.Cni.adapt(body, i, first)
+        MC.check(Bool.not(String.is_empty(entry)), "review changed CNI source " ++ name)
+        MC.write(dest ++ "/" ++ name, entry)
+        MC.cni.files(rest, folder, dest, i, False{})
+
+def MC.cni.entries(names: +List<String>, +src: String, +i: U32) -> IO(Unit):
+  match names:
+    case Nil{}:
+      IO.pure(Unit, Unit{})
+    case Con{+name, rest}:
+      do IO<Unit>:
+        +dest : String = src ++ "/" ++ M.Multi.entry(i)
+        _ : String <- MC.run("mkdir", [dest])
+        MC.cni.files(C.Cni.files(name), src ++ "/plugins/" ++ C.Cni.folder(name), dest, i, True{})
+        MC.cni.entries(rest, src, (i + 1 : U32))
+
+def MC.cni.build(+work: String, exe: String) -> IO(Unit):
+  do IO<Unit>:
+    +archive : String = work ++ "/cni.tgz"
+    +src : String = work ++ "/plugins-" ++ C.Cni.commit()
+    _ : String <- MC.run("curl", ["-fsSL", "--retry", "3", "-o", archive,
+      "https://codeload.github.com/containernetworking/plugins/tar.gz/" ++ C.Cni.commit()])
+    MC.verify(archive, C.Cni.source_hash(), archive)
+    _ : String <- MC.run("tar", ["-xzf", archive, "-C", work])
+    MC.cni.entries(C.Cni.commands(), src, 0)
+    MC.write(src ++ "/main.go", C.Cni.launcher())
+    env : +List<String> <- MC.compiler(work)
+    _ : String <- MC.run("env", C.Cni.build(env, src, exe))
+    IO.pure(Unit, Unit{})
+
+def MC.cni.prepare(hit: Bool, +work: String, +bin: String, +dir: String) -> IO(Unit):
+  match hit:
+    case True{}:
+      MC.stage(C.Cni.commands(), bin, dir, C.Cni.output())
+    case False{}:
+      do IO<Unit>:
+        +exe : String = work ++ "/cni.exe"
+        MC.cni.build(work, exe)
+        MC.stage(C.Cni.commands(), exe, dir, C.Cni.output())
+        _ : String <- MC.run("mv", [exe, bin])
+        IO.pure(Unit, Unit{})
+
+def MC.cni.known(names: +List<String>, +dir: String) -> IO(Bool):
+  match names:
+    case Nil{}:
+      IO.pure(Bool, True{})
+    case Con{+name, t}:
+      do IO<Bool>:
+        hash : String <- MC.hash(dir ++ "/" ++ name)
+        rest : Bool <- MC.cni.known(t, dir)
+        return String.starts_with(hash, C.Cni.input(name) ++ " ") && rest
+
+def MC.cni.stage(known: Bool, +work: String, cache: String) -> IO(Unit):
+  match known:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
+      do IO<Unit>:
+        +dir : String = work ++ "/bin/node/cni"
+        +bin : String = cache ++ "/cni-arm64-" ++ C.Cni.output()
+        hit : Bool <- MC.exists(bin)
+        MC.cni.prepare(hit, work, bin, dir ++ "/bin")
+        MC.write(dir ++ "/vk8s-shared-v1", "bridge\n")
+
+def MC.cni.check(complete: Bool, +root: String, work: String, cache: String) -> IO(Unit):
+  match complete:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
+      do IO<Unit>:
+        links : String <- MC.run("find", [root, "-type", "l", "-print"])
+        top : String <- MC.run("env", ["LC_ALL=C", "ls", "-1A", root])
+        files : String <- MC.run("env", ["LC_ALL=C", "ls", "-1A", root ++ "/bin"])
+        known : Bool <- MC.cni.known(C.Cni.commands(), root ++ "/bin")
+        MC.cni.stage(known && String.is_empty(links) && C.Cni.exact(top, files), work, cache)
+
 def MC.guest(ok: Bool, +inputs: String, +cache: String, +work: String) -> IO(Unit):
   match ok:
     case False{}:
@@ -279,6 +363,8 @@ def MC.guest(ok: Bool, +inputs: String, +cache: String, +work: String) -> IO(Uni
         node : Bool <- MC.all(M.Multi.commands(True{}), inputs)
         +worker : String = M.Multi.node_hash(zig)
         MC.pinned(Bool.not(node) || String.is_empty(worker), True{}, cache, work, worker)
+        cni : Bool <- MC.all(C.Cni.commands(), inputs ++ "/cni/bin")
+        MC.cni.check(cni && Bool.not(String.is_empty(worker)), inputs ++ "/cni", work, cache)
 
 def MC.probe(+dir: String, +name: String, args: +List<String>, +expected: String) -> IO(Unit):
   do IO<Unit>:

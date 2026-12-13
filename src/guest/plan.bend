@@ -1058,11 +1058,15 @@ def Plan.cache() -> +List<Step>:
       Plan.bb(["sh", "-c", "echo ok > " ++ Plan.host_dir() ++ "/ready"]),
       Log{"vk8s: image cache ready"} ]))))))
 
+# Preserve relative links in the verified bundle on writable tmpfs.
+def Plan.install_cni() -> Step:
+  Plan.bb(["sh", "-c", "mkdir -p /opt/cni/bin /etc/cni/net.d /var/lib/cni /etc/kubernetes/manifests && if [ -f /var/lib/vcluster/bin/cni/vk8s-shared-v1 ]; then cp -a /var/lib/vcluster/bin/cni/bin/* /opt/cni/bin/; else cp /var/lib/vcluster/bin/cni/bin/* /opt/cni/bin/; fi"])
+
 def Plan.runtime() -> +List<Step>:
   List.append(&2, Step, Plan.mirror_steps(Plan.mirrors()),
   [ Write{"/etc/containerd/config.toml", Plan.containerd_config.v2()},
     Write{"/etc/containerd/runsc.toml", Plan.runsc_toml()},
-    Plan.bb(["sh", "-c", "mkdir -p /opt/cni/bin /etc/cni/net.d /var/lib/cni /etc/kubernetes/manifests && cp /var/lib/vcluster/bin/cni/bin/* /opt/cni/bin/"]),
+    Plan.install_cni(),
     Daemon{"containerd", Plan.bin() ++ "/containerd", ["--config", "/etc/containerd/config.toml"]},
     WaitFile{"/run/containerd/containerd.sock", 30000},
     Run{Plan.bin() ++ "/ctr", ["--address", "/run/containerd/containerd.sock", "-n", "k8s.io", "images", "import", Plan.bin() ++ "/pause-image.tar"]},
@@ -1090,7 +1094,7 @@ def Plan.runtime.v2() -> +List<Step>:
   List.append(&2, Step,
     [ Write{"/etc/containerd/config.toml", Plan.containerd_config.v2()},
       Write{"/etc/containerd/runsc.toml", Plan.runsc_toml()},
-      Plan.bb(["sh", "-c", "mkdir -p /opt/cni/bin /etc/cni/net.d /var/lib/cni /etc/kubernetes/manifests && cp /var/lib/vcluster/bin/cni/bin/* /opt/cni/bin/"]),
+      Plan.install_cni(),
       Daemon{"containerd", Plan.bin() ++ "/containerd", ["--config", "/etc/containerd/config.toml"]},
       WaitFile{"/run/containerd/containerd.sock", 30000} ],
     Plan.imports.v2()))

@@ -43,7 +43,7 @@ A fresh deployment rolled out after each operation. The guest also
 passed pod IPv4 and DNS, watch replay and a 300-ConfigMap workload.
 Another boot with `--v=2` in scheduler extraArgs started separate PIDs
 and wrote a scheduler log. That boot also passed the workload checks.
-The clean Zig 0.17.1 build produced a 27,868 KiB control-plane disk
+Before the CNI change the clean Zig 0.17.1 build produced a 27,868 KiB control-plane disk
 and a 49,368 KiB node disk. These images are local release candidates.
 
 ### Isolating the process change
@@ -82,6 +82,47 @@ order, starting two minutes after rollout. Shared batches took 2.756,
 0.793 s. Both alternated between slow and fast batches. This leaves the
 write latency effect uncertain. Before those repeat workloads, the pair
 used 84.7 MiB PSS versus 111.8 MiB for separate services.
+
+## Sharing the CNI plugins
+
+The ARM64 v1.36.6 node build checks the four stripped v1.9.1 plugin
+hashes, directory contents and supported Zig version before replacing
+any plugin. A custom build, extra entry, symlink or missing plugin keeps
+the original directory. Flannel can still install its own plugin later.
+
+`src/guest/cni.bend` defines the inputs, Go entry points, launcher
+and build flags. `host/multicall.bend` fetches the pinned
+`containernetworking/plugins` archive, checks its SHA-256, writes fresh
+packages inside the extracted tree and runs Go 1.26.10 with the vendored
+dependencies. Each invocation selects an upstream entry point by its
+command name. The binary includes the bridge plugin's thread lock
+during initialization. Each plugin call still has its own process.
+
+The packer verifies the executable digest on both fresh builds and
+cache hits. It writes one executable named `bridge`, three relative
+links and the marker `cni/vk8s-shared-v1`. The image verifier checks
+nested link targets. On a marked disk both guest startup plans preserve
+the links when copying to writable tmpfs. With older disks the copy
+still follows links.
+
+The executable payload falls from 12,719,680 to 4,063,394 bytes.
+With just the CNI directory and the ARM64 XZ 1 MiB block settings,
+the SquashFS image falls from 3,448 to 1,072 KiB. A fresh Zig 0.17.1
+build of the full node disk fell by the same 2,376 KiB, from 49,368
+to 46,992 KiB. The two clean plugin builds matched byte for byte.
+
+A compatibility boot paired the new guest and node disk with the earlier
+local control-plane disk on macOS ARM64. Two successive pods requested
+the same TCP host port (31877), received distinct IPv4 addresses and
+resolved the Kubernetes service. A read-only mount of /opt/cni/bin
+showed the three relative links and the separate Flannel binary. All
+four commands answered CNI_COMMAND=VERSION and printed the matching
+plugin name and v1.9.1 when invoked without a command. This test
+covered host port allocation and reuse. It did not send traffic to the port.
+
+The size measurements cover files. Guest page cache, tmpfs metadata and host memory reclamation
+also affect the physical footprint. The plugins exit after each request,
+so combining them does not remove any idle Go runtimes.
 
 ## Original multicall layout on ARM64
 

@@ -267,6 +267,53 @@ esac
     sha.unlink()
     print("PASS custom Kine preservation and per-toolchain cache verification")
 
+    network = work / "network"
+    plugins = network / "cni/bin"
+    plugins.mkdir(parents=True)
+    for name in ("bridge", "host-local", "loopback", "portmap"):
+        (plugins / name).write_text(name)
+    pack_network = [guest / "mksets.sh", network, out, config["VERSION"]]
+    subprocess.run(pack_network, env=env, check=True)
+    role = out / "node.img"
+    for plugin in plugins.iterdir():
+        assert subprocess.check_output(["unsquashfs", "-processors", "1", "-cat",
+                                        role, plugin.relative_to(network)]) == plugin.read_bytes()
+    # Simulate the pinned inputs to exercise the verified cache path offline.
+    sha.write_text("""#!/bin/sh
+case "$3" in
+  */bin/bridge) digest=be7b685275cfea7b073b66e34e2352b1674a07e7c50cd28515d7712adfa4831b;;
+  */bin/host-local) digest=12891c124ae2327907151db5fe96b72151d1639cd5394c48c18c9eba9d61df20;;
+  */bin/loopback) digest=55daf20bda8cb674cf52eb7da3991b4800f26aa039ac3646683ba1c8762bc546;;
+  */bin/portmap) digest=d984cfd1a42483e230f57cd74c62db33204f042fa6eabfdd611c6f08496a4bf9;;
+  *) digest=bad;;
+esac
+echo "$digest  $3"
+""")
+    sha.chmod(0o755)
+    bad = cache / "cni-arm64-bbc712106aff0dd1a997f108b626f865800556a9c91832d08cf14d54cc8bba37"
+    bad.write_bytes(b"corrupt")
+    previous = role.read_bytes()
+    failed = subprocess.run(pack_network, env=env, capture_output=True)
+    assert failed.returncode and bad.name.encode() in failed.stderr, failed.stderr
+    assert role.read_bytes() == previous
+    extra = plugins / ".custom"
+    extra.write_bytes(b"custom")
+    subprocess.run(pack_network, env=env, check=True)
+    assert subprocess.check_output(["unsquashfs", "-processors", "1", "-cat",
+                                    role, "cni/bin/.custom"]) == b"custom"
+    extra.unlink()
+    alias = plugins / "loopback"
+    alias.unlink()
+    alias.symlink_to("bridge")
+    subprocess.run(pack_network, env=env, check=True)
+    alias.unlink()
+    alias.symlink_to("portmap")
+    failed = subprocess.run(["python3", guest / "verify-role.py", role, network, "cni"],
+                            capture_output=True)
+    assert failed.returncode and b"wrong symlink" in failed.stderr
+    sha.unlink()
+    print("PASS custom CNI preservation, cache rejection and nested link verification")
+
     links = work / "commands"
     links.mkdir()
     main, *aliases = config["COMMANDS"]
