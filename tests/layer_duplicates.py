@@ -73,8 +73,9 @@ def check_holes(writer, work):
         assert reply.startswith('OK '), reply
         with image.open('rb') as f:
             header = f.read(96)
-        if struct.unpack_from('<H', header, 20)[0] != 6:
-            print('SKIP zstd holes (libzstd unavailable)')
+        codec = {4: 'xz', 6: 'zstd'}.get(struct.unpack_from('<H', header, 20)[0])
+        if not codec:
+            print('SKIP sparse blocks (LZ4 fallback)')
             return
         offsets.append(struct.unpack_from('<Q', header, 64)[0])
         for path, _, contents in entries:
@@ -82,7 +83,7 @@ def check_holes(writer, work):
                                            '-cat', image, path])
             assert got == contents, path
     assert offsets[0] == offsets[1], offsets
-    print('PASS zstd zero blocks, partial tails and following data')
+    print('PASS', codec, 'zero blocks, partial tails and following data')
 
 
 def check_hardlinks(writer, work):
@@ -148,6 +149,16 @@ def check_compression(writer, work):
     else:
         assert dense == normal
     assert encode('fallback', None, '--lz4') == encode('forced', 'dense', '--lz4')
+    xz = encode('xz', 'xz-arm64')
+    if struct.unpack_from('<H', xz, 20)[0] == 4:
+        # First block starts after the superblock. The header names
+        # XZ with CRC32, which the Linux kernel decoder understands.
+        assert xz[96:104] == b'\xfd7zXZ\x00\x00\x01'
+        print('PASS ARM64 XZ streams and multi-block decode')
+    else:
+        assert xz == normal
+        print('PASS missing ARM64 XZ support falls back to default')
+    assert encode('forced-xz', 'xz-arm64', '--lz4') == encode('lz4-default', None, '--lz4')
     print('PASS layer compression selection, decode and LZ4 fallback')
 
 

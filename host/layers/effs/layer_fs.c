@@ -97,11 +97,11 @@ typedef struct {
   u64   dat;   // where in dst
   u64   at;    // its offset
   u64   len;   // bytes to copy, or the most to read
-  u32   level; // Zstd compression level
-  u32   kind;  // LayerFs.make's kind or the zstd block size
+  u32   level; // Zstd compression level, zero for ARM64 XZ
+  u32   kind;  // LayerFs.make's kind or the compression block size
   char* path;  // dst, path, from
   u64   np;
-  char* arg;   // make's bytes, rename's to, or the zstd block words
+  char* arg;   // make's bytes, rename's to, or compressed block words
   u64   na;
   u64   got;   // bytes read
   char* buf;
@@ -420,8 +420,8 @@ Term lfs_equal_run(Env e, Term* f, IoWork* w) {
 }
 #endif
 
-// LayerFs.zstd_blocks. Bend has no libzstd effect for file ranges. Keep
-// bulk data on the IO worker, returning just the same words as Zip.blocks.
+// LayerFs.compressed_blocks keeps bulk data on the IO worker.
+// Only the block words return to Bend, as with Zip.blocks.
 // Probe once per process, before choosing a codec for the entire image.
 #include <dlfcn.h>
 #include <pthread.h>
@@ -458,8 +458,49 @@ Term lfs_zstd_ready_run(Env e, Term* f, IoWork* w) {
 }
 #endif
 
-#ifdef CID(LayerFs.zstd_blocks)
-static void lfs_zstd_call(IoWork* w) {
+// liblzma 5.4+ provides a filter parser. Use its public lzma_filter
+// layout and let the library allocate all version-specific option structs.
+// Each chain has room for LZMA_FILTERS_MAX filters and a terminator.
+typedef struct { uint64_t id; void* options; } LfsFilter;
+static __attribute__((unused)) pthread_once_t lfs_xz_once = PTHREAD_ONCE_INIT;
+static const char* (*lfs_parse)(const char*, int*, LfsFilter*, uint32_t, const void*);
+static void (*lfs_filters_free)(LfsFilter*, const void*);
+static int (*lfs_encode)(LfsFilter*, int, const void*, const uint8_t*, size_t,
+                         uint8_t*, size_t*, size_t);
+static int lfs_chain(LfsFilter* filters) {
+  return !lfs_parse("arm64 lzma2:preset=1,dict=128KiB", NULL, filters, 0, NULL);
+}
+static __attribute__((unused)) void lfs_load_xz(void) {
+#ifdef __APPLE__
+  const char* names[] = {"/opt/homebrew/lib/liblzma.5.dylib", "/usr/local/lib/liblzma.5.dylib", NULL};
+#else
+  const char* names[] = {"liblzma.so.5", NULL};
+#endif
+  for (int i = 0; names[i]; ++i) {
+    void* h = dlopen(names[i], RTLD_LOCAL | RTLD_LAZY);
+    if (!h) continue;
+    lfs_parse = dlsym(h, "lzma_str_to_filters");
+    lfs_filters_free = dlsym(h, "lzma_filters_free");
+    lfs_encode = dlsym(h, "lzma_stream_buffer_encode");
+    LfsFilter filters[5];
+    if (lfs_parse && lfs_filters_free && lfs_encode && lfs_chain(filters)) {
+      lfs_filters_free(filters, NULL);
+      return;
+    }
+    lfs_encode = NULL;
+    dlclose(h);
+  }
+}
+
+#ifdef CID(LayerFs.xz_ready)
+Term lfs_xz_ready_run(Env e, Term* f, IoWork* w) {
+  pthread_once(&lfs_xz_once, lfs_load_xz);
+  return (Term)(lfs_encode != NULL);
+}
+#endif
+
+#ifdef CID(LayerFs.compressed_blocks)
+static void lfs_blocks_call(IoWork* w) {
   LfsJob* j = (LfsJob*)w->data;
   size_t block = j->kind;
   size_t cap = j->len < block ? j->len : block;
@@ -470,11 +511,15 @@ static void lfs_zstd_call(IoWork* w) {
     j->code = ENOMEM;
     return;
   }
-  // One workspace per multi-block file, owned by this worker only.
-  // compressCCtx starts an independent frame each time. A reader can
-  // still decompress any block without touching earlier data.
+  // Reuse a Zstd context or XZ filter chain for this file on one
+  // worker. Both encoders start an independent stream for each block.
   LfsZstdCtx* ctx = NULL;
-  if (j->len > block && lfs_create_ctx && lfs_free_ctx && lfs_compress_ctx) {
+  LfsFilter filters[5];
+  if (!j->level && !lfs_chain(filters)) {
+    j->code = ENOTSUP;
+    return;
+  }
+  if (j->level && j->len > block && lfs_create_ctx && lfs_free_ctx && lfs_compress_ctx) {
     ctx = lfs_create_ctx();
   }
   while (j->len) {
@@ -496,9 +541,19 @@ static void lfs_zstd_call(IoWork* w) {
     } else {
       // A non-shrinking frame or an error (including destination too
       // small) leaves the original bytes intact. Store those verbatim.
-      const int level = (int)j->level;
-      size_t z = ctx ? lfs_compress_ctx(ctx, j->buf + cap, n, j->buf, n, level)
-                     : lfs_compress(j->buf + cap, n, j->buf, n, level);
+      size_t z;
+      if (!j->level) {
+        // Linux's XZ Embedded decoder accepts CRC32 (LZMA_CHECK_CRC32).
+        // One self-contained stream per block, just like sqfstar.
+        z = 0;
+        int ret = lfs_encode(filters, 1, NULL, (const uint8_t*)j->buf, n,
+                             (uint8_t*)j->buf + cap, &z, n);
+        if (ret) z = n;
+      } else {
+        const int level = (int)j->level;
+        z = ctx ? lfs_compress_ctx(ctx, j->buf + cap, n, j->buf, n, level)
+                : lfs_compress(j->buf + cap, n, j->buf, n, level);
+      }
       int raw = z >= n;
       size_t len = raw ? n : z;
       j->code = lfs_pwrite_all(j->dst, j->buf + (raw ? 0 : cap), len, j->dat);
@@ -510,10 +565,11 @@ static void lfs_zstd_call(IoWork* w) {
     j->len -= n;
   }
 done:
+  if (!j->level) lfs_filters_free(filters, NULL);
   if (ctx) lfs_free_ctx(ctx);
 }
 
-static Term lfs_zstd_pack(Env e, IoWork* w) {
+static Term lfs_blocks_pack(Env e, IoWork* w) {
   LfsJob* j = (LfsJob*)w->data;
   Term words = term_pak(CID(Nil), 0);
   if (!j->code) {
@@ -525,7 +581,7 @@ static Term lfs_zstd_pack(Env e, IoWork* w) {
   return out;
 }
 
-Term lfs_zstd_run(Env e, Term* f, IoWork* w) {
+Term lfs_blocks_run(Env e, Term* f, IoWork* w) {
   LfsJob* j = lfs_job();
   w->data = (char*)j;
   j->file = (int)io_hand_v(f[0]);
@@ -535,12 +591,15 @@ Term lfs_zstd_run(Env e, Term* f, IoWork* w) {
   j->dst = (int)io_hand_v(f[5]);
   j->dat = (u32)f[6];
   j->level = (u32)f[7];
-  pthread_once(&lfs_once, lfs_load_zstd);
-  if (!lfs_compress || j->kind < 4096 || j->kind > LFS_BUF || j->at > INT64_MAX - j->len) {
-    j->code = lfs_compress ? EINVAL : ENOTSUP;
-    return lfs_zstd_pack(e, w);
+  if (j->level) pthread_once(&lfs_once, lfs_load_zstd);
+  else pthread_once(&lfs_xz_once, lfs_load_xz);
+  int ready = j->level ? lfs_compress != NULL : lfs_encode != NULL;
+  if (!ready || j->kind < 4096 || j->kind > LFS_BUF ||
+      (!j->level && j->kind != 131072) || j->at > INT64_MAX - j->len) {
+    j->code = ready ? EINVAL : ENOTSUP;
+    return lfs_blocks_pack(e, w);
   }
-  return io_work(w, lfs_zstd_call, lfs_zstd_pack);
+  return io_work(w, lfs_blocks_call, lfs_blocks_pack);
 }
 #endif
 
@@ -1013,8 +1072,11 @@ static void __attribute__((constructor)) lfs_use(void) {
 #ifdef CID(LayerFs.zstd_ready)
   io_eff(CID(LayerFs.zstd_ready), lfs_zstd_ready_run);
 #endif
-#ifdef CID(LayerFs.zstd_blocks)
-  io_eff(CID(LayerFs.zstd_blocks), lfs_zstd_run);
+#ifdef CID(LayerFs.xz_ready)
+  io_eff(CID(LayerFs.xz_ready), lfs_xz_ready_run);
+#endif
+#ifdef CID(LayerFs.compressed_blocks)
+  io_eff(CID(LayerFs.compressed_blocks), lfs_blocks_run);
 #endif
 #ifdef CID(LayerFs.read)
   io_eff(CID(LayerFs.read), lfs_read_run);

@@ -1380,3 +1380,38 @@ At 4 KiB less than 0.04% of the raw input repeated outside zero
 blocks. An index for sharing these aligned chunks would have very
 little to recover. This check says nothing about sequences at
 different offsets or savings from a shared executable.
+
+## ARM64 XZ shared layers, 2026-12-13
+
+Two sequential cold boots used the same signed macOS arm64 host
+built with local bend-vmm 6c88a1d and the same guest assets as the
+one-vCPU, 1 MiB role block trial. Each ran alone with a fresh home,
+1,536 MiB of guest RAM, GOMAXPROCS=1, SQLite, the watch cache off
+and idle sleep disabled. We ran XZ first. We set
+`VK8S_LAYER_COMPRESSION=xz-arm64` for that run only. The 28
+SquashFS superblocks all named XZ in that home and Zstd in the
+control home. The host binary occupied 6,336 KiB in both runs.
+
+| Metric | Default Zstd 4 | ARM64 XZ |
+| --- | ---: | ---: |
+| Create through CoreDNS rollout and pod listing | 35 s | 41 s |
+| Layer store allocated | 83,680 KiB | 66,488 KiB |
+| Total allocated | 234.1 MiB | 217.4 MiB |
+| Physical memory | 973 MiB | 958 MiB |
+| CPU as a share of one core | 5.680% | 5.936% |
+| Median of three batches of ten pod lists | 0.270 s | 0.276 s |
+
+We waited two minutes after rollout and measured ten awake minutes.
+Both runs passed readiness, all 30 pod lists, new pod IPv4 and DNS
+and shared snapshot Usage. The three system pods had zero restarts.
+Cleanup left no test processes.
+
+These single samples show the disk saving. The CPU and memory
+differences need repeated runs to establish a trend. The XZ result
+used 49.9% less disk, 28.1% less physical memory and 37.9% less CPU
+than the original baseline. The baseline had twice the CPUs and
+512 MiB more configured RAM. The node and control-plane disks alone
+still exceed the 86.8 MiB total target.
+
+See [writer measurements and kernel requirements](layers-compress.md#arm64-xz-layers)
+before enabling this for a shared home.

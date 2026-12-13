@@ -5,6 +5,13 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+[ARM64 XZ shared layers](ref/footprint-2026-12-11.md#arm64-xz-shared-layers-2026-12-13)
+reduced allocated disk from 234.1 to 217.4 MiB on the one-vCPU
+profile. The cold boot through CoreDNS rollout took 41 seconds
+versus 35. This requires an XZ-capable ARM64 kernel and an explicit
+[`VK8S_LAYER_COMPRESSION=xz-arm64` request](ref/layers-compress.md#arm64-xz-layers).
+The writer still defaults to Zstd level 4 when available.
+
 [Go heap growth trials](ref/footprint-2026-12-11.md#go-heap-growth-trials-2026-12-13)
 kept the one-vCPU host and role disks fixed. GOGC=25 saved 17 MiB
 of host memory while CPU rose from 5.356% to 6.023% of one core.

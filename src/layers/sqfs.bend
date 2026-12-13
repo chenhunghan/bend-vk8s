@@ -31,7 +31,7 @@ import ./tar.bend as T
 # starts at (p / 8192) * 8194 in it: every inode reference and directory
 # position is known before any byte is written.
 #
-# Sqfs.compressed stores zstd blocks starting at 96 or lz4 blocks after
+# Sqfs.encoded stores zstd or XZ blocks starting at 96 or lz4 blocks after
 # its required options at 106. Each regular file's block list holds the
 # words the compressor answered. Metadata stays raw (compressing it
 # saves 0.3%). See docs/ref/layers-compress.md.
@@ -1011,11 +1011,45 @@ def Sqfs.img.end(has: Bool, +xbytes: +List<U32>, +after: U32) -> U32:
 def Sqfs.zstd() -> U32:
   6
 
+# XZ_COMPRESSION. With the default block-sized dictionary, the
+# decoder needs no options record. The ARM64 filter is in each stream.
+def Sqfs.xz() -> U32:
+  4
+
+type Encoding is Data:
+  EncLz4{}
+  EncZstd{level: U32}
+  EncXz{}
+
+def Sqfs.request_xz(mode: String) -> Bool:
+  String.eq(mode, "xz-arm64")
+
+def Sqfs.encoding(xz: Bool, zstd: Bool, mode: String) -> Encoding:
+  match xz zstd:
+    case True{} _:
+      EncXz{}
+    case False{} True{}:
+      EncZstd{Sqfs.zstd_level(True{}, mode)}
+    case False{} False{}:
+      EncLz4{}
+
+def Sqfs.codec(enc: Encoding) -> U32:
+  match enc:
+    case EncXz{}:
+      Sqfs.xz()
+    case EncZstd{level}:
+      Sqfs.zstd()
+    case EncLz4{}:
+      Sqfs.lz4()
+
 def Sqfs.data_start(zstd: Bool) -> U32:
   Bool.pick(U32, zstd, 96, Sqfs.data_z())
 
+def Sqfs.encoding_start(enc: Encoding) -> U32:
+  Sqfs.data_start(Bool.not(U32.is_eq(Sqfs.codec(enc), Sqfs.lz4())))
+
 def Sqfs.codec_flags(+codec: U32, +has: Bool) -> U32:
-  Bool.pick(U32, U32.is_eq(codec, Sqfs.zstd()), U32.sub(Sqfs.flags(has), 2),
+  Bool.pick(U32, Bool.or(U32.is_eq(codec, Sqfs.zstd()), U32.is_eq(codec, Sqfs.xz())), U32.sub(Sqfs.flags(has), 2),
     Bool.pick(U32, U32.is_eq(codec, Sqfs.lz4()), Sqfs.flags_z(has), Sqfs.flags(has)))
 
 # The super block's compression ID and the block words by file offset.
@@ -1123,9 +1157,11 @@ def Sqfs.z.puts(ps: List<&2, Zput>) -> List<&2, Put>:
       Con{Put{e, st}, Sqfs.z.puts(t)}
 
 # Select once for the image. All files share the same compression ID.
+def Sqfs.encoded(enc: Encoding, +puts: List<&2, Zput>, +e0: U32) -> Img:
+  Sqfs.image.of(Sqfs.sort(Sqfs.nds(Sqfs.z.puts(puts))), Zc{Sqfs.codec(enc), Sqfs.z.wm(puts, Map.new(&2, List<&2, U32>))}, e0)
+
 def Sqfs.compressed(zstd: Bool, +puts: List<&2, Zput>, +e0: U32) -> Img:
-  +codec = Bool.pick(U32, zstd, Sqfs.zstd(), Sqfs.lz4())
-  Sqfs.image.of(Sqfs.sort(Sqfs.nds(Sqfs.z.puts(puts))), Zc{codec, Sqfs.z.wm(puts, Map.new(&2, List<&2, U32>))}, e0)
+  Sqfs.encoded(Sqfs.encoding(False{}, zstd, ""), puts, e0)
 
 def Sqfs.image_z(puts: List<&2, Zput>, +e0: U32) -> Img:
   Sqfs.compressed(False{}, puts, e0)

@@ -1,5 +1,52 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## ARM64 XZ layers
+
+Set `VK8S_LAYER_COMPRESSION=xz-arm64` before starting the layer
+service or running a standalone fill. Use it only when **every reader
+of the store** has SquashFS XZ and the ARM64 BCJ filter in its kernel.
+We tested the Alpine arm64 guest. The writer cannot detect the
+kernel features of other machines sharing the store.
+
+The host dynamically loads liblzma with the filter parser and ARM64
+encoder. On macOS it checks Homebrew under /opt/homebrew and
+/usr/local. On Linux it looks for liblzma.so.5. If the library or
+filter is unavailable, the writer uses the ordinary Zstd or LZ4
+path. Inspect `unsquashfs -s` on a newly filled image to confirm
+which compressor was selected. Each 128 KiB block uses a separate XZ
+stream with the ARM64 filter, LZMA2 preset 1, a 128 KiB dictionary
+and CRC32. Blocks that do not shrink remain raw.
+
+The setting affects only new shared images. A running service keeps
+its environment. Unsetting the variable for a new service leaves
+existing XZ images in place until normal garbage collection. Use a
+separate home when testing with kernels that lack the decoder.
+
+### ARM64 XZ measurements, 2026-12-13
+
+We alternated four pairs of offline writes with the native
+`tests/layer_image.bend` executable, clang -O1, one Bend thread,
+liblzma 5.8.5 and 28 system layer tars. Times are medians for the
+whole set, excluding downloads and decompression. CPU covers the
+child writer processes. Elapsed time sums the individual writes.
+
+| Mode | Image bytes | Writer CPU | Elapsed |
+| --- | ---: | ---: | ---: |
+| Default, Zstd 4 | 85,573,632 | 1.399 s | 1.085 s |
+| xz-arm64 | 67,395,584 | 5.950 s | 5.642 s |
+
+Every offline image matched the corresponding live image byte for
+byte in all four pairs. We compared the SHA-256 of each decoded
+`unsquashfs -pf` stream with the previous Zstd store. Contents and
+metadata matched for all 28 layers in both modes. We also built the
+writer with missing library paths to exercise automatic fallback.
+
+The 21.2% reduction in layer bytes comes with more than four times
+the writer CPU. This exceeds the cold-fill budget in docs/GOAL.md
+section 11. Keep the default for routine pulls. See the
+[live VM comparison](footprint-2026-12-11.md#arm64-xz-shared-layers-2026-12-13)
+for the effect on allocated disk and startup time.
+
 ## Dense compression for new layers
 
 Set `VK8S_LAYER_COMPRESSION=dense` in the environment of the process
@@ -8,8 +55,8 @@ or running `vk8s layers fill IMAGE`. A running service keeps its own
 environment. The setting affects new fills only. Existing layers stay
 readable and are reused. It leaves the base and role disks unchanged.
 
-With libzstd, the writer uses level 15 for `dense` and level 4 for
-all other values, including an unset variable. Without libzstd both
+With libzstd, the writer uses level 15 for `dense` and level 4 by
+default, including for unknown values. Without libzstd both
 modes use built-in LZ4. Blocks remain independently readable at 128 KiB.
 
 Four paired runs on macOS arm64 alternated which mode went first.
@@ -175,7 +222,7 @@ tests/layers_sqfs.sh.
 
 The first zstd writer used level 1 for new layers when libzstd was
 available on the host. The released Zip.blocks supports only LZ4.
-LayerFs.zstd_blocks in host/layers/effs/layer_fs.c calls the native
+LayerFs.compressed_blocks in host/layers/effs/layer_fs.c calls the native
 compressor directly on file ranges. This keeps 128 KiB blocks off the
 Bend heap, with one result word per block. The source tar offset is
 64-bit. A short read fails the fill. If a frame does not fit in the

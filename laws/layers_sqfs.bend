@@ -210,3 +210,11 @@ law layers_sqfs.extent_small:
 law layers_sqfs.codec_fallback:
   for mode: String
   {Q.Sqfs.zstd_level(False{}, mode) == Q.Sqfs.zstd_level(False{}, "") : U32}
+
+# Proposed: XZ and Zstd use the same block start and compression flags.
+law layers_sqfs.xz_start:
+  {Q.Sqfs.len(layers_sqfs.fx.sb(Q.Sqfs.encoded(Q.EncXz{}, [], Q.Sqfs.encoding_start(Q.EncXz{}))))
+    == Q.Sqfs.data_start(True{}) : U32}
+law layers_sqfs.xz_flags:
+  for +has: Bool
+  {Q.Sqfs.codec_flags(Q.Sqfs.xz(), has) == Q.Sqfs.codec_flags(Q.Sqfs.zstd(), has) : U32}

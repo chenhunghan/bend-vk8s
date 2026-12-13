@@ -21,17 +21,19 @@ refilled it every run) overloaded that agent and hung the Mac twice
   of the layer's tar, written by the host filler. The filler picks one
   compressor per image. With libzstd it uses level 4 by default or
   [level 15 for dense fills](layers-compress.md#dense-compression-for-new-layers).
-  Without libzstd it uses bend-kube-runtime's built-in lz4. Each 128 KiB block is independent.
+  Without libzstd it uses bend-kube-runtime's built-in lz4. On compatible
+  ARM64 deployments, [XZ](layers-compress.md#arm64-xz-layers) is an opt-in
+  alternative to both. Each 128 KiB block is independent.
   An incompressible block stays raw (bit 24 in its size word). The
   tables also stay raw (bit 15 in the metadata header). Compressing
-  those saved only 0.3%. The file-to-file effects `LayerFs.zstd_blocks`
+  those saved only 0.3%. The file-to-file effects `LayerFs.compressed_blocks`
   and `Zip.blocks` return only the block words. The store can mix these
   formats and old raw images (compression id 1, flag NOD) until normal
   garbage collection removes them.
 - Format: Linux v6.12 fs/squashfs/squashfs_fs.h (super block, inodes,
   directory headers and entries, id table, xattr tables) and xattr.h.
-  The block size is 128 KiB (block_log 17). Zstd (compression id 6) needs no
-  options and its data starts at 96. For lz4 the super block names lz4
+  The block size is 128 KiB (block_log 17). Zstd (id 6) and XZ
+  (id 4) both start at byte 96 without compression options. For lz4 the super block names lz4
   (compression id 5) and sets COMP_OPT: the kernel refuses an lz4 image
   without the compressor's options, 10 bytes after the super block, so
   the data starts at 106.

@@ -148,3 +148,9 @@ def L.layers_sqfs.extent_small(p):
 
 def L.layers_sqfs.codec_fallback(mode):
   {==}
+
+def L.layers_sqfs.xz_start():
+  {==}
+
+def L.layers_sqfs.xz_flags(has):
+  {==}
