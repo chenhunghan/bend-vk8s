@@ -5,6 +5,10 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+The [layer metadata writer](ref/footprint-2026-12-11.md#layer-metadata-writer-2026-12-13)
+used 12% less CPU to pack 32,000 entries. The 28 system layers showed
+less than 1% change in CPU time and produced byte-identical images.
+
 In [two cold boots on December 13](ref/footprint-2026-12-11.md#service-cpu-affinity-2026-12-13),
 `VK8S_PIN_SERVICES=1` reduced idle CPU from 7.520% to 6.460% of one
 core with `VK8S_GOMAXPROCS=1` in both runs. The pinned run ended at

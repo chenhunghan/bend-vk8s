@@ -182,10 +182,10 @@ def Sqfs.ref_hi(p: U32) -> U32:
 def Sqfs.ref_lo(+p: U32) -> U32:
   U32.or(U32.shln(Sqfs.at_block(p), 16n), Sqfs.at_offset(p))
 
-def Sqfs.frame.head(+bs: +List<U32>) -> +List<U32>:
-  Sqfs.le16(U32.or(Sqfs.meta_raw(), U32.from_nat(Nat.min(List.length(&2, U32, bs), 8192n))))
+def Sqfs.frame.head(left: Nat) -> +List<U32>:
+  Sqfs.le16(U32.or(Sqfs.meta_raw(), U32.from_nat(Nat.min(left, 8192n))))
 
-def Sqfs.frame.go(fuel: Nat, +bs: +List<U32>) -> List<&2, +List<U32>>:
+def Sqfs.frame.go(fuel: Nat, +left: Nat, +bs: +List<U32>) -> List<&2, +List<U32>>:
   match fuel:
     case 0n:
       Nil{}
@@ -194,13 +194,15 @@ def Sqfs.frame.go(fuel: Nat, +bs: +List<U32>) -> List<&2, +List<U32>>:
         case Nil{}:
           Nil{}
         case Con{h, t}:
-          Con{List.append(&2, U32, Sqfs.frame.head(Con{h, t}), List.take(&2, U32, Con{h, t}, 8192n)),
-            Sqfs.frame.go(f, List.drop(&2, U32, Con{h, t}, 8192n))}
+          Con{List.append(&2, U32, Sqfs.frame.head(left), List.take(&2, U32, Con{h, t}, 8192n)),
+            Sqfs.frame.go(f, Nat.sub(left, 8192n), List.drop(&2, U32, Con{h, t}, 8192n))}
 
 # A table's bytes as uncompressed metadata blocks: each 8192 bytes (the
 # last fewer) after a le16 header of its length | 0x8000.
 def Sqfs.frame(+bs: +List<U32>) -> +List<U32>:
-  Sqfs.cat(Sqfs.frame.go(Nat.add(Nat.div(List.length(&2, U32, bs), 8192n), 1n), bs))
+  # Count once. Recounting the suffix at every header is quadratic.
+  +n : Nat = List.length(&2, U32, bs)
+  Sqfs.cat(Sqfs.frame.go(Nat.add(Nat.div(n, 8192n), 1n), n, bs))
 
 # Nodes
 # -----
@@ -808,10 +810,17 @@ def Sqfs.ib.code(+b: Ib) -> U32:
 def Sqfs.ib.tail(+b: Ib) -> +List<U32>:
   match b:
     case Ib{+code, e, x, n, lp, ls, pa, st, sz, l, r}:
-      Bool.pick(+List<U32>, U32.is_eq(code, 1), Sqfs.ib.dir(b),
-        Bool.pick(+List<U32>, U32.is_eq(code, 2), Sqfs.ib.reg(b),
-          Bool.pick(+List<U32>, U32.is_eq(code, 3), Sqfs.ib.sym(b),
-            Bool.pick(+List<U32>, U32.is_eq(code, 6), Sqfs.ib.ipc(b), Sqfs.ib.dev(b)))))
+      match code:
+        case 1:
+          Sqfs.ib.dir(b)
+        case 2:
+          Sqfs.ib.reg(b)
+        case 3:
+          Sqfs.ib.sym(b)
+        case 6:
+          Sqfs.ib.ipc(b)
+        case _:
+          Sqfs.ib.dev(b)
 
 # The inode pass: what it looks up, the id and xattr tables, the inode
 # table so far (reversed chunks), and the number of inodes.
@@ -981,17 +990,15 @@ def Sqfs.words(ws: List<&2, U32>) -> +List<U32>:
 # A regular file's inode with its block list (its last bytes) replaced
 # by ws; no words leave it as it is.
 def Sqfs.reword(+inode: +List<U32>, +ws: List<&2, U32>) -> +List<U32>:
-  +n : U32 = (4 * U32.from_nat(List.length(&2, U32, ws)) : U32)
-  List.append(&2, U32, List.take(&2, U32, inode, U32.to_nat((Sqfs.len(inode) - n : U32))), Sqfs.words(ws))
+  match ws:
+    case Nil{}:
+      inode
+    case Con{h, t}:
+      +n : U32 = (4 * U32.from_nat(List.length(&2, U32, ws)) : U32)
+      List.append(&2, U32, List.take(&2, U32, inode, U32.to_nat((Sqfs.len(inode) - n : U32))), Sqfs.words(ws))
 
 def Sqfs.z.name(+start: U32) -> String:
   "s" ++ U32.show(start)
-
-# The key of a node's words: only a regular file with data has any.
-def Sqfs.z.key(+n: Nd) -> String:
-  match n:
-    case Nd{k, p, pa, nm, h, t, m, u, g, r, mt, xs, l, +s, +st}:
-      Bool.pick(String, Bool.and(U32.is_eq(Sqfs.code(t), Sqfs.t_reg()), U32.is_gt(s, 0)), Sqfs.z.name(st), "")
 
 def Sqfs.z.put(r: Map<&2, List<&2, U32>> & List<&2, U32>, +inode: +List<U32>, acc: List<&2, +List<U32>>) ->
   Map<&2, List<&2, U32>> & List<&2, +List<U32>>:
@@ -999,11 +1006,22 @@ def Sqfs.z.put(r: Map<&2, List<&2, U32>> & List<&2, U32>, +inode: +List<U32>, ac
     case (wm, +ws):
       (wm, Con{Sqfs.reword(inode, ws), acc})
 
-def Sqfs.z.one(s: Map<&2, List<&2, U32>> & List<&2, +List<U32>>, +n: Nd, +inode: +List<U32>) ->
+# Only nonempty regular files have block words keyed by their start.
+def Sqfs.z.lookup(s: Map<&2, List<&2, U32>> & List<&2, +List<U32>>, data: Bool, +start: U32, +inode: +List<U32>) ->
   Map<&2, List<&2, U32>> & List<&2, +List<U32>>:
   match s:
     case (wm, acc):
-      Sqfs.z.put(Map.get(List<&2, U32>, Nil{}, wm, Sqfs.z.key(n)), inode, acc)
+      match data:
+        case False{}:
+          (wm, Con{inode, acc})
+        case True{}:
+          Sqfs.z.put(Map.get(List<&2, U32>, Nil{}, wm, Sqfs.z.name(start)), inode, acc)
+
+def Sqfs.z.one(s: Map<&2, List<&2, U32>> & List<&2, +List<U32>>, +n: Nd, +inode: +List<U32>) ->
+  Map<&2, List<&2, U32>> & List<&2, +List<U32>>:
+  match n:
+    case Nd{k, p, pa, nm, h, t, m, u, g, r, mt, xs, l, +size, +st}:
+      Sqfs.z.lookup(s, Bool.and(U32.is_eq(Sqfs.code(t), Sqfs.t_reg()), U32.is_gt(size, 0)), st, inode)
 
 # Each inode (ns and inodes in the same order) with its words: the
 # inodes, reversed.

@@ -488,7 +488,7 @@ static void lfs_zstd_call(IoWork* w) {
       pos += r;
     }
     // A zero block word is a SquashFS hole. Store the first block
-    // even for an all-zero file: Sqfs.z.key uses each nonempty file's
+    // even for an all-zero file: Sqfs.z.lookup uses each nonempty file's
     // starting offset to look up its words.
     if (j->got && !j->buf[0] && !memcmp(j->buf, j->buf + 1, n - 1)) {
       ((u32*)j->arg)[j->got++] = 0;

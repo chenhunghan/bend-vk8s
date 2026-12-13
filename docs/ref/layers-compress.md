@@ -3,7 +3,7 @@
 ## Zero blocks and zstd workspace reuse, 2026-12-12
 
 The zstd writer stores the first block of each nonempty file so that
-the offset used by `Sqfs.z.key` remains unique except for shared data.
+the offset used by `Sqfs.z.lookup` remains unique except for shared data.
 For each subsequent all-zero block, including a partial tail, it emits
 a zero block word and skips compression and the write. Multi-block files
 reuse one zstd workspace on their IO worker. Each block remains an

@@ -981,3 +981,30 @@ The normal guest build still uses Zstd. Select the smaller XZ block
 size with `VK8S_ROLE_COMPRESSION=xz-64k` during the guest build.
 Raising Zstd from level 19 to 22 in an offline trial saved only
 4 KiB per disk, so the Zstd level stays at 19.
+
+## Layer metadata writer, 2026-12-13
+
+The SquashFS writer counts the bytes in each metadata table once and
+subtracts 8192 after each full block. Previously it recounted the
+remaining suffix for every block header. It also builds just the selected
+inode layout and skips block-list lookups for empty files and other
+inode types without data.
+
+These are isolated macOS arm64 measurements of the native
+`tests/layer_image.bend` writer against e1a98fc. Both used Clang
+`-O1`, one Bend thread and the default Zstd path. Each pair alternated
+which binary ran first. CPU is median child user plus system time.
+For the system layers each sample sums 28 processes and takes the
+largest child peak RSS. The table reports the median of those peaks.
+
+| Input | Pairs | CPU before → after (s) | Peak RSS before → after (MiB) | Output bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 28 distinct v1.36.6 system layers | 8 | 1.361 → 1.353 | 18.05 → 18.05 | 87,093,248 |
+| 32,000-entry tar | 5 | 2.696 → 2.372 | 112.77 → 112.78 | 1,609,728 |
+
+The synthetic USTAR archive contains 8,000 directories named d0 through
+d7999, each followed by an empty file named empty, a file f with 100
+lowercase x bytes and a symlink link pointing to f. Every image matched
+the previous writer byte for byte. The large fixture used 12% less CPU.
+The system layers showed little change. These measurements cover image
+creation only and give no evidence of lower steady-state VM usage.

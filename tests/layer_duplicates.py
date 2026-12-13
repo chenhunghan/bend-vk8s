@@ -1,4 +1,4 @@
-"""Check layer data sharing on either host without mounts or a VM.
+"""Check layer data sharing and metadata framing on either host without mounts or a VM.
 
 Pass the native tests/layer_image.bend binary. Requires unsquashfs.
 """
@@ -84,7 +84,26 @@ def check_holes(writer, work):
     print('PASS zstd zero blocks, partial tails and following data')
 
 
+def check_frames(writer, work):
+    # The root and each empty file use 32-byte basic inodes. Check the
+    # last complete metadata block and a one-inode tail separately.
+    for count in (511, 512):
+        tar = work / f'empty-{count}.tar'
+        image = work / f'empty-{count}.img'
+        fixture(tar, [(f'f{i}', 0o644, b'') for i in range(count)])
+        reply = subprocess.check_output([writer, tar, image], text=True)
+        assert reply.strip() == f'OK 0 {count + 1}', reply
+        data = image.read_bytes()
+        pos, end = struct.unpack_from('<QQ', data, 64)
+        for size in ([8192, 8192] if count == 511 else [8192, 8192, 32]):
+            assert struct.unpack_from('<H', data, pos)[0] == (0x8000 | size)
+            pos += 2 + size
+        assert pos == end, (pos, end)
+    print('PASS exact metadata blocks and a partial final block')
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as directory:
         check(Path(sys.argv[1]).resolve(), Path(directory))
         check_holes(Path(sys.argv[1]).resolve(), Path(directory))
+        check_frames(Path(sys.argv[1]).resolve(), Path(directory))
