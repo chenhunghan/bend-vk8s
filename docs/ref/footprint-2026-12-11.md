@@ -1193,3 +1193,72 @@ resolved the Kubernetes service. For a committed shared chain
 starting with 09d44280, `ctr snapshots --snapshotter bend usage -b`
 reported zero bytes and nine inodes, matching the store record.
 The API remained ready and cleanup left no test processes.
+
+## One vCPU with 1 MiB role blocks, 2026-12-13
+
+We rebuilt the macOS arm64 host at d966711 with the new mirror and
+local bend-vmm 48ea405. We reused the guest executable, base disk,
+initramfs, kernel and data template from the snapshot Usage trial.
+We switched the node and control-plane disks to the existing 1 MiB
+XZ builds. We compared the directory and file listings, ignoring
+directory lengths, and the SHA-256 of every decoded regular file
+against the 64 KiB XZ pair. All matched.
+
+The following settings select the build variants. The local build
+also ran the installed Bend compiler under Node to limit memory use
+and used the split guest compilation described above. The standard
+build scripts compile the guest as one unit.
+
+| Setting | Value |
+| --- | --- |
+| VK8S_SMALL_BUILD | 1 |
+| VK8S_LOCAL_VMM | ../bend-vmm |
+| VK8S_BASE_COMPRESSION | xz |
+| VK8S_ROLE_COMPRESSION | xz-1m |
+| SQFSTAR_PROCESSORS | 1 |
+
+The live run used one fresh VM, one vCPU, 1536 MiB RAM, Kubernetes
+v1.36.6, SQLite, VK8S_GOMAXPROCS=1, VK8S_IDLE_SLEEP=0 and
+`docs/examples/low-idle-cpu.yaml`. CoreDNS rolled out in 37 seconds.
+After two minutes to settle, we measured ten awake minutes.
+
+| Metric | Original build | Prior 64 KiB trial | This trial | Reduction from original |
+| --- | ---: | ---: | ---: | ---: |
+| Host physical memory | 1,332 MiB | 948 MiB | 971 MiB | 27.1% |
+| CPU as a share of one core | 9.555% | 5.188% | 5.356% | 43.9% |
+| Allocated disk | 433.9 MiB | 255.5 MiB | 234.2 MiB | 46.0% |
+
+The isolated home used 104,040 KiB and the executable and attached
+assets used 135,760 KiB. Of these, the two role disks used 107,716
+KiB (105.2 MiB), still above the entire 86.8 MiB disk target.
+The original VM had twice the CPUs and 512 MiB more configured RAM.
+The two one-vCPU trials changed the host and the block size together.
+They cannot isolate the effect of the VMM or mirror changes.
+
+Three batches of ten pod lists took 0.311, 0.275 and 0.272 seconds.
+The API was ready, all three system pods showed zero restarts,
+and a new pod obtained IPv4 and resolved the Kubernetes service.
+A shared snapshot reported zero bytes and nine inodes, matching its
+record. Cleanup left no test processes.
+
+### Host RAM remaps
+
+On macOS the VMM periodically remaps pages written by the host to
+remove a duplicate memory charge. If the balloon already replaced
+those pages, 48ea405 clears the corresponding marks. A failed
+replacement preserves the marks. A subsequent write sets them again.
+
+An offline arm64 harness used real mmap and mach_vm_remap calls
+with the hypervisor map and unmap calls stubbed. In each of 100
+rounds it wrote 256 alternate 16 KiB pages of an 8 MiB buffer,
+replaced a subset and ran the cleanup. Median process CPU times
+over nine alternating pairs include writes, replacements and cleanup.
+
+| Fraction replaced | Remaps per round before → after | 61be8f9 ms | 48ea405 ms |
+| --- | ---: | ---: | ---: |
+| None | 256 → 256 | 32.236 | 32.559 |
+| One quarter | 256 → 192 | 38.274 | 34.106 |
+| All | 256 → 0 | 51.507 | 40.654 |
+
+The harness uses separated pages. Contiguous pages can share a remap.
+The live trial did not measure how often replacement preceded cleanup.

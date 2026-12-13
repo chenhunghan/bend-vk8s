@@ -5,6 +5,13 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 ## Footprint work since 75863d7
 
+The [one-vCPU build with 1 MiB XZ roles](ref/footprint-2026-12-11.md#one-vcpu-with-1-mib-role-blocks-2026-12-13)
+used 234.2 MiB of allocated disk, 971 MiB of physical memory and
+5.356% of one core. Disk fell 46.0% from the original build.
+Memory and CPU were higher than in the previous 64 KiB block trial.
+This run includes local bend-vmm 48ea405, which skips redundant macOS
+remaps after the balloon returns host-written pages.
+
 The [image mirror](ref/layers-compress.md#new-config-with-shared-layers-2026-12-13)
 checks newly fetched configs for shared layers before prefetching
 blobs. In a local registry test it avoided an 8 MiB duplicate and
@@ -13,8 +20,8 @@ speculative layer downloads later.
 
 [Snapshot Usage](ref/footprint-2026-12-11.md#snapshot-usage-2026-12-13)
 now validates the chain once when forming the record path. A native
-test of 10,000 lookups used 24.2% less CPU. The latest one-vCPU
-trial measured 948 MiB of host memory, 5.188% of one core and
+test of 10,000 lookups used 24.2% less CPU. The 64 KiB XZ
+role trial measured 948 MiB of host memory, 5.188% of one core and
 255.5 MiB allocated. Only disk improved over the previous one-vCPU
 trial with the watch cache off. Several build settings changed.
 
@@ -142,7 +149,8 @@ For development builds, set `VK8S_LOCAL_VMM=../bend-vmm` with
 VMM changes. Both scripts resolve relative paths from the vk8s root.
 The default build still uses the published hash. The local import
 check (`python3 tests/local_vmm.py`) exercises a small Bend import and
-checks the paths of all substituted imports. A full build remains pending.
+checks the paths of all substituted imports. The one-vCPU trial above
+used the complete macOS host built with the local checkout.
 
 bend-vmm 4d4569e combines touching free ranges in a single balloon
 report before rounding to host pages. In the offline test, 32 adjacent
