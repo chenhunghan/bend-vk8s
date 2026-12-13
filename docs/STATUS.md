@@ -7,8 +7,8 @@ conformance archive. Known divergences from vcluster are listed at the end.
 
 [Production defaults](ref/production-footprint.md) are the reference
 for the 80% target. With bare create and pinned downloads, the average
-of two runs per build moved from 1,318.5 to 1,237.5 MiB physical memory,
-from 8.7595% to 7.303% of one core, and from 439.14 to 312.58 MiB
+of two runs per build moved from 1,318.5 to 1,233 MiB physical memory,
+from 8.7595% to 7.278% of one core, and from 439.14 to 312.09 MiB
 allocated. New standalone SQLite VMs with no initial workers or caller
 settings now skip the API server watch cache. This reduced idle CPU
 but roughly doubled latency for lists of 300 ConfigMaps. Guest and VMM

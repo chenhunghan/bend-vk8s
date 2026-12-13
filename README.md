@@ -17,9 +17,9 @@ Labs, Inc., whose name vCluster is. It is Apache-2.0
 ## How light it is
 
 With `vk8s create one` and no flags, the current macOS arm64 build
-averaged **1,237.5 MiB of physical memory, 7.303% of one CPU core and
-312.58 MiB of allocated disk**. Across two runs per build on one Mac,
-memory fell 6.1%, awake idle CPU fell 16.6% and disk fell 28.8% compared
+averaged **1,233 MiB of physical memory, 7.278% of one CPU core and
+312.09 MiB of allocated disk**. Across two runs per build on one Mac,
+memory fell 6.5%, awake idle CPU fell 16.9% and disk fell 28.9% compared
 with release v1.36.6-0c159773. Both used the same downloaded guest assets.
 Listing 300 ConfigMaps took about twice as long. See the
 [production measurements](docs/ref/production-footprint.md) for all runs

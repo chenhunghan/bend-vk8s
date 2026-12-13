@@ -50,16 +50,63 @@ def split(source):
                source[cuts[n]:cuts[n+1]] + ("" if n else tail))
 
 
-def build(source, output):
+def pack_static(part):
+    """Expand common Bend string cells in place at corpus initialization."""
+    copy = "memcpy(H + STAT_OFF, STAT_IMG, STAT_LEN * sizeof(u64));"
+    image = re.search(r"^const u64 STAT_IMG\[\] = \{ (.*) \};$", part, re.M)
+    length = re.search(r"^#define STAT_LEN (\d+)$", part, re.M)
+    if not image or not length or part.count(copy) != 1 or part.count("STAT_IMG") != 2:
+        return part
+
+    # Only accept a flat list of integer literals or simple macro calls.
+    # Preserve all other cells verbatim in a second table for clang to
+    # evaluate. In particular we need no knowledge of the pointer layout.
+    words = re.findall(r"(?:[A-Za-z_]\w*\([^()]*\)|[0-9]+(?:ull)?)", image[1])
+    if len(words) != int(length[1]) or ", ".join(words) != image[1]:
+        return part
+    codes = bytearray()
+    literals = []
+    for i, word in enumerate(words):
+        if re.fullmatch(r"(?:0|[1-9][0-9]{0,2})ull", word) and int(word[:-3]) < 128:
+            codes.append(int(word[:-3]))
+        elif i >= 3 and word == f"term_ctr(CID_SCon, STAT_OFF + {i - 3})":
+            codes.append(128)
+        else:
+            codes.append(129)
+            literals.append(word)
+    if 128 not in codes or len(codes) + 8 * len(literals) >= 8 * len(words):
+        return part
+    # The original table is available only in the verification build.
+    data = f"""#ifdef VK8S_VERIFY_STATIC
+{image[0]}
+#endif
+static const unsigned char vk8s_codes[] = {{ {', '.join(map(str, codes))} }};
+static const u64 vk8s_literals[] = {{ {', '.join(literals)} }};"""
+    decode = """{
+    u64 lit = 0;
+    for (u64 i = 0; i < STAT_LEN; ++i) {
+      unsigned code = vk8s_codes[i];
+      H[STAT_OFF + i] = code < 128 ? code :
+        code == 128 ? term_ctr(CID_SCon, STAT_OFF + i - 3) : vk8s_literals[lit++];
+    }
+#ifdef VK8S_VERIFY_STATIC
+    if (memcmp(H + STAT_OFF, STAT_IMG, STAT_LEN * sizeof(u64))) abort();
+#endif
+  }"""
+    return (part[:image.start()] + data + part[image.end():]).replace(copy, decode)
+
+
+def build(source, output, verify=False):
     with tempfile.TemporaryDirectory(prefix="vk8s-clang-") as tmp:
         objects = []
         for n, part in enumerate(split(Path(source).read_text())):
             path = Path(tmp) / f"part{n}.c"
-            path.write_text(part)
+            path.write_text(pack_static(part) if n == 0 else part)
             obj = path.with_suffix(".o")
             subprocess.run(["/usr/bin/clang", "-Xclang", "-clear-ast-before-backend",
                             "-Xclang", "-no-disable-free", "-x", "objective-c",
                             "-fobjc-arc", "-fmodules", "-std=c11", "-Oz",
+                            *(["-DVK8S_VERIFY_STATIC"] if verify else []),
                             "-c", path, "-o", obj], check=True)
             objects.append(obj)
         # Dispatch functions were static in the single translation unit.

@@ -2,6 +2,51 @@
 
 ## Current defaults
 
+Two fresh `vk8s create one` runs used the macOS ARM64 host with a
+packed static table and the same downloaded guest and VMM pin as
+031af44. No flags, settings file or resource overrides were needed.
+Each VM had two vCPUs, 2,048 MiB, SQLite and a 900-second sleep timeout.
+We measured all four vk8s processes over ten awake minutes after the
+two-minute settle. The baseline uses the two original release runs
+representing main at 75863d7.
+
+| Metric | Release | Current | Reduction | 80% target |
+| --- | ---: | ---: | ---: | ---: |
+| Host physical memory, MiB | 1,318.5 | 1,233 | 6.5% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.278 | 16.9% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 312.09 | 28.9% | 87.83 |
+
+| Run | Physical MiB | CPU, % of one core | Allocated KiB | Cluster state KiB | Cold start, s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1,243 | 7.336 | 319,780 | 24,976 | 50 |
+| 2 | 1,223 | 7.220 | 319,376 | 24,572 | 52 |
+
+Both runs passed readiness, 30 pod lists, new pod IPv4 and DNS, shared
+snapshot Usage and the ConfigMap watch replay described below. Each
+server reported zero watch cache initializations. The two batches of
+ordinary 300-object LISTs had median latencies of 14.01 and 17.15 ms
+in run 1 and 17.61 and 16.44 ms in run 2.
+
+### Packed host executable
+
+The default macOS build stores small integers and common string links
+as one-byte codes. Clang evaluates the remaining words in a literal
+table. At startup the runtime expands directly into the existing Bend
+heap. The full host's 141,709 words took 1,133,672 bytes before packing
+and 193,477 bytes after. A verification build compared all decoded words
+against the original table with memcmp. The signed executable used
+5,420 KiB, down from 6,336 KiB at 031af44. Its SHA-256 was
+`da9edcd06bf496998781b1b9c73325102fb24b9ecedff84e7ce6a34b6f5ce616`.
+
+The executable saved 916 KiB. Writable cluster state grew by 414 KiB
+on average across the two pairs, leaving a 502 KiB overall saving.
+Differences in CPU and memory between these two builds were smaller
+than the variation between runs. Across 30 alternating warm executions
+per binary, median process CPU for `vk8s version` was 3.144 ms before
+packing and 3.142 ms after.
+
+## Previous production defaults at 031af44
+
 Each run used `vk8s create one` without flags, a settings file or resource
 overrides. The default VM still has two vCPUs, 2,048 MiB and a 900-second
 sleep timeout. We used the published guest, host libraries and pinned VMM
@@ -69,6 +114,16 @@ create with the same procedure used 1,251 MiB, 8.005% of one core and
 replay, readiness, IPv4, DNS and shared snapshot Usage passed. CPU and
 memory both exceeded the two earlier samples. We dropped the host change
 and excluded this experimental build from the current defaults above.
+
+### Tick suppression experiment
+
+We built a host that requested `nohz_full=1` on two-vCPU VMs.
+The guest kernel command line and /sys/devices/system/cpu/nohz_full
+both confirmed CPU 1. One bare create using the same measurement
+procedure took 8.990% of a core, 1,228 MiB of physical memory and
+320,372 KiB of disk. The system passed the functional checks including
+watch replay. A 9.5 MiB decrease from the watch-cache-off pair came
+with 1.687 percentage points more CPU. We dropped the change.
 
 ## Earlier comparison with the watch cache enabled
 

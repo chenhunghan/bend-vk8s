@@ -38,9 +38,30 @@ with tempfile.TemporaryDirectory(prefix="small build ") as tmp:
         raise AssertionError("unexpected runtime layout accepted")
     print("PASS segment order, shared runtime, unsupported input rejection")
 
+    pack = compiler["pack_static"]
+    packed = pack(parts[0])
+    assert "vk8s_codes[]" in packed and "vk8s_literals[]" in packed
+    assert pack(parts[1]) == parts[1]
+    unknown = parts[0].replace("#define STAT_LEN ", "#define STAT_LEN (unsigned)")
+    assert pack(unknown) == unknown
+    # A pointer to a different cell, an octal literal and an out-of-range
+    # character must retain their original C representation.
+    header = "#define STAT_LEN 8\nconst u64 STAT_IMG[] = { "
+    body = ("0ull, 127ull, 128ull, term_ctr(CID_SCon, STAT_OFF + 0), "
+            "term_ctr(CID_SCon, STAT_OFF + 0), 010ull, 42ull, 99ull")
+    tail = " };\nmemcpy(H + STAT_OFF, STAT_IMG, STAT_LEN * sizeof(u64));"
+    fixture = header + body + tail
+    encoded = pack(fixture)
+    assert "vk8s_codes[] = { 0, 127, 129, 128, 129, 129, 42, 99 }" in encoded
+    assert "vk8s_literals[] = { 128ull, term_ctr(CID_SCon, STAT_OFF + 0), 010ull }" in encoded
+    for invalid in (fixture.replace("42ull", "f(g(42))"), fixture.replace("LEN 8", "LEN 7"),
+                    fixture + "\nread(STAT_IMG);", fixture.replace("memcpy", "copy")):
+        assert pack(invalid) == invalid
+    print("PASS packed static table, literal escapes and fallback on layout changes")
+
     if sys.platform == "darwin":
         binary = Path(tmp) / "small"
-        compiler["build"](source, binary)
+        compiler["build"](source, binary, verify=True)
         expected = subprocess.check_output(["bend", cli])
         actual = subprocess.check_output([binary])
         assert actual == expected and b"PASS" in actual and b"FAIL" not in actual
