@@ -180,16 +180,21 @@ def Fill.act(step: T.Step, +at: N.Size, +dir: String) -> Act:
     case T.SBad{why}:
       ABad{why}
 
-def Fill.head.go(full: Bool, st: T.St, +at: N.Size, +bs: +List<U32>, +dir: String) -> Act:
-  match full:
-    case True{}:
+# A header read may omit trailing NULs from the list. They add zero
+# to the checksum and pad strings and octal fields. Only the original
+# byte count distinguishes EOF or a truncated read from a full block.
+def Fill.header(st: T.St, at: N.Size, bytes: U32 & +List<U32>, dir: String) -> Act:
+  match bytes:
+    case (0, _):
+      ADone{}
+    case (512, bs):
       Fill.act(T.Tar.head(st, bs), N.Size.add(at, N.Size{0, 512}), dir)
-    case False{}:
-      Bool.pick(Act, List.is_empty(&2, U32, bs), ADone{}, ABad{"tar: unexpected end of archive"})
+    case (_, _):
+      ABad{"tar: unexpected end of archive"}
 
 # What a header read at `at` gave: bs, up to 512 bytes.
 def Fill.head(st: T.St, +at: N.Size, +bs: +List<U32>, +dir: String) -> Act:
-  Fill.head.go(U32.is_eq(Fill.count(bs, 0), 512), st, at, bs, dir)
+  Fill.header(st, at, (Fill.count(bs, 0), bs), dir)
 
 def Fill.ext.go(full: Bool, st: T.St, +next: N.Size, +bs: +List<U32>, +dir: String) -> Act:
   match full:

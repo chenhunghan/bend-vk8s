@@ -151,8 +151,8 @@ def Li.put(+enc: Q.Encoding, es: List<&2, T.Ent>, ops: List<&2, F.Op>, f: File, 
             case _:
               Li.put(enc, et, ot, f, g, cur, Q.Sqfs.add(acc, Q.Zput{e, 0, Nil{}}))
 
-def Li.loop.read(p: File & L.LayerFs.Res(List<&2, U32>), g: File,
-  again: File -> File -> List<&2, U32> -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
+def Li.loop.read(-A: Type, p: File & L.LayerFs.Res(A), g: File,
+  again: File -> File -> A -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
   match p:
     case (f, Fail{e}):
       Li.fail(Q.Packed & U32, f, g, U.Lu.why("reading the layer's tar", e))
@@ -205,12 +205,12 @@ def Li.loop(fuel: Nat, +enc: Q.Encoding, a: F.Act, f: File, g: File, acc: Q.Pack
       Li.fail(Q.Packed & U32, f, g, "the layer's tar has too many entries")
     case 1n+k F.AHead{st, +at}:
       do IO<Li.R(Q.Packed & U32)>:
-        p : File & L.LayerFs.Res(List<&2, U32>) <- L.LayerFs.read(f, U.Lu.hi(at), U.Lu.lo(at), 512)
-        Li.loop.read(p, g, f2 => g2 => bs => Li.loop(k, enc, F.Fill.head(st, at, bs, ""), f2, g2, acc, cur, seen))
+        p : File & L.LayerFs.Res(U32 & List<&2, U32>) <- L.LayerFs.read_padded(f, U.Lu.hi(at), U.Lu.lo(at), 512)
+        Li.loop.read(U32 & List<&2, U32>, p, g, f2 => g2 => bs => Li.loop(k, enc, F.Fill.header(st, at, bs, ""), f2, g2, acc, cur, seen))
     case 1n+k F.AExt{st, +at, +n, next}:
       do IO<Li.R(Q.Packed & U32)>:
         p : File & L.LayerFs.Res(List<&2, U32>) <- L.LayerFs.read(f, U.Lu.hi(at), U.Lu.lo(at), n)
-        Li.loop.read(p, g, f2 => g2 => bs => Li.loop(k, enc, F.Fill.ext(st, n, next, bs, ""), f2, g2, acc, cur, seen))
+        Li.loop.read(List<&2, U32>, p, g, f2 => g2 => bs => Li.loop(k, enc, F.Fill.ext(st, n, next, bs, ""), f2, g2, acc, cur, seen))
     case 1n+k F.AMake{st, +es, ops, next}:
       Li.loop.make(enc, F.Fill.too_many(F.Fill.ents(seen, es)), es, ops, f, g, cur, acc,
         f2 => g2 => acc2 => cur2 => Li.loop(k, enc, F.AHead{st, next}, f2, g2, acc2, cur2, F.Fill.ents(seen, es)))

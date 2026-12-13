@@ -848,3 +848,11 @@ law layers_fill.diff_once_hashed:
   {F.Fill.diff.once(Some{layers_fill.fx.sha_empty()}) == True{} : Bool}
 law layers_fill.diff_once_uncompressed:
   {F.Fill.diff.once(None{}) == False{} : Bool}
+
+# Proposed: zero padding in an OCI tar header can be omitted from
+# the byte list. A short physical read still fails even if all zero.
+law layers_fill.padded_short:
+  {F.Fill.header(T.Tar.start(), N.Size{0, 0}, (511, []), "") == F.ABad{"tar: unexpected end of archive"} : F.Act}
+
+law layers_fill.padded_end:
+  {F.Fill.header(T.Tar.start(), N.Size{0, 0}, (512, []), "") == F.ADone{} : F.Act}

@@ -20,6 +20,8 @@
 // The effects:
 // - LayerFs.read(file, off_hi, off_lo, max): up to max bytes (at most
 //   2 MiB) at a 64-bit offset; fewer only at the end of the file.
+// - LayerFs.read_padded returns the byte count and omits trailing zeros
+//   from the returned list. The count includes all bytes read.
 // - LayerFs.copy(file, off_hi, off_lo, len_hi, len_lo, dst): a new file
 //   at dst (0644, O_EXCL, no symbolic link followed) with exactly that
 //   range of file; fsync, close. copy_file_range(2) on Linux where the
@@ -98,7 +100,7 @@ typedef struct {
   u64   at;    // its offset
   u64   len;   // bytes to copy, or the most to read
   u32   level; // Zstd compression level, zero for ARM64 XZ
-  u32   kind;  // LayerFs.make's kind or the compression block size
+  u32   kind;  // make kind, compression block size or padded read
   char* path;  // dst, path, from
   u64   np;
   char* arg;   // make's bytes, rename's to, or compressed block words
@@ -180,8 +182,6 @@ static __attribute__((unused)) int lfs_create(const char* path) {
 // LayerFs.read
 // ------------
 
-#ifdef CID(LayerFs.read)
-
 static void lfs_read_call(IoWork* w) {
   LfsJob* j = (LfsJob*)w->data;
   while (j->got < j->len) {
@@ -202,18 +202,27 @@ static void lfs_read_call(IoWork* w) {
 
 static Term lfs_read_pack(Env e, IoWork* w) {
   LfsJob* j = (LfsJob*)w->data;
-  Term r = j->code != 0 ? io_fail(e, j->code, j->text) : io_done(e, io_list(e, j->buf, j->got));
+  Term r;
+  if (j->code) {
+    r = io_fail(e, j->code, j->text);
+  } else {
+    u32 n = (u32)j->got;
+    if (j->kind) while (n && !j->buf[n - 1]) --n;
+    Term bytes = io_list(e, j->buf, n);
+    r = io_done(e, j->kind ? io_tup(e, (Term)j->got, bytes) : bytes);
+  }
   Term out = io_tup(e, io_hand(j->file), r);
   lfs_free(j);
   return out;
 }
 
 // LayerFs.read(file, off_hi, off_lo, max)
-Term lfs_read_run(Env e, Term* f, IoWork* w) {
+static __attribute__((unused)) Term lfs_read(Env e, Term* f, IoWork* w, u32 padded) {
   LfsJob* j = lfs_job();
   w->data = (char*)j;
   j->file = (int)io_hand_v(f[0]);
   j->at   = ((u64)(u32)f[1] << 32) | (u64)(u32)f[2];
+  j->kind = padded;
   j->len  = (u32)f[3] < LFS_READ_MAX ? (u64)(u32)f[3] : (u64)LFS_READ_MAX;
   j->buf  = io_mem(malloc((size_t)j->len + 1));
   if ((int64_t)j->at < 0) {
@@ -224,6 +233,16 @@ Term lfs_read_run(Env e, Term* f, IoWork* w) {
   return io_work(w, lfs_read_call, lfs_read_pack);
 }
 
+#ifdef CID(LayerFs.read)
+Term lfs_read_run(Env e, Term* f, IoWork* w) {
+  return lfs_read(e, f, w, 0);
+}
+#endif
+
+#ifdef CID(LayerFs.read_padded)
+Term lfs_read_padded_run(Env e, Term* f, IoWork* w) {
+  return lfs_read(e, f, w, 1);
+}
 #endif
 
 // LayerFs.copy
@@ -1092,6 +1111,9 @@ static void __attribute__((constructor)) lfs_use(void) {
 #endif
 #ifdef CID(LayerFs.read)
   io_eff(CID(LayerFs.read), lfs_read_run);
+#endif
+#ifdef CID(LayerFs.read_padded)
+  io_eff(CID(LayerFs.read_padded), lfs_read_padded_run);
 #endif
 #ifdef CID(LayerFs.copy)
   io_eff(CID(LayerFs.copy), lfs_copy_run);

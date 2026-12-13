@@ -86,6 +86,26 @@ def check_holes(writer, work):
     print('PASS', codec, 'zero blocks, partial tails and following data')
 
 
+def check_padded_headers(writer, work):
+    # A full block with trailing zeros still covers all 512 bytes.
+    header = tarfile.TarInfo('entry').tobuf(format=tarfile.USTAR_FORMAT)
+    assert len(header) == 512 and header[-1] == 0
+    cases = [
+        (header, b'OK '),
+        (header + bytes(512), b'OK '),
+        (header[:-1], b'FAIL tar: unexpected end of archive'),
+        (header + bytes(511), b'FAIL tar: unexpected end of archive'),
+        (header[:-1] + b'x', b'FAIL tar: invalid header checksum'),
+        (bytes(511) + b'x', b'FAIL tar: invalid header checksum'),
+    ]
+    for i, (data, expected) in enumerate(cases):
+        tar = work / 'header.tar'
+        tar.write_bytes(data)
+        reply = subprocess.check_output([writer, tar, work / f'header-{i}.img'])
+        assert reply.startswith(expected), (i, reply)
+    print('PASS padded headers, short reads and checksum coverage through byte 512')
+
+
 def check_image_paths(writer, work):
     # Extract by name so a case-insensitive host filesystem cannot merge
     # entries. Include a directory created implicitly and a link to a link.
@@ -227,6 +247,7 @@ if __name__ == '__main__':
         check(Path(sys.argv[1]).resolve(), Path(directory))
         check_holes(Path(sys.argv[1]).resolve(), Path(directory))
         check_frames(Path(sys.argv[1]).resolve(), Path(directory))
+        check_padded_headers(Path(sys.argv[1]).resolve(), Path(directory))
         check_image_paths(Path(sys.argv[1]).resolve(), Path(directory))
         check_hardlinks(Path(sys.argv[1]).resolve(), Path(directory))
         check_compression(Path(sys.argv[1]).resolve(), Path(directory))

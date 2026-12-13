@@ -408,8 +408,8 @@ def Lu.ops(os: List<&2, F.Op>, f: File) -> IO(File & Lu.R(Unit)):
 # The loop
 # --------
 
-def Lu.loop.read(p: File & L.LayerFs.Res(List<&2, U32>),
-  again: File -> List<&2, U32> -> IO(File & Lu.R(List<&2, List<&2, T.Ent>>))) -> IO(File & Lu.R(List<&2, List<&2, T.Ent>>)):
+def Lu.loop.read(-A: Type, p: File & L.LayerFs.Res(A),
+  again: File -> A -> IO(File & Lu.R(List<&2, List<&2, T.Ent>>))) -> IO(File & Lu.R(List<&2, List<&2, T.Ent>>)):
   match p:
     case (f, Fail{e}):
       IO.pure(File & Lu.R(List<&2, List<&2, T.Ent>>), (f, Fail{Lu.why("reading the layer's tar", e)}))
@@ -446,12 +446,12 @@ def Lu.loop(fuel: Nat, a: F.Act, f: File, +dir: String, acc: List<&2, List<&2, T
       IO.pure(File & Lu.R(List<&2, List<&2, T.Ent>>), (f, Fail{"the layer's tar has too many entries"}))
     case 1n+k F.AHead{st, +at}:
       do IO<File & Lu.R(List<&2, List<&2, T.Ent>>)>:
-        p : File & L.LayerFs.Res(List<&2, U32>) <- L.LayerFs.read(f, Lu.hi(at), Lu.lo(at), 512)
-        Lu.loop.read(p, g => bs => Lu.loop(k, F.Fill.head(st, at, bs, dir), g, dir, acc, seen))
+        p : File & L.LayerFs.Res(U32 & List<&2, U32>) <- L.LayerFs.read_padded(f, Lu.hi(at), Lu.lo(at), 512)
+        Lu.loop.read(U32 & List<&2, U32>, p, g => bs => Lu.loop(k, F.Fill.header(st, at, bs, dir), g, dir, acc, seen))
     case 1n+k F.AExt{st, +at, +n, next}:
       do IO<File & Lu.R(List<&2, List<&2, T.Ent>>)>:
         p : File & L.LayerFs.Res(List<&2, U32>) <- L.LayerFs.read(f, Lu.hi(at), Lu.lo(at), n)
-        Lu.loop.read(p, g => bs => Lu.loop(k, F.Fill.ext(st, n, next, bs, dir), g, dir, acc, seen))
+        Lu.loop.read(List<&2, U32>, p, g => bs => Lu.loop(k, F.Fill.ext(st, n, next, bs, dir), g, dir, acc, seen))
     case 1n+k F.AMake{st, +es, ops, next}:
       Lu.loop.make(F.Fill.too_many(F.Fill.ents(seen, es)), ops, f,
         g => Lu.loop(k, F.AHead{st, next}, g, dir, Con{es, acc}, F.Fill.ents(seen, es)))

@@ -1,4 +1,38 @@
-# Production defaults on macOS arm64, 2026-12-13
+# Production defaults on macOS arm64, 2026-12-14
+
+## Default cluster with compact tar header reads
+
+One fresh macOS ARM64 run used the default signed host from 98f4e14
+with [compact header reads](layers-compress.md). Its SHA-256 was
+`d1e2e97a772b06aad6394abfff84b95053a4af2a51bea7feb6c73b645c9ab1af`.
+The host used the published VMM pin. Only the home and service ports
+were isolated. Bare `vk8s create one` downloaded the pinned
+v1.36.6-0c159773 assets and OpenSSL. This excludes all local guest
+rebuilds. The node and three system pods were Ready after 53 seconds
+including downloads. We waited two minutes and measured ten awake
+minutes with normal idle sleep enabled.
+
+| Metric | Baseline mean at 75863d7 | This run | Reduction | 80% target |
+| --- | ---: | ---: | ---: | ---: |
+| Physical memory, MiB | 1,318.5 | 1,228 | 6.9% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.286 | 16.8% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 308.03 | 29.9% | 87.83 |
+
+The VM accounted for 1,193 MiB and 43.69 of 43.72 CPU seconds.
+The layer service used 20 MiB and stayed at 1.76 CPU seconds over
+the sample. The guest reported 615,904 KiB cached, 74,684 KiB of
+buffers and 340,496 KiB of anonymous memory. The isolated home
+occupied 310,656 KiB including 202,244 KiB of assets, 83,680 KiB
+of layers and 24,460 KiB of cluster state. The signed executable
+occupied 4,764 KiB. All 28 SquashFS images matched the SHA-256
+of the earlier Zstd 4 control files.
+
+Readiness, pod lists, new pod IPv4 and DNS, shared snapshot Usage,
+watch replay and the 300-ConfigMap workload passed. All system pods
+had zero restarts. Cleanup left no test processes. Relative to the
+previous sample the changes are small and mixed. This run establishes
+no idle improvement from the new layer reader. Its measured benefit
+is in building images on a cold pull.
 
 ## Default cluster with exact SquashFS paths
 

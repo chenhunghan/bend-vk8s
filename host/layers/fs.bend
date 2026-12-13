@@ -28,6 +28,13 @@ def LayerFs.read(file: File, off_hi: U32, off_lo: U32, max: U32) -> IO(File & La
   import "./effs/layer_fs.c"
   import "./effs/layer_fs.js"
 
+# As read, returning the actual length and the bytes without trailing
+# zeros. Only use when a missing suffix means zero padding.
+def LayerFs.read_padded(file: File, off_hi: U32, off_lo: U32, max: U32) ->
+  IO(File & LayerFs.Res(U32 & List<&2, U32>)):
+  import "./effs/layer_fs.c"
+  import "./effs/layer_fs.js"
+
 # A new file at dst (mode 0644, never over anything there, never through
 # a symbolic link) holding exactly len_hi * 2^32 + len_lo bytes of file
 # from offset off_hi * 2^32 + off_lo; fsynced and closed. The file ending

@@ -578,3 +578,9 @@ def L.layers_fill.diff_once_hashed():
 
 def L.layers_fill.diff_once_uncompressed():
   {==}
+
+def L.layers_fill.padded_short():
+  {==}
+
+def L.layers_fill.padded_end():
+  {==}

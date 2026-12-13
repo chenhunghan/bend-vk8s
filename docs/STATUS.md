@@ -6,11 +6,12 @@ conformance archive. Known divergences from vcluster are listed at the end.
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
-for the 80% target. One fresh run with the updated layer writer used
-1,227 MiB physical memory, 7.151% of one core and 308.34 MiB allocated
-disk. The VM accounted for 1,192 MiB and 42.88 of 42.91 CPU seconds.
-In [offline comparisons](ref/layers-compress.md), the writer used
-33% less CPU and 15% less peak RSS to produce the same 28 images.
+for the 80% target. The December 14 run with compact tar header
+reads used 1,228 MiB physical memory, 7.286% of one core and
+308.03 MiB allocated disk. The VM accounted for 1,193 MiB and
+43.69 of 43.72 CPU seconds. In [offline comparisons](ref/layers-compress.md),
+omitting trailing zeros from the header lists saved 3.8% of writer
+CPU over 98f4e14. Peak RSS and all 28 images were unchanged.
 
 The [ARM64 v1.36.6 guest build](ref/kube-multicall.md) now combines
 six commands into two executables with Zig 0.14.1 or 0.17.1. Bend generates

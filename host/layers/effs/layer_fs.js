@@ -4,6 +4,7 @@
 // handed to an effect comes back beside the failure.
 const LAYER_FS_ENOSYS = 38;
 io_eff(CID(LayerFs.read), function (file, off_hi, off_lo, max) { return io_tup(file, io_fail(LAYER_FS_ENOSYS)); });
+io_eff(CID(LayerFs.read_padded), function (file, off_hi, off_lo, max) { return io_tup(file, io_fail(LAYER_FS_ENOSYS)); });
 io_eff(CID(LayerFs.copy), function (file, off_hi, off_lo, len_hi, len_lo, dst) {
   return io_tup(file, io_fail(LAYER_FS_ENOSYS));
 });

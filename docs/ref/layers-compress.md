@@ -1,5 +1,37 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## Zero padding in layer headers, 2026-12-14
+
+The native layer reader now returns a tar header's original length and
+a byte list ending at its last nonzero byte. The host still reads all
+512 bytes. The Bend parser checks the actual length before interpreting
+the prefix. A short nonempty read fails even if the whole list is empty.
+An omitted suffix adds zero to the checksum, ends strings and pads
+octal fields. The checksum field itself is counted as eight spaces.
+Extended headers and file data use the original untrimmed reads.
+
+For the 28 distinct layer tars from the four v1.36.6 system images, the
+writer read 5,454 header blocks including end markers. A separate count
+at the IO boundary showed 1,748,622 byte list entries instead of
+2,792,448, a 37.4% reduction. This avoids allocating 1,043,826 list
+entries over the full run. Those entries were never all live at once.
+
+We compared native macOS ARM64 builds of `tests/layer_image.bend` at
+98f4e14 and with this change. Both used Clang `-Oz`, the default Bend
+worker count and Zstd level 4. Ten pairs alternated execution order. Each
+round launched a fresh writer for each layer and matched all 28 reports
+and image SHA-256 hashes. The table shows medians across rounds.
+
+| Metric | 98f4e14 | Trimmed header lists |
+| --- | ---: | ---: |
+| Writer CPU | 987.65 ms | 949.65 ms |
+| Elapsed | 1,044.85 ms | 1,007.55 ms |
+| Largest writer peak RSS | 18,184 KiB | 18,184 KiB |
+| Image bytes | 85,573,632 | 85,573,632 |
+
+This is a cold layer creation saving. An already populated store
+bypasses this work. The experiment excludes the VM and downloads.
+
 ## Image path and tar header costs, 2026-12-13
 
 The SquashFS writer now indexes exact guest paths. It uses the same
