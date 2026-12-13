@@ -1829,7 +1829,7 @@ def Vk8s.end_vms(+dir: String) -> IO(Bool):
 # VK8S_CACHE=off), as `vk8s cache start` does; nothing else stops it.
 # Its log is ~/.vk8s/cache/serve.log and its pid ~/.vk8s/cache/serve.pid.
 # `vk8s cache stop` asks it to exit through the file ~/.vk8s/cache/stop,
-# which it looks for every half second.
+# whose parent directory it watches for changes.
 
 def Vk8s.cache_store(+home: String) -> String:
   MR.Mir.root(home ++ "/.vk8s")
@@ -4172,7 +4172,7 @@ def Vk8s.cache_stop.pid(gone: Bool, +dir: String) -> IO(Unit):
         return Unit{}
 
 # vk8s cache stop: the file ~/.vk8s/cache/stop asks `vk8s cache serve`
-# to exit (it looks every half second); one that has not gone in 5 s
+# to exit (it watches the cache directory); one that has not gone in 5 s
 # gets SIGTERM (its pid from serve.pid). An image cache VM of an older
 # vk8s is stopped too.
 def Vk8s.cache_stop(+dir: String) -> IO(Unit):

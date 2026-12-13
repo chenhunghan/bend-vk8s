@@ -1,4 +1,5 @@
 import Base
+import ./path_event.bend as PE
 import 0x2324e729258ea5021b37b97947af4c3f/main.bend as V
 import 0x2324e729258ea5021b37b97947af4c3f/host/hvf.bend as HV
 import ../../src/oci/route.bend as R
@@ -1192,15 +1193,15 @@ def Mir.stop.go(asked: Bool, +stop: String, again: IO(Unit)) -> IO(Unit):
     case False{}:
       again
 
-# Every half second: the file stop there asks the mirror to exit (vk8s
-# cache stop writes it).
+# vk8s cache stop writes the marker. Park until a directory change,
+# falling back to polling if the filesystem cannot be watched.
 def Mir.stop.watch(n: Nat, +stop: String) -> IO(Unit):
   match n:
     case 0n:
       IO.pure(Unit, Unit{})
     case 1n+k:
       do IO<Unit>:
-        IO.sleep(500)
+        PE.PathEvent.marker(stop)
         ws : +List<U32> <- HV.Hvf.path_facts(stop)
         Mir.stop.go(Bool.not(U32.is_zero(Maybe.default(&2, U32, List.head(&2, U32, ws), 0))), stop, Mir.stop.watch(k, stop))
 
