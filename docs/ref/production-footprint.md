@@ -7,7 +7,9 @@ The host advertises support for starting Flannel on the first
 and there are no workers. The published v1.36.6-0c159773 guest predates
 this protocol and continues to start Flannel. No user flag is required.
 
-The new guest checks for exactly its own node with PodCIDR
+The guest waits up to 30 seconds for the kubelet to register and for
+the controller manager to assign a PodCIDR. It then lists all nodes
+again and checks for exactly its own node with PodCIDR
 `10.244.0.0/24`, the installed CNI tools and an empty CNI configuration
 directory. A different allocation, an active Flannel DaemonSet, or a
 restore uses the normal networking path. With a matching allocation,
@@ -33,6 +35,26 @@ The offline checks are `bend tests/local_network.bend` and
 v1.36.6 API server accepted the deferred manifest and removed the
 selector on reapply. This check simulated networking and had no
 kubelet. It cannot establish guest reachability or footprint savings.
+
+### ARM64 VM compatibility checks, 2026-12-14
+
+We used an isolated home, separate service ports and locally built guest
+assets for each run. The first boot at `6435437` started stock Flannel and
+pulled the stock proxy. The guest made its topology decision while the
+node was starting. The kubelet logged the PodCIDR about 2.6 seconds
+after registration. Waiting for both conditions fixed the fallback in
+two subsequent fresh boots.
+
+On each of those boots, the proxy DaemonSet used the preloaded
+`registry.k8s.io/pause:3.10.2` image and the guest executable. There
+was no Flannel pod. CoreDNS became ready and a BusyBox pod resolved
+`kubernetes.default.svc.cluster.local` and retrieved `/version` via
+the Service. On the second boot, `tests/netpol_e2e.sh` reported 26
+passes with both endpoints on the same node. We sent the guest its
+`local-pods-expand-v1` request directly. The stock proxy and Flannel
+became ready and an existing pod retained its UID and IP and reached
+the API Service by DNS again. No worker was started. These local runs
+provide no production footprint measurement.
 
 For release validation, use a fresh disposable default cluster with
 the new guest. Run `tests/local_network_e2e.sh /path/to/vk8s NAME`

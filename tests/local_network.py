@@ -44,7 +44,9 @@ esac
 [ "$1" = --kubeconfig ]
 shift 2
 case "$*" in
- "get nodes "*) echo "$NODES" ;;
+ "wait --for=create --for=jsonpath={.spec.podCIDR} --timeout=30s node/solo")
+   [ "$FAIL" != registration ] && touch allocated ;;
+ "get nodes "*) test -e allocated || exit 98; echo "$NODES" ;;
  "-n kube-flannel get daemonset "*) echo "$DS" ;;
  "apply -f "*)
    if grep -q 'nodeSelector: .*vk8s-deferred' "$3"; then
@@ -70,6 +72,7 @@ echo "nat $*" >>calls
     def run(script, nodes="solo=10.244.0.0/24;", ds="", fail="", success=True):
         calls = base / "calls"
         calls.write_text("")
+        (base / "allocated").unlink(missing_ok=True)
         # Rewrite absolute guest paths once, including nested /assets paths.
         script = re.sub(r"(?<![\w./-])/(?:assets/|bin/busybox|usr/sbin/|var/lib/|etc/|opt/|run/)",
                         lambda m: str(base) + m[0], script)
@@ -129,6 +132,7 @@ echo "proxy-$mode" >>calls
     executable(tools / "xtables-nft-multi", "exit 97")
     loader = libs / "ld-linux-aarch64.so.1"
     proxy_marker = base / "run/vk8s-local-proxy"
+    assert run(proxy, fail="registration") == ["proxy-stock", "stock"]
     assert run(proxy, nodes="") == ["proxy-stock", "stock"]
     assert run(proxy, fail="defer") == ["defer", "proxy-stock", "stock"]
     for version, fail, expected in (

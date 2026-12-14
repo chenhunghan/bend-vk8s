@@ -25,8 +25,12 @@ def LocalNet.prefix() -> String:
 def LocalNet.setup_with(+proxy: Bool) -> String:
   LocalNet.prefix()
   ++ "stock() { " ++ X.LocalProxy.stock(proxy) ++ "k apply -f \"$manifest\"; exit $?; }\n"
+  # The kubelet and controller manager register and allocate asynchronously.
+  # Wait only for this node, then check the complete topology again.
+  ++ "name=$(/bin/busybox hostname) || stock\n"
+  ++ "k wait --for=create --for='jsonpath={.spec.podCIDR}' --timeout=30s \"node/$name\" || stock\n"
   ++ "nodes=$(k get nodes -o 'jsonpath={range .items[*]}{.metadata.name}={.spec.podCIDR};{end}') || stock\n"
-  ++ "[ \"$nodes\" = \"$(/bin/busybox hostname)=10.244.0.0/24;\" ] || stock\n"
+  ++ "[ \"$nodes\" = \"$name=10.244.0.0/24;\" ] || stock\n"
   ++ "ds=$(k -n kube-flannel get daemonset kube-flannel-ds --ignore-not-found -o 'jsonpath={.metadata.name}={.spec.template.spec.nodeSelector.kubernetes\\.io/os}') || stock\n"
   ++ "case \"$ds\" in ''|kube-flannel-ds=vk8s-deferred) ;; *) stock ;; esac\n"
   ++ "for plugin in bridge host-local portmap; do [ -x /opt/cni/bin/$plugin ] || stock; done\n"
