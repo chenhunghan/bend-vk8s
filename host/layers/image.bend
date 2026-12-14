@@ -1,4 +1,5 @@
 import Base
+import 0x2324e729258ea5021b37b97947af4c3f/host/hvf.bend as HV
 import ../../src/layers/fill.bend as F
 import ../../src/layers/pull.bend as P
 import ../../src/layers/sqfs.bend as Q
@@ -24,7 +25,7 @@ import ./unpack.bend as U
 #      it is written (no second read of the tar; Lu.diff.have), and that
 #      SHA-256 checked against the diffID (as the v2 unpack does);
 #   3. the unpack loop over the tar (Fill.head, Fill.ext), each regular
-#      file stored in 128 KiB blocks after the super block and any
+#      file stored in 128 or 512 KiB blocks after the super block and any
 #      compressor options. Use XZ on request, otherwise libzstd or the
 #      built-in lz4 encoder. Both store incompressible blocks raw.
 #   4. the tables after the data and the super block at 0
@@ -91,6 +92,8 @@ def Li.blocks(+enc: Q.Encoding, f: File, g: File, +at: N.Size, +size: N.Size, +c
       ZP.Zip.blocks(ZP.Zip.lz4(), f, U.Lu.hi(at), U.Lu.lo(at), U.Lu.hi(size), U.Lu.lo(size), Q.Sqfs.block(), g, 0, cur)
     case Q.EncXz{}:
       L.LayerFs.compressed_blocks(f, U.Lu.hi(at), U.Lu.lo(at), U.Lu.lo(size), Q.Sqfs.block(), g, cur, 0)
+    case Q.EncWide{}:
+      L.LayerFs.compressed_blocks(f, U.Lu.hi(at), U.Lu.lo(at), U.Lu.lo(size), Q.Sqfs.data_block(True{}), g, cur, 3)
     case Q.EncZstd{level}:
       L.LayerFs.compressed_blocks(f, U.Lu.hi(at), U.Lu.lo(at), U.Lu.lo(size), Q.Sqfs.block(), g, cur, level)
 
@@ -350,4 +353,6 @@ def Li.of_tar(+tar: String, +img: String) -> IO(U.Lu.R(F.Use)):
     +mode : String = Li.mode(r)
     xz : U32 <- Li.probe_xz(Q.Sqfs.request_xz(mode))
     zstd : U32 <- L.LayerFs.zstd_ready()
-    Li.of_tar.write(Q.Sqfs.encoding(U32.is_eq(xz, 1), U32.is_eq(zstd, 1), mode), tar, img)
+    facts : +List<U32> <- HV.Hvf.path_facts(tar)
+    enc : Q.Encoding = Q.Sqfs.encoding(U32.is_eq(xz, 1), U32.is_eq(zstd, 1), mode)
+    Li.of_tar.write(Q.Sqfs.for_tar(enc, Q.Sqfs.large_tar(facts)), tar, img)

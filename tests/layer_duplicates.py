@@ -56,6 +56,36 @@ def check(writer, work):
         print('PASS', name, 'shared data, distinct inodes, size collision and short read')
 
 
+def check_large(writer, work):
+    # A partial last block, shared extent, holes and a following inode.
+    # The same archived bytes must decode with both block sizes.
+    block = bytes(524288)
+    data = b'a' + block[1:] + block * 15 + b'end'
+    tar = work / 'large.tar'
+    entries = [('first', 0o755, data), ('second', 0o644, data),
+               ('third', 0o600, b'after')]
+    fixture(tar, entries)
+    for mode in ('default', 'dense'):
+        image = work / f'large-{mode}.sqfs'
+        env = os.environ.copy()
+        env.pop('VK8S_LAYER_COMPRESSION', None)
+        if mode == 'dense':
+            env['VK8S_LAYER_COMPRESSION'] = mode
+        reply = subprocess.check_output([writer, tar, image], env=env)
+        assert reply.startswith(b'OK '), reply
+        with image.open('rb') as f:
+            size, _, codec, log = struct.unpack_from('<IIHH', f.read(24), 12)
+        expected = 19 if codec == 6 and mode == 'default' else 17
+        assert (size, log) == (1 << expected, expected)
+        tree = work / f'large-{mode}'
+        subprocess.run(['unsquashfs', '-processors', '1', '-no-progress',
+                        '-d', tree, image], check=True, stdout=subprocess.DEVNULL)
+        for name, perm, contents in entries:
+            assert (tree / name).read_bytes() == contents
+            assert (tree / name).stat().st_mode & 0o777 == perm
+        print('PASS', mode, size, 'byte blocks on large tar')
+
+
 def check_holes(writer, work):
     # Keep one stored block per nonempty file. A zero tail must not
     # consume any bytes between the data and the inode table.
@@ -245,6 +275,7 @@ def check_frames(writer, work):
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as directory:
         check(Path(sys.argv[1]).resolve(), Path(directory))
+        check_large(Path(sys.argv[1]).resolve(), Path(directory))
         check_holes(Path(sys.argv[1]).resolve(), Path(directory))
         check_frames(Path(sys.argv[1]).resolve(), Path(directory))
         check_padded_headers(Path(sys.argv[1]).resolve(), Path(directory))

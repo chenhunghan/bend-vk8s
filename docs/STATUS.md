@@ -6,11 +6,12 @@ conformance archive. Known divergences from vcluster are listed at the end.
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
-for the 80% target. The December 14 fresh install with capped read-ahead
-on read-only disks used 1,086 MiB physical memory, 7.258% of one core
-and 307.87 MiB allocated disk. That is 17.6%, 17.1% and 29.9% below
-the baseline. Host memory fell 142 MiB from the preceding run, mostly
-in guest cache and buffers. Existing asset installs stay unchanged.
+for the 80% target. The December 14 fresh install used 1,077 MiB physical
+memory, 7.275% of one core and 305.73 MiB allocated disk. That is
+18.3%, 16.9% and 30.4% below the baseline. Larger Zstd blocks for
+five of the 28 system layers saved 2,052 KiB. The previous change
+capped read-ahead on read-only disks and reduced host memory by
+142 MiB in one comparison. Existing assets and layers stay unchanged.
 
 In [offline comparisons](ref/layers-compress.md),
 omitting trailing zeros from the header lists saved 3.8% of writer
@@ -104,7 +105,7 @@ reduced allocated disk from 234.1 to 217.4 MiB on the one-vCPU
 profile. The cold boot through CoreDNS rollout took 41 seconds
 versus 35. This requires an XZ-capable ARM64 kernel and an explicit
 [`VK8S_LAYER_COMPRESSION=xz-arm64` request](ref/layers-compress.md#arm64-xz-layers).
-The writer still defaults to Zstd level 4 when available.
+The default writer uses Zstd when available.
 
 [Go heap growth trials](ref/footprint-2026-12-11.md#go-heap-growth-trials-2026-12-13)
 kept the one-vCPU host and role disks fixed. GOGC=25 saved 17 MiB
@@ -114,7 +115,7 @@ GOGC=100 improved neither metric. The default stays at 50.
 [Dense shared layers](ref/layers-compress.md#dense-compression-for-new-layers)
 saved 9.35 MiB across 28 system images offline. Median writer CPU
 rose from 1.40 to 14.04 seconds. This is opt-in for new fills with
-`VK8S_LAYER_COMPRESSION=dense`. The default remains Zstd level 4.
+`VK8S_LAYER_COMPRESSION=dense`.
 
 [Local bend-vmm 6c88a1d](ref/footprint-2026-12-11.md#balloon-page-buffers-and-guest-refaults-2026-12-13)
 decodes each balloon buffer in one pass. Its isolated CPU cost fell

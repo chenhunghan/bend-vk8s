@@ -379,8 +379,20 @@ def Sqfs.count(ns: List<&2, Nd>, c: Cnt) -> Cnt:
 # Inode sizes
 # -----------
 
+# Every inode position must count words at the same block size as
+# the writer, including holes and a final partial data block.
+def Sqfs.data_block(wide: Bool) -> U32:
+  Bool.pick(U32, wide, 524288, Sqfs.block())
+
+def Sqfs.data_log(wide: Bool) -> U32:
+  Bool.pick(U32, wide, 19, Sqfs.block_log())
+
+def Sqfs.word_count(+size: U32, wide: Bool) -> U32:
+  +block : U32 = Sqfs.data_block(wide)
+  U32.div((size + (block - 1 : U32) : U32), block)
+
 def Sqfs.blocks(+size: U32) -> U32:
-  U32.div((size + 131071 : U32), Sqfs.block())
+  Sqfs.word_count(size, False{})
 
 # Whether a directory needs the extended inode: xattrs, or a listing that
 # may pass the basic inode's 16-bit size.
@@ -389,10 +401,10 @@ def Sqfs.dir_ext(x: Bool, bound: U32) -> Bool:
 
 # An inode's bytes, by basic type: x (it has xattrs), nlink (a regular
 # file's links), big (a directory needs the extended inode), the symlink
-# target's length, the file's size.
-def Sqfs.isize(+code: U32, +x: Bool, +nlink: U32, +big: Bool, +llen: U32, +size: U32) -> U32:
+# target's length, the number of data block words.
+def Sqfs.isize(+code: U32, +x: Bool, +nlink: U32, +big: Bool, +llen: U32, +words: U32) -> U32:
   Bool.pick(U32, U32.is_eq(code, 1), Bool.pick(U32, big, 40, 32),
-    Bool.pick(U32, U32.is_eq(code, 2), (Bool.pick(U32, Bool.or(x, U32.is_gt(nlink, 1)), 56, 32) + (4 * Sqfs.blocks(size) : U32) : U32),
+    Bool.pick(U32, U32.is_eq(code, 2), (Bool.pick(U32, Bool.or(x, U32.is_gt(nlink, 1)), 56, 32) + (4 * words : U32) : U32),
       Bool.pick(U32, U32.is_eq(code, 3), (Bool.pick(U32, x, 28, 24) + llen : U32),
         Bool.pick(U32, U32.is_eq(code, 6), Bool.pick(U32, x, 24, 20),
           Bool.pick(U32, x, 28, 24)))))
@@ -488,50 +500,50 @@ def Sqfs.pos.index(nh: U32, info: Map<&2, Inf>, +host: String, +inf: Inf) -> Map
     case _:
       Map.set(&2, Inf, info, "h" ++ host, inf)
 
-def Sqfs.pos.e(r: Map<&2, U32> & U32, hl: Map<&2, U32>, +nh: U32, bnd: Map<&2, U32>, +bound: U32, opq: Map<&2, U32>, +no: U32, info: Map<&2, Inf>, +num: U32, +pos: U32, +path: String, +host: String, +code: U32, xs: List<&2, T.Xattr>, +llen: U32, +size: U32) -> Ps:
+def Sqfs.pos.e(r: Map<&2, U32> & U32, hl: Map<&2, U32>, +nh: U32, bnd: Map<&2, U32>, +bound: U32, opq: Map<&2, U32>, +no: U32, info: Map<&2, Inf>, +num: U32, +pos: U32, +path: String, +host: String, +code: U32, xs: List<&2, T.Xattr>, +llen: U32, +words: U32) -> Ps:
   match r:
     case (sub, +ns):
       +x : Bool = Sqfs.has_x(no, xs)
       +ext : Bool = Sqfs.ext(code, x, nh, bound)
-      +isz : U32 = Sqfs.isize(code, x, (nh + 1 : U32), Sqfs.dir_ext(x, bound), llen, size)
+      +isz : U32 = Sqfs.isize(code, x, (nh + 1 : U32), Sqfs.dir_ext(x, bound), llen, words)
       +inf : Inf = Inf{num, pos, code, ext, x, Sqfs.nlink(code, nh, ns), U32.is_gt(no, 0)}
       Ps{Cnt{hl, sub, bnd, opq}, Sqfs.pos.index(nh, Map.set(&2, Inf, info, "p" ++ path, inf), host, inf),
         (num + 1 : U32), (pos + isz : U32)}
 
-def Sqfs.pos.d(r: Map<&2, U32> & U32, sub: Map<&2, U32>, hl: Map<&2, U32>, +nh: U32, opq: Map<&2, U32>, +no: U32, info: Map<&2, Inf>, +num: U32, +pos: U32, +path: String, +host: String, +code: U32, xs: List<&2, T.Xattr>, +llen: U32, +size: U32) -> Ps:
+def Sqfs.pos.d(r: Map<&2, U32> & U32, sub: Map<&2, U32>, hl: Map<&2, U32>, +nh: U32, opq: Map<&2, U32>, +no: U32, info: Map<&2, Inf>, +num: U32, +pos: U32, +path: String, +host: String, +code: U32, xs: List<&2, T.Xattr>, +llen: U32, +words: U32) -> Ps:
   match r:
     case (bnd, +bound):
-      Sqfs.pos.e(Sqfs.look(sub, path), hl, nh, bnd, bound, opq, no, info, num, pos, path, host, code, xs, llen, size)
+      Sqfs.pos.e(Sqfs.look(sub, path), hl, nh, bnd, bound, opq, no, info, num, pos, path, host, code, xs, llen, words)
 
-def Sqfs.pos.c(r: Map<&2, U32> & U32, bnd: Map<&2, U32>, sub: Map<&2, U32>, hl: Map<&2, U32>, +nh: U32, info: Map<&2, Inf>, +num: U32, +pos: U32, +path: String, +host: String, +code: U32, xs: List<&2, T.Xattr>, +llen: U32, +size: U32) -> Ps:
+def Sqfs.pos.c(r: Map<&2, U32> & U32, bnd: Map<&2, U32>, sub: Map<&2, U32>, hl: Map<&2, U32>, +nh: U32, info: Map<&2, Inf>, +num: U32, +pos: U32, +path: String, +host: String, +code: U32, xs: List<&2, T.Xattr>, +llen: U32, +words: U32) -> Ps:
   match r:
     case (opq, +no):
       # Only directories use listing bounds and subdirectory counts.
       match code:
         case 1:
-          Sqfs.pos.d(Sqfs.look(bnd, path), sub, hl, nh, opq, no, info, num, pos, path, host, code, xs, llen, size)
+          Sqfs.pos.d(Sqfs.look(bnd, path), sub, hl, nh, opq, no, info, num, pos, path, host, code, xs, llen, words)
         case _:
-          Sqfs.pos.e((sub, 0), hl, nh, bnd, 0, opq, no, info, num, pos, path, host, code, xs, llen, size)
+          Sqfs.pos.e((sub, 0), hl, nh, bnd, 0, opq, no, info, num, pos, path, host, code, xs, llen, words)
 
-def Sqfs.pos.b(r: Map<&2, U32> & U32, opq: Map<&2, U32>, bnd: Map<&2, U32>, sub: Map<&2, U32>, info: Map<&2, Inf>, +num: U32, +pos: U32, +path: String, +host: String, +code: U32, xs: List<&2, T.Xattr>, +llen: U32, +size: U32) -> Ps:
+def Sqfs.pos.b(r: Map<&2, U32> & U32, opq: Map<&2, U32>, bnd: Map<&2, U32>, sub: Map<&2, U32>, info: Map<&2, Inf>, +num: U32, +pos: U32, +path: String, +host: String, +code: U32, xs: List<&2, T.Xattr>, +llen: U32, +words: U32) -> Ps:
   match r:
     case (hl, +nh):
-      Sqfs.pos.c(Sqfs.look(opq, path), bnd, sub, hl, nh, info, num, pos, path, host, code, xs, llen, size)
+      Sqfs.pos.c(Sqfs.look(opq, path), bnd, sub, hl, nh, info, num, pos, path, host, code, xs, llen, words)
 
-def Sqfs.pos.one(s: Ps, +n: Nd) -> Ps:
+def Sqfs.pos.one(wide: Bool, s: Ps, +n: Nd) -> Ps:
   match s:
     case Ps{Cnt{hl, sub, bnd, opq}, info, +num, +pos}:
       match n:
         case Nd{k, +path, p, nm, +host, t, m, u, g, r, mt, xs, +link, +size, st}:
           Sqfs.pos.b(Sqfs.look(hl, host), opq, bnd, sub, info, num, pos, path, host, Sqfs.code(t), xs,
-            U32.from_nat(String.length(link)), size)
+            U32.from_nat(String.length(link)), Sqfs.word_count(size, wide))
 
-def Sqfs.pos(ns: List<&2, Nd>, s: Ps) -> Ps:
+def Sqfs.pos(+wide: Bool, ns: List<&2, Nd>, s: Ps) -> Ps:
   match ns:
     case Nil{}:
       s
     case Con{+n, t}:
-      Sqfs.pos(t, Sqfs.pos.one(s, n))
+      Sqfs.pos(wide, t, Sqfs.pos.one(wide, s, n))
 
 # Directory listings
 # ------------------
@@ -1019,6 +1031,7 @@ def Sqfs.xz() -> U32:
 type Encoding is Data:
   EncLz4{}
   EncZstd{level: U32}
+  EncWide{}
   EncXz{}
 
 def Sqfs.request_xz(mode: String) -> Bool:
@@ -1033,10 +1046,37 @@ def Sqfs.encoding(xz: Bool, zstd: Bool, mode: String) -> Encoding:
     case False{} False{}:
       EncLz4{}
 
+# Hvf.path_facts gives existence, mode and the high and low size
+# words. Use larger frames only for default Zstd on regular layer
+# tars of at least 16 MiB. Keep the smaller workspace on small mounts.
+def Sqfs.large_tar(facts: List<&2, U32>) -> Bool:
+  match facts:
+    case Con{+there, Con{+mode, Con{+hi, Con{+lo, rest}}}}:
+      Bool.not(U32.is_zero(there)) && U32.is_eq(U32.and(mode, 61440), 32768) &&
+        (Bool.not(U32.is_zero(hi)) || U32.is_ge(lo, 16777216))
+    case _:
+      False{}
+
+def Sqfs.for_tar(+enc: Encoding, large: Bool) -> Encoding:
+  match enc large:
+    case EncZstd{4} True{}:
+      EncWide{}
+    case _ _:
+      enc
+
+def Sqfs.wide(enc: Encoding) -> Bool:
+  match enc:
+    case EncWide{}:
+      True{}
+    case _:
+      False{}
+
 def Sqfs.codec(enc: Encoding) -> U32:
   match enc:
     case EncXz{}:
       Sqfs.xz()
+    case EncWide{}:
+      Sqfs.zstd()
     case EncZstd{level}:
       Sqfs.zstd()
     case EncLz4{}:
@@ -1056,13 +1096,13 @@ def Sqfs.codec_flags(+codec: U32, +has: Bool) -> U32:
 type Zc is Data:
   Zc{codec: U32, wm: Map<&2, List<&2, U32>>}
 
-def Sqfs.img.fin(+z: U32, +has: Bool, xt: +List<U32> & U32, +e0: U32, +total: U32, +nids: U32, +dstart: U32, +fstart: U32, +idstart: U32, +after: U32, +head: +List<U32>) -> Img:
+def Sqfs.img.fin(+wide: Bool, +z: U32, +has: Bool, xt: +List<U32> & U32, +e0: U32, +total: U32, +nids: U32, +dstart: U32, +fstart: U32, +idstart: U32, +after: U32, +head: +List<U32>) -> Img:
   match xt:
     case (+xbytes, +xstart):
       +end : U32 = Sqfs.img.end(has, xbytes, after)
       +pad : U32 = U32.mod((4096 - U32.mod(end, 4096) : U32), 4096)
-      +sb : +List<U32> = Sqfs.cat([Sqfs.le32(Sqfs.magic()), Sqfs.le32(total), Sqfs.le32(0), Sqfs.le32(Sqfs.block()), Sqfs.le32(0),
-        Sqfs.le16(z), Sqfs.le16(Sqfs.block_log()),
+      +sb : +List<U32> = Sqfs.cat([Sqfs.le32(Sqfs.magic()), Sqfs.le32(total), Sqfs.le32(0), Sqfs.le32(Sqfs.data_block(wide)), Sqfs.le32(0),
+        Sqfs.le16(z), Sqfs.le16(Sqfs.data_log(wide)),
         Sqfs.le16(Sqfs.codec_flags(z, has)), Sqfs.le16(nids), Sqfs.le16(4), Sqfs.le16(0),
         Sqfs.le64(0, 0), Sqfs.le64(0, end), Sqfs.le64(0, idstart),
         Bool.pick(+List<U32>, has, Sqfs.le64(0, xstart), Sqfs.le64_none()),
@@ -1070,7 +1110,7 @@ def Sqfs.img.fin(+z: U32, +has: Bool, xt: +List<U32> & U32, +e0: U32, +total: U3
         Bool.pick(+List<U32>, U32.is_eq(z, Sqfs.lz4()), Sqfs.opts_z(), Nil{})])
       Img{Sqfs.cat([head, Bool.pick(+List<U32>, has, xbytes, Nil{}), Sqfs.zeros(pad)]), sb, end}
 
-def Sqfs.img.at(+z: U32, +e0: U32, +total: U32, +inodes: +List<U32>, +dirs: +List<U32>, +ids: +List<U32>, +nids: U32, x: Xa) -> Img:
+def Sqfs.img.at(wide: Bool, +z: U32, +e0: U32, +total: U32, +inodes: +List<U32>, +dirs: +List<U32>, +ids: +List<U32>, +nids: U32, x: Xa) -> Img:
   match x:
     case Xa{kv, kl, ents, +xn}:
       +it : +List<U32> = Sqfs.frame(inodes)
@@ -1083,7 +1123,7 @@ def Sqfs.img.at(+z: U32, +e0: U32, +total: U32, +inodes: +List<U32>, +dirs: +Lis
       +after : U32 = (idstart + Sqfs.len(idx) : U32)
       +has : Bool = U32.is_gt(xn, 0)
       xt : +List<U32> & U32 = Sqfs.xtables(Sqfs.cat(List.reverse(&2, +List<U32>, kv)), Sqfs.cat(List.reverse(&2, +List<U32>, ents)), xn, after)
-      Sqfs.img.fin(z, has, xt, e0, total, nids, dstart, fstart, idstart, after, Sqfs.cat([it, dt, idt, idx]))
+      Sqfs.img.fin(wide, z, has, xt, e0, total, nids, dstart, fstart, idstart, after, Sqfs.cat([it, dt, idt, idx]))
 
 # A regular file's inode with its block list (its last bytes) replaced
 # by ws; no words leave it as it is.
@@ -1095,23 +1135,23 @@ def Sqfs.reword(+inode: +List<U32>, +ws: List<&2, U32>) -> +List<U32>:
       +n : U32 = (4 * U32.from_nat(List.length(&2, U32, ws)) : U32)
       List.append(&2, U32, List.take(&2, U32, inode, U32.to_nat((Sqfs.len(inode) - n : U32))), Sqfs.words(ws))
 
-def Sqfs.image.es(s: Es, +codec: U32, +dirs: +List<U32>, +total: U32, +e0: U32) -> Img:
+def Sqfs.image.es(wide: Bool, s: Es, +codec: U32, +dirs: +List<U32>, +total: U32, +e0: U32) -> Img:
   match s:
     case Es{info, lst, Ids{m, list, +nids}, xa, InodeTable{wm, out}, t}:
-      Sqfs.img.at(codec, e0, total, Sqfs.cat(List.reverse(&2, +List<U32>, out)), dirs,
+      Sqfs.img.at(wide, codec, e0, total, Sqfs.cat(List.reverse(&2, +List<U32>, out)), dirs,
         Sqfs.ids.bytes(List.reverse(&2, U32, list)), nids, xa)
 
-def Sqfs.image.ls(s: Ls, c: Zc, ino: List<&2, Nd>, +total: U32, +e0: U32) -> Img:
+def Sqfs.image.ls(wide: Bool, s: Ls, c: Zc, ino: List<&2, Nd>, +total: U32, +e0: U32) -> Img:
   match s c:
     case Ls{info, cu, o, chs, out, l, lst} Zc{codec, wm}:
       table : InodeTable = InodeTable{wm, Nil{}}
-      Sqfs.image.es(Sqfs.e(ino, Es{info, lst, Ids{Map.new(&2, U32), Nil{}, 0}, Xa{Nil{}, 0, Nil{}, 0}, table, total}),
+      Sqfs.image.es(wide, Sqfs.e(ino, Es{info, lst, Ids{Map.new(&2, U32), Nil{}, 0}, Xa{Nil{}, 0, Nil{}, 0}, table, total}),
         codec, Sqfs.cat(List.reverse(&2, +List<U32>, out)), total, e0)
 
-def Sqfs.image.ps(s: Ps, c: Zc, +ns: List<&2, Nd>, +ino: List<&2, Nd>, +e0: U32) -> Img:
+def Sqfs.image.ps(wide: Bool, s: Ps, c: Zc, +ns: List<&2, Nd>, +ino: List<&2, Nd>, +e0: U32) -> Img:
   match s:
     case Ps{cnt, info, +num, pos}:
-      Sqfs.image.ls(Sqfs.ls(Sqfs.listed(ns), Ls{info, "", False{}, Nil{}, Nil{}, 0, Map.new(&2, Lst)}), c, ino, (num - 1 : U32), e0)
+      Sqfs.image.ls(wide, Sqfs.ls(Sqfs.listed(ns), Ls{info, "", False{}, Nil{}, Nil{}, 0, Map.new(&2, Lst)}), c, ino, (num - 1 : U32), e0)
 
 def Sqfs.nds(ps: List<&2, Put>) -> List<&2, Nd>:
   match ps:
@@ -1120,15 +1160,15 @@ def Sqfs.nds(ps: List<&2, Put>) -> List<&2, Nd>:
     case Con{p, t}:
       Con{Sqfs.nd(p), Sqfs.nds(t)}
 
-def Sqfs.image.of(+ns: List<&2, Nd>, c: Zc, +e0: U32) -> Img:
+def Sqfs.image.of(+wide: Bool, +ns: List<&2, Nd>, c: Zc, +e0: U32) -> Img:
   +cnt : Cnt = Sqfs.count(ns, Cnt{Map.new(&2, U32), Map.new(&2, U32), Map.new(&2, U32), Map.new(&2, U32)})
   +ino : List<&2, Nd> = Sqfs.inodes(ns)
-  Sqfs.image.ps(Sqfs.pos(ino, Ps{cnt, Map.new(&2, Inf), 1, 0}), c, ns, ino, e0)
+  Sqfs.image.ps(wide, Sqfs.pos(wide, ino, Ps{cnt, Map.new(&2, Inf), 1, 0}), c, ns, ino, e0)
 
 # The image of a layer stored raw: its entries (each regular file with
 # where the host put its data, from 96), the data ending at e0.
 def Sqfs.image(puts: List<&2, Put>, +e0: U32) -> Img:
-  Sqfs.image.of(Sqfs.sort(Sqfs.nds(puts)), Zc{Sqfs.zlib(), Map.new(&2, List<&2, U32>)}, e0)
+  Sqfs.image.of(False{}, Sqfs.sort(Sqfs.nds(puts)), Zc{Sqfs.zlib(), Map.new(&2, List<&2, U32>)}, e0)
 
 # A tar entry and, for a regular file, where its stored blocks start in
 # the image and each block's word (Zip.blocks of bend-kube-runtime).
@@ -1157,8 +1197,8 @@ def Sqfs.z.puts(ps: List<&2, Zput>) -> List<&2, Put>:
       Con{Put{e, st}, Sqfs.z.puts(t)}
 
 # Select once for the image. All files share the same compression ID.
-def Sqfs.encoded(enc: Encoding, +puts: List<&2, Zput>, +e0: U32) -> Img:
-  Sqfs.image.of(Sqfs.sort(Sqfs.nds(Sqfs.z.puts(puts))), Zc{Sqfs.codec(enc), Sqfs.z.wm(puts, Map.new(&2, List<&2, U32>))}, e0)
+def Sqfs.encoded(+enc: Encoding, +puts: List<&2, Zput>, +e0: U32) -> Img:
+  Sqfs.image.of(Sqfs.wide(enc), Sqfs.sort(Sqfs.nds(Sqfs.z.puts(puts))), Zc{Sqfs.codec(enc), Sqfs.z.wm(puts, Map.new(&2, List<&2, U32>))}, e0)
 
 def Sqfs.compressed(zstd: Bool, +puts: List<&2, Zput>, +e0: U32) -> Img:
   Sqfs.encoded(Sqfs.encoding(False{}, zstd, ""), puts, e0)

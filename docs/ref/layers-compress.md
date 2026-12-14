@@ -1,5 +1,32 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## Zstd block size for large layers, 2026-12-14
+
+The default writer chooses the block size once per image, from the
+uncompressed tar size. At 16 MiB or more it uses Zstd level 3 and
+512 KiB blocks. Smaller tars and unknown file sizes keep level 4 and
+128 KiB blocks. This limits the extra buffering to large layers. Dense
+Zstd, ARM64 XZ and LZ4 keep their previous settings. An existing image
+carries its own block size in its superblock and needs no conversion.
+
+Nine paired macOS ARM64 runs alternated order between the native
+`tests/layer_image.bend` writer at 4de6e46 and the new writer. Both
+used Clang `-Oz` and the same 28 unpacked system layer tars from
+v1.36.6. Each row gives medians over runs of all 28 layers, excluding
+downloads, decompression and verification. Peak RSS is the largest
+single writer in each run.
+
+| Writer | Image bytes | CPU, ms | Elapsed, ms | Peak RSS, KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Fixed 128 KiB | 85,573,632 | 912.6 | 971.7 | 18,192 |
+| Size selected per layer | 83,472,384 | 863.5 | 921.8 | 18,656 |
+
+Five images used the larger blocks. Across all images the writer used
+5.4% less CPU and 2.5% fewer bytes, with a 464 KiB increase in peak RSS.
+We decoded all 3,020 regular files with `unsquashfs` and compared each
+with its tar entry. The [live run](production-footprint.md) measures the
+whole cluster separately.
+
 ## Zero padding in layer headers, 2026-12-14
 
 The native layer reader now returns a tar header's original length and
@@ -166,9 +193,9 @@ or running `vk8s layers fill IMAGE`. A running service keeps its own
 environment. The setting affects new fills only. Existing layers stay
 readable and are reused. It leaves the base and role disks unchanged.
 
-With libzstd, the writer uses level 15 for `dense` and level 4 by
-default, including for unknown values. Without libzstd both
-modes use built-in LZ4. Blocks remain independently readable at 128 KiB.
+In this earlier trial, the writer used Zstd level 15 for `dense` and
+level 4 by default, both with 128 KiB blocks. Without libzstd both
+modes use built-in LZ4.
 
 Four paired runs on macOS arm64 alternated which mode went first.
 Each run used a native `tests/layer_image.bend` writer built with

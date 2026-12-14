@@ -19,11 +19,12 @@ refilled it every run) overloaded that agent and hung the Mac twice
 
 - A layer is one file, `~/.vk8s/layers/<hex>.sqfs`: a squashfs 4.0 image
   of the layer's tar, written by the host filler. The filler picks one
-  compressor per image. With libzstd it uses level 4 by default or
+  compressor per image. With libzstd the default is level 3 for tars of
+  at least 16 MiB and level 4 for smaller tars. An explicit request selects
   [level 15 for dense fills](layers-compress.md#dense-compression-for-new-layers).
   Without libzstd it uses bend-kube-runtime's built-in lz4. On compatible
   ARM64 deployments, [XZ](layers-compress.md#arm64-xz-layers) is an opt-in
-  alternative to both. Each 128 KiB block is independent.
+  alternative to both. Each block is independent.
   An incompressible block stays raw (bit 24 in its size word). The
   tables also stay raw (bit 15 in the metadata header). Compressing
   those saved only 0.3%. The file-to-file effects `LayerFs.compressed_blocks`
@@ -32,7 +33,8 @@ refilled it every run) overloaded that agent and hung the Mac twice
   garbage collection removes them.
 - Format: Linux v6.12 fs/squashfs/squashfs_fs.h (super block, inodes,
   directory headers and entries, id table, xattr tables) and xattr.h.
-  The block size is 128 KiB (block_log 17). Zstd (id 6) and XZ
+  The default large-tar Zstd path uses 512 KiB blocks (block_log 19).
+  Other paths use 128 KiB blocks (block_log 17). Zstd (id 6) and XZ
   (id 4) both start at byte 96 without compression options. For lz4 the super block names lz4
   (compression id 5) and sets COMP_OPT: the kernel refuses an lz4 image
   without the compressor's options, 10 bytes after the super block, so
@@ -58,7 +60,7 @@ refilled it every run) overloaded that agent and hung the Mac twice
 - The host fill (host/layers/unpack.bend): blob -> one decompressed tar
   (`<root>/tmp/<hex>.<n>.tar`, as today) -> a new image file
   `<root>/tmp/<hex>.<n>.sqfs` (space for the header and options, then each regular file's
-  data copied from the tar in 128 KiB blocks, then the tables, then the
+  data copied from the tar in whole or partial blocks, then the tables, then the
   super block written at offset 0) -> fsync -> the records -> one rename
   to `<root>/layers/<hex>.sqfs` -> F_FULLFSYNC of `<root>/layers`. The
   tar is removed. No per-entry host file, no .bend-meta.

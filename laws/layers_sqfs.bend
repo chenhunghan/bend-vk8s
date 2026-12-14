@@ -218,3 +218,19 @@ law layers_sqfs.xz_start:
 law layers_sqfs.xz_flags:
   for +has: Bool
   {Q.Sqfs.codec_flags(Q.Sqfs.xz(), has) == Q.Sqfs.codec_flags(Q.Sqfs.zstd(), has) : U32}
+
+# Proposed: large default Zstd images keep the codec and data offset.
+# No other codec or explicit dense mode changes its block geometry.
+law layers_sqfs.wide_codec:
+  {Q.Sqfs.codec(Q.EncWide{}) == Q.Sqfs.codec(Q.EncZstd{4}) : U32}
+law layers_sqfs.wide_start:
+  {Q.Sqfs.encoding_start(Q.EncWide{}) == Q.Sqfs.encoding_start(Q.EncZstd{4}) : U32}
+law layers_sqfs.wide_xz:
+  for large: Bool
+  {Q.Sqfs.for_tar(Q.EncXz{}, large) == Q.EncXz{} : Q.Encoding}
+law layers_sqfs.wide_lz4:
+  for large: Bool
+  {Q.Sqfs.for_tar(Q.EncLz4{}, large) == Q.EncLz4{} : Q.Encoding}
+law layers_sqfs.wide_dense:
+  for large: Bool
+  {Q.Sqfs.for_tar(Q.EncZstd{15}, large) == Q.EncZstd{15} : Q.Encoding}

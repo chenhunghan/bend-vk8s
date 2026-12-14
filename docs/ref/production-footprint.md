@@ -1,5 +1,35 @@
 # Production defaults on macOS arm64, 2026-12-14
 
+## Larger Zstd blocks for large layers
+
+A fresh default installation on macOS ARM64 used the signed host based
+on 4de6e46 with SHA-256
+`f7cc063c3e187efa55580ffc7216124350147e8d6e6a7381f95f8b83dd0a2786`.
+Only the home and service ports were isolated. Plain `vk8s create one`
+used the pinned VMM and downloaded v1.36.6-0c159773 and OpenSSL.
+The node and three system pods were ready after 54 seconds. We waited
+two minutes and sampled ten awake minutes with default sleep enabled.
+
+| Metric | Baseline mean at 75863d7 | This run | Reduction | 80% target |
+| --- | ---: | ---: | ---: | ---: |
+| Physical memory, MiB | 1,318.5 | 1,077 | 18.3% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.275 | 16.9% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 305.73 | 30.4% | 87.83 |
+
+The layer store used 81,628 KiB, down 2,052 KiB from the run below.
+The [new writer](layers-compress.md) produced five 512 KiB block
+images and 23 with 128 KiB blocks. All 28 used Zstd. The home occupied
+308,304 KiB and the executable 4,764 KiB. Existing stores keep their
+old images until normal garbage collection.
+
+The VM accounted for 1,042 MiB and 43.62 of 43.65 CPU seconds.
+The layer service used 20 MiB and stayed at 1.72 CPU seconds. Guest
+counters showed 499,676 KiB cached, 47,444 KiB buffers and 345,196 KiB
+anonymous pages. One sample per build cannot establish a change in
+idle CPU or memory. Readiness, pod IPv4 and DNS, shared snapshot
+usage, watch replay and the 300-ConfigMap workload passed. Cleanup
+left no test processes.
+
 ## Read-ahead on fresh installs
 
 On macOS ARM64, plain `vk8s create one` downloaded the pinned

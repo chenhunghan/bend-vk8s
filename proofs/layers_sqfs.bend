@@ -154,3 +154,18 @@ def L.layers_sqfs.xz_start():
 
 def L.layers_sqfs.xz_flags(has):
   {==}
+
+def L.layers_sqfs.wide_codec():
+  {==}
+
+def L.layers_sqfs.wide_start():
+  {==}
+
+def L.layers_sqfs.wide_xz(large):
+  {==}
+
+def L.layers_sqfs.wide_lz4(large):
+  {==}
+
+def L.layers_sqfs.wide_dense(large):
+  {==}
