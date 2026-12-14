@@ -149,10 +149,11 @@ static const u64 vk8s_literals[] = {{ {', '.join(literals)} }};"""
 def backport_vmm(source):
     """Backport bend-vmm fixes to the pinned effect emitted by Bend 2.0.40.
 
-    Includes 35bd116 (vCPU waits), 116e5f6 (disk IO), 4d4569e (balloon
-    batching), 48ea405 and a187f31 (settle host writes), and the sparse RAM
-    writer from 327d16d, 9c7935b and 721ec17. The pack reader also
-    uses macOS and Linux cache hints from 4c07f9d for vk8s layer images.
+    Includes 35bd116 (vCPU waits), ffa28dd (pause counter), 116e5f6
+    (disk IO), 4d4569e (balloon batching), 48ea405 and a187f31
+    (settle host writes), and the sparse RAM writer from 327d16d,
+    9c7935b and 721ec17. The pack reader also uses macOS and Linux
+    cache hints from 4c07f9d for vk8s layer images.
 
     Remove together with scripts/patches/bend-vmm.patch on the next
     VMM pin that includes these fixes. Never edit the user's Bend cache.
@@ -166,7 +167,7 @@ def backport_vmm(source):
     last = source.index(end, first) + len(end)
     effect = source[first:last].encode()
     before = "f06e5a1d9a891158b909419903f7d80a01b6c2ab82e85b312bc927f7cab2136e"
-    after = "023e13dbd0e76e8b728a6efa1919d3b034a3375b1e32f417045ed9bd5d289950"
+    after = "6731a8abb67fbee5f221b3e6c76ae97f284f3d93c56916dab1c250df4bc672d1"
     digest = hashlib.sha256(effect).hexdigest()
     if digest == after:
         return source

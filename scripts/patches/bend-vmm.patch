@@ -65,6 +65,11 @@
  #ifdef __APPLE__
    hv_vcpu_t       vcpu;
    hv_vcpu_exit_t* exit;
+@@ -887,3 +909,3 @@
+ static int             hvf_paused;
+-static int             hvf_running;     // vCPUs inside hv_vcpu_run
++static _Atomic int     hvf_running;     // vCPUs inside hv_vcpu_run
+ static uint64_t        hvf_pause_start; // the host clock at pause (mach_absolute_time on macOS)
 @@ -1476,7 +1498,8 @@
      pthread_mutex_unlock(&hvf_gate_mu);
      hvf_service(c);
@@ -75,6 +80,22 @@
        pthread_cond_wait(&hvf_gate_cv, &hvf_gate_mu);
      }
    }
+@@ -1483,3 +1506,3 @@
+   uint64_t total = hvf_pause_total;
+-  hvf_running++;
++  atomic_fetch_add(&hvf_running, 1);
+   pthread_mutex_unlock(&hvf_gate_mu);
+@@ -1499,6 +1522,6 @@
+ static void hvf_ungate(void) {
+-  pthread_mutex_lock(&hvf_gate_mu);
+-  hvf_running--;
+-  pthread_cond_broadcast(&hvf_gate_cv);
+-  pthread_mutex_unlock(&hvf_gate_mu);
++  // Only Hvf.pause_state polls this count. Entry increments under
++  // the gate lock, so the count can only fall while paused. Publish
++  // completion before a status reader observes the last vCPU leave.
++  atomic_fetch_sub(&hvf_running, 1);
+ }
 @@ -1733,8 +1756,8 @@
        }
        int r = vmb_vcpu_create(c, cpu);
@@ -432,6 +453,11 @@
        if (acc && fstat(fd, &b1) == 0) {
          hvf_share_add(sh, (int64_t)b1.st_size - (int64_t)b0.st_size);
        }
+@@ -4987,3 +5124,3 @@
+   pthread_mutex_lock(&hvf_gate_mu);
+-  uint32_t ws[2] = {(uint32_t)hvf_paused, (uint32_t)hvf_running};
++  uint32_t ws[2] = {(uint32_t)hvf_paused, (uint32_t)atomic_load(&hvf_running)};
+   pthread_mutex_unlock(&hvf_gate_mu);
 @@ -4997,6 +5134,8 @@
    const uint8_t* b = p;
    while (n) {

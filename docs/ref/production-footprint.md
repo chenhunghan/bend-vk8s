@@ -1,5 +1,84 @@
 # Production defaults on macOS arm64, 2026-12-14
 
+## vCPU exits and pause accounting
+
+The signed macOS ARM64 host built from c8a0b0b with the
+[pause counter change](#pause-counter) had SHA-256
+`93866febef0ee1248d5b90867e9d42bb4932365ec97e65206dc9be115706f8ff`.
+With only the home and service ports isolated, plain `vk8s create one`
+downloaded v1.36.6-0c159773 and OpenSSL. The node and three system pods
+were ready after 52 seconds. We allowed two minutes to settle and measured
+ten awake minutes with automatic sleep enabled.
+
+| Metric | Baseline mean at 75863d7 | This run | Reduction | 80% target |
+| --- | ---: | ---: | ---: | ---: |
+| Physical memory, MiB | 1,318.5 | 1,097 | 16.8% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.528 | 14.1% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 306.12 | 30.3% | 87.83 |
+
+The home occupied 308,672 KiB and the executable 4,796 KiB. Compared
+with [the previous host](#small-file-reads-during-layer-creation), memory
+fell 14 MiB and CPU rose 0.038 percentage points. One pair of runs
+does not establish a change in idle CPU or memory.
+
+The VMM used 45.14 CPU seconds. The two vCPU threads accounted for
+about 42.93 seconds including guest execution. The main thread used
+2.21 seconds. The VMM control socket's `status json` reported 71,869
+MMIO exits before the sample and 103,187 afterwards. HVC and system
+register counts stayed constant. At about 52 exits per second the
+pause counter accounts for little of the idle workload.
+
+After sampling, `vk8s pause one` hibernated the VM in 1.84 seconds.
+`vk8s resume one` took 0.13 seconds. The node was Ready, the API
+answered `/readyz` and all system pod UIDs and restart counts matched.
+Pod IPv4 and DNS, shared snapshot Usage, watches and 300 ConfigMap
+creates passed after resume. Cleanup left no test processes.
+
+## Where the VM spent CPU time
+
+A separate diagnostic boot of the c8a0b0b host used the published
+v1.36.6-0c159773 guest with plain `vk8s create one`. Two minutes after
+CoreDNS rollout we collected macOS `ps -M` and Linux `/proc/stat` twice,
+180 seconds apart. The guest counters came from an exec in the existing
+Flannel pod. This short interval includes probe overhead.
+
+* The VMM used 13.37 CPU seconds. Its two vCPU threads used about
+  12.62 seconds and the main thread used about 0.76 seconds. Thread
+  times round individually. The vCPU times include hypervisor work.
+* Linux accounted for 4.81 seconds of user work, 2.90 seconds of
+  system work and 1.06 seconds of softirq work. The Linux and macOS
+  counters overlap and use different clocks.
+* The guest saw 290,561 context switches and 182,134 interrupts,
+  including 110,856 on IRQ 11 and 63,860 on IRQ 2. These correspond
+  to the virtual timer and call-function IPI on this ARM64 guest.
+
+### Go CPU query experiment
+
+An experimental host passed `GODEBUG=updatemaxprocs=0` to skip
+[automatic Go CPU limit updates](https://pkg.go.dev/runtime#GOMAXPROCS).
+The kernel command line contained the setting and a fresh pod did
+not inherit it. The probe lacked permission to read the service
+environments, so we could not confirm inheritance by individual daemons.
+Over ten awake minutes after the usual two-minute settle the cluster
+used 7.571% of one core, 1,093 MiB physical memory and 305.73 MiB
+allocated disk. The previous host used 7.490% CPU. We dropped the
+experiment because this run gave no evidence of an idle CPU saving.
+
+### Pause counter
+
+The host backports bend-vmm ffa28dd to the pinned effect. A vCPU
+still enters under the pause mutex. When it leaves, an atomic decrement
+publishes completion. `Hvf.pause_state` polls this count. The condition
+variable serves pause and snapshot events, which retain their wakeups.
+The updated `tests/vcpu_wait.py` holds the mutex while the worker exits
+and checks that the count reaches zero before releasing it.
+
+A macOS ARM64 microbenchmark compiled the old and new gate functions
+with Clang `-Oz`, alternating order over 13 pairs. Each thread entered
+and left the gate 500,000 times. With one thread median process CPU
+fell from 5.29 to 3.28 ms and with two threads from 88.57 to 27.61 ms.
+These loops deliberately maximize contention and execute no guest code.
+
 ## Small file reads during layer creation
 
 The signed macOS ARM64 host built from c79c9ab with

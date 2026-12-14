@@ -6,9 +6,15 @@ conformance archive. Known divergences from vcluster are listed at the end.
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
-for the 80% target. The latest December 14 fresh install used 1,111 MiB
-physical memory, 7.490% of one core and 306.05 MiB allocated disk.
-That is 15.7%, 14.5% and 30.3% below the baseline.
+for the 80% target. The latest December 14 fresh install used 1,097 MiB
+physical memory, 7.528% of one core and 306.12 MiB allocated disk.
+That is 16.8%, 14.1% and 30.3% below the baseline.
+
+The [pause counter](ref/production-footprint.md#pause-counter) uses an
+atomic decrement on vCPU exit. Hibernation and resume preserved the
+three system pods. Only 52 MMIO exits per second occurred during the
+idle sample. The vCPU threads accounted for 42.93 of 45.14 VMM CPU
+seconds, including guest execution.
 
 [Reading a small file and the next header together](ref/layers-compress.md#reading-small-files-and-the-next-header-together-2026-12-14)
 cut writer CPU 4.4% on the 28 system layers. All images were identical.
