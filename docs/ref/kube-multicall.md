@@ -264,6 +264,54 @@ The three system pods showed zero restarts after each idle window.
 Repeat the comparison with the next published guest because its
 compression, Kine and cache handling also change.
 
+## SQLite point reads on ARM64
+
+The v1.36.6 ARM64 builder specializes two more verified files in Kine.
+SQLite stores the row ID in the ordinary name index and Kine's
+`id` is the row ID. Fresh stores use the second name index for
+`name COLLATE NOCASE` in place of the explicit `(name,id)` index.
+On older stores the new index is added and the old one remains.
+Downgrading lets upstream recreate any missing index. A store that
+has run both versions therefore pays for one additional index.
+
+Kine uses SQL `LIKE` even for single-key reads. For slash-prefixed
+patterns without `%` or `_`, six current and historical query variants
+use `GROUP BY +mkv.name`. The unary plus makes it possible to choose
+the selective LIKE range instead of walking the binary index in group
+order. Distinct case variants still form separate groups. The original
+LIKE, revision, start key, deletion, ordering and limit conditions stay
+in place. Wildcard queries keep the original SQL. Preparing the strings
+once per database avoids allocating an extra SQL string per read.
+
+Five pairs of native macOS ARM64 test processes with Go 1.26.10 and
+two Go execution slots alternated order. Each created a fresh SQLite
+WAL database with four revisions of 2,000 ConfigMap keys and performed
+10,000 single-key reads. Both paths used the same schema. The control
+disabled the query rewrite. Process CPU includes startup and fixture
+creation. The per-read measurements exclude setup.
+
+| Median | Original SQL | Point lookup |
+| --- | ---: | ---: |
+| Process CPU, seconds | 4.1305 | 0.6036 |
+| Elapsed per read, µs | 398.291 | 47.620 |
+| Allocated bytes per read | 3,404 | 3,404 |
+| Allocations per read | 69 | 69 |
+
+The 85.4% CPU reduction applies to this isolated workload. The
+[production defaults](production-footprint.md) still download an
+earlier Kine binary. Database size, write cost, and whole-cluster CPU
+with the new index need separate live measurements.
+
+The ARM64 release packer rebuilt the Kine-only input for Zig 0.14.1
+and 0.17.1. Each SquashFS image yielded the same executable bytes as
+the corresponding independent build. The new binaries occupy
+19,935,880 and 19,936,120 bytes respectively.
+
+Run `tests/kine_watch.sh /path/to/kine.tgz -bench '^BenchmarkVK8SPoint$' -benchtime=10000x`.
+The race tests reopen an older schema and compare 160 combinations
+of current and historical reads, case variants, deletion flags,
+start keys, keys-only reads, escaped underscores and wildcard lists.
+
 ## SQLite-only Kine on ARM64
 
 The following builds predate controller pairing.

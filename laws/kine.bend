@@ -24,3 +24,12 @@ law kine.create:
 # each queue 100 batches. One more can be held by the forwarding goroutine.
 law kine.watch_capacity:
   {K.Kine.watch_buffer() == (100 + 100 + 1 : U32) : U32}
+
+# Proposed: the SQLite adaptations replace one line at a time.
+# An edit to the middle line leaves both surrounding lines intact.
+law kine.splice_one:
+  for +before: String
+  for old: String
+  for +after: String
+  for +body: String
+  {K.Kine.splice([before, old, after], 2n, 2n, body) == [before, body, after] : +List<String>}

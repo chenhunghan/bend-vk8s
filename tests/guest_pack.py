@@ -255,8 +255,8 @@ esac
 """)
     sha.chmod(0o755)
     for version, digest in [
-        ("0.14.1", "669956889ed21f8c3e426e019ecbb16edaf2adf5566af26cd43ed5bc51ea5020"),
-        ("0.17.1", "e66c22711b68c32fe7ee2efd96fa6725a55ced59fb0f889ee234abb1999b0190"),
+        ("0.14.1", "65a1944985bac4a94b2b3a33374593f55482902a2d7e3c64cf491fe123903bfd"),
+        ("0.17.1", "765807d46181547313ed51c94d80dc22bd2fb0e440aa1d5cff3a976d20acb3e0"),
     ]:
         zig.write_text(f"#!/bin/sh\necho {version}\n")
         bad = cache / f"kine-arm64-{digest}"

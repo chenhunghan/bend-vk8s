@@ -85,13 +85,15 @@ hashes, the source hash and both executable pins in
 in a fresh guest. Only `containerd --version` should include the revision.
 Check image import and pod startup with the packaged shim.
 
-When refreshing Kine, review the watch handler, broadcaster and SQL
-log against their pinned hashes. The edits in `src/guest/kine.bend`
+When refreshing Kine, review the watch handler, broadcaster, SQL log,
+generic queries and SQLite driver against their pinned hashes. The edits in `src/guest/kine.bend`
 use line ranges from those exact files. Check the prefix rule, queue
 sizes and cancellation path before updating any ranges. Run
 `tests/kine_watch.sh /path/to/kine.tgz -race` with Go 1.26.10. This
 tests the generated watch handler and SQL dispatch using simulated
-time. The [watch benchmark](ref/kube-multicall.md#filtering-sqlite-watch-batches)
+time and reopens a SQLite database with the upstream indexes. Verify
+[point reads](ref/kube-multicall.md#sqlite-point-reads-on-arm64) with
+the new driver before repinning. The [watch benchmark](ref/kube-multicall.md#filtering-sqlite-watch-batches)
 also checks delivery as it runs.
 
 The verified ARM64 control-plane image includes `vk8s-paired-v1`.

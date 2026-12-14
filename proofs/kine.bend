@@ -19,3 +19,6 @@ def L.kine.create():
 
 def L.kine.watch_capacity():
   {==}
+
+def L.kine.splice_one(before, old, after, body):
+  {==}

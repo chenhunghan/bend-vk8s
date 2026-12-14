@@ -13,9 +13,9 @@ def Kine.source_hash() -> String:
 
 def Kine.output(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
-    "669956889ed21f8c3e426e019ecbb16edaf2adf5566af26cd43ed5bc51ea5020",
+    "65a1944985bac4a94b2b3a33374593f55482902a2d7e3c64cf491fe123903bfd",
     Bool.pick(String, String.eq(zig, "0.17.1"),
-      "e66c22711b68c32fe7ee2efd96fa6725a55ced59fb0f889ee234abb1999b0190", ""))
+      "765807d46181547313ed51c94d80dc22bd2fb0e440aa1d5cff3a976d20acb3e0", ""))
 
 # Replace only the list of blank imports in pkg/endpoint/init.go.
 def Kine.registration() -> String:
@@ -114,3 +114,39 @@ def Kine.sqllog(body: String) -> String:
     ++ "\tif err != nil { return nil }\n"
     ++ "\treturn values")
   String.join(direct, "\n")
+
+# SQLite already stores the rowid (kine.id) in the name index.
+# Use the second name index for LIKE ranges on new stores. Never
+# drop a pre-existing index, including on upgrade or downgrade.
+def Kine.sqlite_hash() -> String:
+  "ca68222400b0ff204d25e9129974f9159dd91c1885c9980e881a41b44326c68a"
+
+def Kine.generic_hash() -> String:
+  "77fdc017ad681672f587279f9f7f5dbcea0c48071fc1f0d4463299eb8db6a231"
+
+def Kine.sqlite_queries() -> String:
+  "\tdialect.SQLitePointQueries = make(map[string]string, 6)\n"
+    ++ "\tfor _, query := range []string{dialect.GetCurrentSQL, dialect.GetCurrentValSQL,\n"
+    ++ "\t\tdialect.ListRevisionStartSQL, dialect.ListRevisionStartValSQL,\n"
+    ++ "\t\tdialect.GetRevisionAfterSQL, dialect.GetRevisionAfterValSQL} {\n"
+    ++ "\t\tdialect.SQLitePointQueries[query] = strings.Replace(query, \"GROUP BY mkv.name\", \"GROUP BY +mkv.name\", 1)\n\t}"
+
+def Kine.sqlite(body: String) -> String:
+  enable = Kine.splice(String.lines(body), 145n, 145n, Kine.sqlite_queries())
+  String.join(Kine.splice(enable, 39n, 39n,
+    "\t\t`CREATE INDEX IF NOT EXISTS vk8s_name_like ON kine (name COLLATE NOCASE)`,"), "\n")
+
+# Unary + leaves the group key's value and binary collation intact
+# but prevents SQLite from preferring the ordered binary index for
+# GROUP BY over a selective LIKE range. Keep scans for wildcard lists.
+def Kine.point_lookup() -> String:
+  "func (d *Generic) pointQuery(query, prefix string) string {\n"
+    ++ "\tif strings.HasPrefix(prefix, \"/\") && !strings.ContainsAny(prefix, \"%_\") {\n"
+    ++ "\t\tif point, ok := d.SQLitePointQueries[query]; ok { return point }\n\t}\n\treturn query\n}"
+
+def Kine.generic(body: String) -> String:
+  after = Kine.splice(String.lines(body), 373n, 373n, "\tsql = d.pointQuery(sql, prefix)\n\tif limit > 0 {")
+  start = Kine.splice(after, 362n, 362n, "\t\tsql = d.pointQuery(sql, prefix)\n\t\tif limit > 0 {")
+  current = Kine.splice(start, 348n, 348n, "\tsql = d.pointQuery(sql, prefix)\n\tif limit > 0 {")
+  helper = Kine.splice(current, 340n, 340n, "\n" ++ Kine.point_lookup() ++ "\n")
+  String.join(Kine.splice(helper, 81n, 81n, "\tSQLitePointQueries map[string]string"), "\n")

@@ -210,6 +210,8 @@ def MC.kine.source(+work: String, +archive: String) -> IO(Unit):
     MC.verify(archive, K.Kine.source_hash(), archive)
     _ : String <- MC.run("tar", ["-xzf", archive, "-C", work])
     MC.write(src ++ "/pkg/endpoint/init.go", K.Kine.registration())
+    MC.kine.adapt(src ++ "/pkg/drivers/generic/generic.go", K.Kine.generic_hash(), K.Kine.generic)
+    MC.kine.adapt(src ++ "/pkg/drivers/sqlite/sqlite.go", K.Kine.sqlite_hash(), K.Kine.sqlite)
     MC.kine.adapt(src ++ "/pkg/server/watch.go", K.Kine.watch_hash(), K.Kine.watch)
     MC.kine.adapt(src ++ "/pkg/broadcaster/broadcaster.go", K.Kine.broadcaster_hash(), K.Kine.broadcaster)
     MC.kine.adapt(src ++ "/pkg/logstructured/sqllog/sql.go", K.Kine.sqllog_hash(), K.Kine.sqllog)

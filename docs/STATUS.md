@@ -29,6 +29,12 @@ packaging change preserved a ConfigMap in both
 directions. The published downloads remain unchanged. Cross-version
 upgrades and full conformance remain unverified.
 
+The ARM64 guest builder also [indexes SQLite point reads](ref/kube-multicall.md#sqlite-point-reads-on-arm64).
+Across 10,000 reads of one key in an 8,000-row fixture, median Kine
+test process CPU fell from 4.13 to 0.60 seconds. Existing databases
+retain the old index on upgrade. The published guest predates this
+change, so the production numbers exclude it.
+
 The ARM64 Kine build now [filters SQLite changes before delivery](ref/kube-multicall.md#filtering-sqlite-watch-batches).
 With 128 disjoint watches and 10,000 single-event batches, the isolated
 dispatch test used 91.5% less process CPU. The filter removes two
