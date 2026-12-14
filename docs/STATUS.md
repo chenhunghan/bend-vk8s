@@ -425,21 +425,23 @@ clones. Existing cluster disks are unchanged. On macOS arm64 with
 e2fsprogs 1.47.4 and 4 KiB blocks, the old and new templates measured
 as follows before cloning.
 
-| Blank disk | Default reservation | Bounded reservation |
-| --- | ---: | ---: |
-| Host allocation (du -k) | 4,720 KiB | 656 KiB |
-| Reserved descriptor blocks | 1,024 | 6 |
-| Free filesystem blocks | 4,084,439 | 4,095,637 |
-| Inodes | 1,048,576 | 1,048,576 |
+| Blank disk | Default reservation | Bounded reservation | Bounded reservation and smaller journal |
+| --- | ---: | ---: | ---: |
+| Host allocation (du -k) | 4,720 KiB | 656 KiB | 656 KiB |
+| Reserved descriptor blocks | 1,024 | 6 | 6 |
+| Free filesystem blocks | 4,084,439 | 4,095,637 | 4,120,213 |
+| Inodes | 1,048,576 | 1,048,576 | 1,048,576 |
+| Journal | 128 MiB | 128 MiB | 32 MiB |
 
 That saves 3.97 MiB of host allocation for the template. Copy-on-write
 clones can share the original blocks. Do not multiply this saving by
 the number of VMs. The backup descriptor tables also need less space
 inside the filesystem. The journal and resize inode remain enabled.
-`tests/data_template.sh` uses debugfs and e2fsck without mounting the
-disk. In a separate offline test, resize2fs grew a populated image to
-64 GiB, e2fsck passed and the test file still matched. Growth beyond
-that reservation and guest boot with this template remain untested.
+The [smaller journal and initialized inode tables](ref/production-footprint.md#sparse-data-disks-for-future-guests)
+passed cold restart on a local ARM64 VM. The smaller journal frees
+96 MiB inside ext4 immediately. Host allocation depends on how much of
+the circular journal the guest writes. The published guest still uses
+the older template.
 
 The native image mirror caps each transfer and hash buffer at 128 KiB,
 down from 1 MiB. A transfer shorter than that allocates only its range.

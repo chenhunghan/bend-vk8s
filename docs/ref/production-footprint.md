@@ -29,6 +29,49 @@ from the previous run falls within earlier run-to-run variation.
 The published assets alone occupied 202,244 KiB, more than twice the
 entire disk target. The following guest changes await release.
 
+## Sparse data disks for future guests
+
+`scripts/guest/data-template.sh` now creates a 32 MiB ext4 journal.
+With e2fsprogs 1.47.4 on macOS ARM64, this reduces the journal from
+32,768 to 8,192 blocks of 4 KiB each. Both templates with bounded
+growth metadata occupied 656 KiB on APFS before cloning. A journal
+that fills over time can account for up to 96 MiB less data per disk.
+The change leaves existing disks alone.
+
+When the formatter accepts `assume_storage_prezeroed=1`, the builder
+uses it only for a newly created sparse file in a private directory.
+The unwritten regions already read as zero. All 128 inode tables
+were marked initialized, up from zero on this Mac. This lets the
+guest skip background initialization of 256 MiB of inode tables.
+Some formatters already mark tables zeroed after discard. Older tools
+that reject the option retain lazy initialization.
+
+`tests/data_template.sh` checks the journal size, the unused bytes of
+each initialized inode table, the fallback to an older formatter and
+refusal to replace an existing disk. Both formats passed `e2fsck -fn`.
+In a separate offline test we wrote a file with debugfs, grew a copy
+to 64 GiB with resize2fs, reran e2fsck and read back the file intact.
+
+We booted two disposable ARM64 VMs in sequence with the locally built
+guest at `e6a9df9`, first with the new template and then with the
+previous bounded template. A BusyBox pod mounted a test directory on
+the data disk. It wrote four batches of 512 small files using
+`dd conv=fsync` for every file and `sync` after each batch.
+
+| Template | Batch 1 | Batch 2 | Batch 3 | Batch 4 |
+| --- | ---: | ---: | ---: | ---: |
+| 32 MiB journal, tables marked initialized | 4.262 s | 4.241 s | 4.621 s | 4.117 s |
+| 128 MiB journal, lazy initialization | 4.314 s | 4.620 s | 4.885 s | 4.301 s |
+
+The smaller journal's start offset went from block 6,206 to 2,386
+as its sequence advanced from 650 to 1,157. Each cluster then ran
+`create one --upgrade` at the same version. Both VMM PIDs changed.
+Both clusters retained a ConfigMap UID, passed API readiness and DNS,
+and read back all 2,048 SHA-256 checksums correctly from a new pod.
+One run per template cannot establish throughput under sustained load.
+A smaller journal may require more frequent checkpoints. These tests
+do not measure production footprint or recovery from a power loss.
+
 ## Single-node bridge in the next guest build
 
 The host advertises support for starting Flannel on the first
