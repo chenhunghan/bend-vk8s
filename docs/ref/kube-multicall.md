@@ -4,6 +4,55 @@ New ARM64 v1.36.6 guest builds use this layout by default. Existing
 vk8s binaries still download the published role disks. The [live measurements](production-footprint.md)
 use those downloads.
 
+## Built-in OpenAPI v3 discovery on ARM64
+
+The v1.36.6 builder adapts two hash-checked files in the private source
+tree. Only the built-in groups registered in `InstallV3` use the new
+cache. CRD and aggregator updates keep the upstream handler. A dynamic
+update replacing a built-in group also switches to the upstream path.
+
+The first successful JSON encoding releases the handler's reference
+to the schema tree. Discovery needs only the hash of the JSON. For
+documents of at least 4 KiB it keeps a DEFLATE copy when smaller.
+The first full read expands the bytes once and releases the compressed
+copy. A full read before discovery skips compression. Protobuf encoding
+uses the original JSON bytes and the upstream conversion and cache.
+Groups with no traffic keep their original schema until first use.
+
+We loaded all 64 JSON fixtures in Kubernetes `api/openapi-spec/v3`
+into fresh handlers, requested discovery once and forced two garbage
+collections. Both versions kept all component definitions alive
+separately because the API server can share them with other consumers.
+The table gives medians of three fresh processes per version on macOS
+ARM64 with Go 1.26.10, GOMAXPROCS 1, GOGC 50 and GOMEMLIMIT 250MiB.
+
+| Metric | Upstream cache | Built-in cache |
+| --- | ---: | ---: |
+| Retained heap increase, bytes | 40,314,560 | 13,304,160 |
+| Total allocated including loading fixtures, bytes | 194,410,944 | 204,641,472 |
+| First discovery, ms | 108.3 | 131.8 |
+
+This saved 25.8 MiB of retained heap in the fixture. The extra
+allocation and compression time come during initial discovery.
+The real server builds schemas from routes, serves a different mix
+of groups and can receive full schema requests. These figures cannot
+predict the production host footprint.
+
+The handler tests in `tests/openapi` compare discovery and JSON hashes,
+all 64 JSON payloads, and both protobuf media types for apps/v1.
+They exercise concurrent reads, direct reads, replacement and deletion.
+They passed with the Go race detector. To run the heap comparison,
+set `VK8S_SCHEMA_MODE` to `original` and then `packed` in separate
+runs of `tests/storage.sh KUBERNETES_SOURCE.tgz KINE_SOURCE.tgz -v -run '^TestVK8SStaticHeap$'`.
+
+The Bend builder and a direct Go build using the same cache produced
+the same 118,816,930-byte Linux ARM64 executable, SHA-256
+`b646ed2f3268aeeb4d49998a93f5e698bdaee729294ecefa5265e45201530fbd`.
+All six restored files matched the pinned archive. With the new
+executable the XZ control-plane disk grew by 4 KiB to 27,868 KiB.
+All extracted files and links matched the inputs. This guest build
+has yet to boot in a VM.
+
 ## Fake client initialization on ARM64
 
 Two v1.36.6 test helpers have ordinary Go filenames. They pull in

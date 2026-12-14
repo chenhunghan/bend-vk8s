@@ -1,4 +1,5 @@
 import Base
+import ./kine.bend as K
 import ./controller_entry.bend as CE
 
 # The upstream revision, source digest, compiler and output digests move
@@ -50,6 +51,97 @@ def Multi.routes(body: String) -> String:
     ++ "\treturn &pathExpression{literals, names, count, routeMatcher{source: expr, re: re}, expr, tokens}, nil\n}\n"
     ++ String.join(tail, "\n")
 
+# Kubernetes v1.36.6 builds the immutable V3 groups in InstallV3.
+# The separate CRD and aggregator handlers still use UpdateGroupVersion.
+def Multi.static_path() -> String:
+  "/staging/src/k8s.io/apiserver/pkg/server/routes/openapi.go"
+
+def Multi.static_hash() -> String:
+  "9f1ca931689fd9688d3d60e4833652f6080f438b7446965360ad9c48aa93ae49"
+
+def Multi.static_routes(body: String) -> String:
+  String.join(K.Kine.splice(String.lines(body), 82n, 82n, "\t\topenAPIVersionedService.InstallStaticGroup(gv, spec)"), "\n")
+
+def Multi.schema_path() -> String:
+  "/vendor/k8s.io/kube-openapi/pkg/handler3/handler.go"
+
+def Multi.schema_hash() -> String:
+  "bc071f2e56d0dfa2b965b77dd42d6b88227ed0d71e53f6caf40b287bed329530"
+
+def Multi.schema_cache() -> String:
+  "// A built-in group is immutable after route installation. Discovery\n"
+    ++ "// reads just its hash. Keep the wire bytes packed until a full read.\n"
+    ++ "type staticSchema struct {\n"
+    ++ "\tsync.Mutex\n"
+    ++ "\tsource *spec3.OpenAPI\n"
+    ++ "\ttag string\n"
+    ++ "\tdata timedSpec\n"
+    ++ "\tpacked []byte\n\tsize int\n"
+    ++ "}\n"
+    ++ "\n"
+    ++ "var schemaWriters = sync.Pool{New: func() any {\n"
+    ++ "\tw, _ := flate.NewWriter(io.Discard, flate.BestSpeed)\n"
+    ++ "\treturn w\n"
+    ++ "}}\n"
+    ++ "\n"
+    ++ "func (s *staticSchema) get(full bool) (timedSpec, string, error) {\n"
+    ++ "\ts.Lock()\n"
+    ++ "\tdefer s.Unlock()\n"
+    ++ "\tif s.tag == \"\" {\n"
+    ++ "\t\tb, err := json.Marshal(s.source)\n"
+    ++ "\t\tif err != nil { return timedSpec{}, \"\", err }\n"
+    ++ "\t\ts.source = nil\n"
+    ++ "\t\ts.tag = computeETag(b)\n"
+    ++ "\t\ts.data = timedSpec{spec: b, lastModified: time.Now()}\n"
+    ++ "\t\tif !full && len(b) >= 4096 {\n"
+    ++ "\t\t\tvar buf bytes.Buffer\n"
+    ++ "\t\t\tw := schemaWriters.Get().(*flate.Writer)\n"
+    ++ "\t\t\tw.Reset(&buf)\n"
+    ++ "\t\t\t_, err := w.Write(b)\n"
+    ++ "\t\t\tif end := w.Close(); err == nil && end == nil && buf.Len() < len(b) {\n"
+    ++ "\t\t\t\ts.packed = bytes.Clone(buf.Bytes())\n"
+    ++ "\t\t\t\ts.size = len(b)\n\t\t\t\ts.data.spec = nil\n"
+    ++ "\t\t\t}\n"
+    ++ "\t\t\tw.Reset(io.Discard)\n"
+    ++ "\t\t\tschemaWriters.Put(w)\n"
+    ++ "\t\t}\n"
+    ++ "\t}\n"
+    ++ "\tif !full { return timedSpec{}, s.tag, nil }\n"
+    ++ "\tif s.packed != nil {\n"
+    ++ "\t\tr := flate.NewReader(bytes.NewReader(s.packed))\n"
+    ++ "\t\tb := make([]byte, s.size)\n\t\t_, err := io.ReadFull(r, b)\n"
+    ++ "\t\tr.Close()\n"
+    ++ "\t\tif err != nil { return timedSpec{}, \"\", err }\n"
+    ++ "\t\ts.data.spec = b\n"
+    ++ "\t\ts.packed = nil\n"
+    ++ "\t}\n"
+    ++ "\treturn s.data, s.tag, nil\n"
+    ++ "}\n"
+    ++ "\n"
+    ++ "func (o *OpenAPIService) InstallStaticGroup(group string, spec *spec3.OpenAPI) {\n"
+    ++ "\ts := &staticSchema{source: spec}\n"
+    ++ "\tg := &openAPIV3Group{}\n"
+    ++ "\tg.jsonCache = cached.Func(func() (timedSpec, string, error) { return s.get(true) })\n"
+    ++ "\tg.discovery = cached.Func(func() (timedSpec, string, error) { return s.get(false) })\n"
+    ++ "\tg.initProto()\n"
+    ++ "\to.mutex.Lock()\n"
+    ++ "\tdefer o.mutex.Unlock()\n"
+    ++ "\to.v3Schema[group] = g\n"
+    ++ "\to.discoveryCache.Store(o.buildDiscoveryCacheLocked())\n"
+    ++ "}\n"
+
+def Multi.schemas(body: String) -> String:
+  update = K.Kine.splice(String.lines(body), 191n, 191n,
+    "\tif old, ok := o.v3Schema[group]; !ok || old.discovery != nil {")
+  discovery = K.Kine.splice(update, 149n, 148n,
+    "\t\tif group.discovery != nil { caches[gvName] = group.discovery }")
+  proto = K.Kine.splice(discovery, 104n, 104n, "")
+  setup = K.Kine.splice(proto, 94n, 93n,
+    "\to.initProto()\n\treturn o\n}\n\nfunc (o *openAPIV3Group) initProto() {")
+  field = K.Kine.splice(setup, 80n, 79n, "\tdiscovery cached.Value[timedSpec]")
+  imports = K.Kine.splice(field, 21n, 20n, "\t\"compress/flate\"\n\t\"io\"")
+  String.join(imports, "\n") ++ "\n" ++ Multi.schema_cache()
+
 # These v1.36.6 test helpers have ordinary Go filenames. They initialize
 # fake clients in every control-plane process. Kubeadm needs its own
 # fake client for dry runs, so keep the worker source tree intact.
@@ -60,7 +152,7 @@ def Multi.queue_helper() -> String:
   "/pkg/scheduler/backend/queue/testing.go"
 
 def Multi.control_hash() -> String:
-  "35e510835cccdc4cd9bb102a445dfb84805e1a279404f07018fc9ce6bd4dd099"
+  "b646ed2f3268aeeb4d49998a93f5e698bdaee729294ecefa5265e45201530fbd"
 
 def Multi.node_hash(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),

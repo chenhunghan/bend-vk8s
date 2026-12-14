@@ -26,6 +26,8 @@ if grep -Ex 'k8s.io/client-go/(dynamic|kubernetes)/fake' "$work/control"; then
 fi
 GOWORK=off CGO_ENABLED=1 go -C "${store[0]}" build -p 1 -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o "$work/store" .
 cp tests/storage/*_test.go "${ks[0]}/staging/src/k8s.io/apiserver/pkg/storage/storagebackend/factory/"
+schema=k8s.io/kube-openapi/pkg/handler3
+cp tests/openapi/*_test.go "${ks[0]}/vendor/$schema/"
 routes=github.com/emicklei/go-restful/v3
 cp tests/routes/*_test.go "${ks[0]}/vendor/$routes/"
-env -u GOWORK VK8S_SWAGGER="${ks[0]}/api/openapi-spec/swagger.json" VK8S_TEST_KINE="$work/store" go -C "${ks[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath -tags=selinux,notest,grpcnotrace -count=1 "$@" "$routes" k8s.io/apiserver/pkg/storage/storagebackend/factory
+env -u GOWORK VK8S_V3="${ks[0]}/api/openapi-spec/v3" VK8S_SWAGGER="${ks[0]}/api/openapi-spec/swagger.json" VK8S_TEST_KINE="$work/store" go -C "${ks[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath -tags=selinux,notest,grpcnotrace -count=1 "$@" "$routes" "$schema" k8s.io/apiserver/pkg/storage/storagebackend/factory
