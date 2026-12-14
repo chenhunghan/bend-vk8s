@@ -25,3 +25,9 @@ def L.multicall.missing_entry():
 
 def L.multicall.duplicate_entry():
   {==}
+
+def L.multicall.control_full_cli():
+  {==}
+
+def L.multicall.worker_cli():
+  {==}

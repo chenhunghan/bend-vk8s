@@ -180,8 +180,8 @@ def check_multicall(work):
         "LINUX_ARM64": "dc41d4c29acbdc6ac2380c4663166efdac51734c08678c977218dabefbd16ed7",
         "NODE_COMMANDS": ("kubelet", "kubeadm"),
         "NODE_LINUX_ARM64": {
-            "0.14.1": "d99737a6fb6ab8fdace9aadc137d1e3e4f7aa989070301a4b6c34e99e488c75c",
-            "0.17.1": "d6891ab0aaa979422807baa575c1f55481912adcc8f39a14b79f1954a4fdd395",
+            "0.14.1": "a4c9265083435737891d140139e8f0a891f3672a5eab7144e4bdc143a4ee1af4",
+            "0.17.1": "33363ccf5999af23bf57eaddcf9a66d6064eaba738f2b25861dc83d15168719e",
         },
     }
     source, out = work / "control inputs", work / "control sets"

@@ -55,9 +55,9 @@ def Multi.control_hash() -> String:
 
 def Multi.node_hash(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
-    "d99737a6fb6ab8fdace9aadc137d1e3e4f7aa989070301a4b6c34e99e488c75c",
+    "a4c9265083435737891d140139e8f0a891f3672a5eab7144e4bdc143a4ee1af4",
     Bool.pick(String, String.eq(zig, "0.17.1"),
-      "d6891ab0aaa979422807baa575c1f55481912adcc8f39a14b79f1954a4fdd395", ""))
+      "33363ccf5999af23bf57eaddcf9a66d6064eaba738f2b25861dc83d15168719e", ""))
 
 def Multi.supported(version: String, arch: String) -> Bool:
   String.eq(version, Multi.version()) && String.eq(arch, "arm64")
@@ -176,9 +176,22 @@ def Multi.tool_env(base: +List<String>, +arch: String, node: Bool) -> +List<Stri
   List.append(&2, String, base,
     List.append(&2, String, target, Multi.compile_env(node)))
 
-def Multi.build(env: +List<String>, src: String, exe: String, node: Bool) -> +List<String>:
-  List.append(&2, String, env, ["go", "-C", src, "build", "-p", "1", "-mod=vendor", "-buildvcs=false", "-trimpath",
-    "-tags=selinux,notest,grpcnotrace", "-ldflags=" ++ Multi.ldflags(node), "-o", exe, "./cmd/vk8s-multicall"])
+# kubeadm uses the generic CLI printers. Only the unused builder and
+# filename flags pull in cli-runtime/resource and Kustomize. Hide these
+# three files from the node build alone. kubectl needs the full package.
+def Multi.node_overlay() -> String:
+  +dir : String = "\"staging/src/k8s.io/cli-runtime/pkg/genericclioptions/"
+  "{\"Replace\":{" ++ dir ++ "builder_flags.go\":\"\","
+    ++ dir ++ "builder_flags_fake.go\":\"\"," ++ dir ++ "filename_flags.go\":\"\"}}"
+
+def Multi.overlay_flags(node: Bool) -> +List<String>:
+  Bool.pick(+List<String>, node, ["-overlay=cmd/vk8s-multicall/node.json"], [])
+
+def Multi.build(env: +List<String>, src: String, exe: String, +node: Bool) -> +List<String>:
+  args : +List<String> = ["go", "-C", src, "build", "-p", "1", "-mod=vendor", "-buildvcs=false", "-trimpath",
+    "-tags=selinux,notest,grpcnotrace", "-ldflags=" ++ Multi.ldflags(node)]
+  List.append(&2, String, env, List.append(&2, String, args,
+    List.append(&2, String, Multi.overlay_flags(node), ["-o", exe, "./cmd/vk8s-multicall"])))
 
 def Multi.cache(cache: String, arch: String, expected: String) -> String:
   cache ++ "/kube-" ++ Multi.version() ++ "-" ++ arch ++ "-" ++ expected

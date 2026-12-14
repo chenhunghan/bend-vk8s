@@ -158,15 +158,27 @@ def MC.control_sources(node: Bool, restore: Bool, +src: String) -> IO(Unit):
         _ : String <- MC.run("mv", [routes ++ ".original", routes])
         IO.pure(Unit, Unit{})
 
+def MC.node_overlay(node: Bool, cmd: String) -> IO(Unit):
+  match node:
+    case True{}:
+      MC.write(cmd ++ "/node.json", M.Multi.node_overlay())
+    case False{}:
+      IO.pure(Unit, Unit{})
+
+def MC.command_sources(+node: Bool, +src: String, +cmd: String) -> IO(Unit):
+  do IO<Unit>:
+    _ : String <- MC.run("mkdir", [cmd])
+    MC.entries(M.Multi.commands(node), 0, src, cmd)
+    MC.write(cmd ++ "/main.go", M.Multi.launcher(node))
+    MC.node_overlay(node, cmd)
+
 def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +exe: String) -> IO(Unit):
   do IO<Unit>:
     +src : String = work ++ "/kubernetes-" ++ M.Multi.commit()
     +cmd : String = src ++ "/cmd/vk8s-multicall"
     extracted : Bool <- MC.exists(src ++ "/go.mod")
     MC.extract(extracted, work, archive)
-    _ : String <- MC.run("mkdir", [cmd])
-    MC.entries(M.Multi.commands(node), 0, src, cmd)
-    MC.write(cmd ++ "/main.go", M.Multi.launcher(node))
+    MC.command_sources(node, src, cmd)
     base : +List<String> <- MC.compiler(work)
     env : +List<String> = M.Multi.tool_env(base, arch, node)
     MC.control_sources(node, False{}, src)
@@ -535,6 +547,13 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
   match args:
     case [p, "guest", version, arch, inputs, cache, work]:
       MC.guest(M.Multi.supported(version, arch), M.Multi.path(cwd, inputs), M.Multi.path(cwd, cache), M.Multi.path(cwd, work))
+    case [p, "node-source", archive, work]:
+      do IO<Unit>:
+        +dir : String = M.Multi.path(cwd, work)
+        _ : String <- MC.run("mkdir", [dir])
+        MC.extract(False{}, dir, M.Multi.path(cwd, archive))
+        +src : String = dir ++ "/kubernetes-" ++ M.Multi.commit()
+        MC.command_sources(True{}, src, src ++ "/cmd/vk8s-multicall")
     case [p, "storage-source", archive, work]:
       do IO<Unit>:
         +dir : String = M.Multi.path(cwd, work)
@@ -551,7 +570,7 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
     case [p, "build", arch, archive, work]:
       MC.standalone(M.Multi.commands(False{}), arch, M.Multi.path(cwd, archive), M.Multi.path(cwd, work))
     case _:
-      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | storage-source ARCHIVE WORK | kine-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
+      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | node-source ARCHIVE WORK | storage-source ARCHIVE WORK | kine-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
 
 def main() -> IO(Unit):
   do IO<Unit>:

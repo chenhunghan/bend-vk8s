@@ -4,6 +4,51 @@ New ARM64 v1.36.6 guest builds use this layout by default. Existing
 vk8s binaries still download the published role disks. The [live measurements](production-footprint.md)
 use those downloads.
 
+## Node CLI dependencies on ARM64
+
+Kubeadm uses the generic CLI printers. The same Go package includes
+resource and filename flags that import the resource builder and
+Kustomize. The v1.36.6 ARM64 node build uses a Go overlay to exclude
+`builder_flags.go`, `builder_flags_fake.go` and `filename_flags.go`
+from `k8s.io/cli-runtime/pkg/genericclioptions`. The overlay leaves the
+source files intact. The control-plane build retains the complete CLI
+package for kubectl. Both node commands and the worker join path stay
+on the node disk.
+
+For Linux ARM64 with the release tags and cgo enabled, `go list -deps`
+for kubeadm went from 1,000 to 912 packages. With Go 1.26.10 and Zig
+0.17.1 the build without the overlay reproduced the previous node
+executable hash. The combined executable shrank from 101,843,209 to
+95,617,289 bytes. Both supported Zig versions produced the new size.
+For each compiler the Bend build matched a direct Go build using the
+same object cache. We also ran the versioned role packer with each
+cached executable, compared the extracted kubelet byte for byte
+and checked that kubeadm linked to kubelet.
+
+We replaced only the combined executable in the [NetworkPolicy
+candidate](#networkpolicy-controller-on-arm64) and packed the node
+disk with 1 MiB XZ blocks. All files and links matched on extraction.
+The table compares the resulting file lengths with the published
+guest. It includes the [route build](#api-server-route-memory) and
+the guest root from [7012966](#arm64-release-candidate-at-7012966).
+
+| Disk | Published KiB | Local KiB |
+| --- | ---: | ---: |
+| Node | 98,056 | 35,236 |
+| Control plane | 74,084 | 27,864 |
+| Guest root | 11,676 | 8,576 |
+| Total | 183,816 | 71,676 |
+
+These three files are 61.0% smaller. The overlay alone saved 1,480
+KiB on the node disk. The comparison excludes the kernel, initramfs,
+host binaries, libraries, shared layers and cluster data. The local
+combination has yet to boot. Its effect on kubelet memory is unknown.
+
+Run `tests/node_multicall.sh KUBERNETES_SOURCE.tgz` with Go 1.26.10.
+It checks both dependency graphs and runs upstream kubeadm's
+`TestConfigImagesListOutput` for text, JSON, YAML, Go templates and
+JSONPath.
+
 ## API server route memory
 
 The [v1.36.6 API server](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/staging/src/k8s.io/apiserver/pkg/server/handler.go)
@@ -697,9 +742,9 @@ but [does not support importing its internal packages as libraries](https://gith
 [K3s embeds the commands](https://github.com/k3s-io/k3s/blob/main/pkg/executor/embed/embed.go)
 using [its own Kubernetes fork](https://github.com/k3s-io/k3s/blob/main/go.mod).
 For vk8s the smaller maintenance commitment is to build inside the
-upstream tree. The build adapts command entry points and the pinned
-storage factory in a temporary directory. It restores the original
-factory before reusing the source tree for the worker. No Kubernetes
+upstream tree. The build adapts command entry points, the route
+matcher and the storage factory in a temporary directory. It restores
+the latter two before reusing the source tree for the worker. No Kubernetes
 Go source is vendored into vk8s.
 
 The packer compiles `host/multicall.bend` for the build machine.

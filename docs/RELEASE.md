@@ -71,6 +71,11 @@ listed in its go.mod and go.sum. Check the source, original executable
 and per-toolchain hashes in `src/guest/kine.bend` when changing the
 bundle. Record the exact Zig version for reproducibility.
 
+When changing Kubernetes versions, review the [node build overlay](ref/kube-multicall.md#node-cli-dependencies-on-arm64)
+against kubeadm's uses of generic CLI flags. Run
+`tests/node_multicall.sh KUBERNETES_SOURCE.tgz` with the pinned Go
+toolchain and verify worker join on the booted candidate.
+
 For the stripped ARM64 kube-router v2.12.0 input, the builder fetches
 the pinned codeload archive and Go modules and selects Go 1.27.5.
 Review the hashes and line numbers in `src/guest/firewall.bend` together

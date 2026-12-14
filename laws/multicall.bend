@@ -28,3 +28,10 @@ law multicall.missing_entry:
 
 law multicall.duplicate_entry:
   {M.Multi.adapt("package main\nfunc main() {\n}\nfunc main() {\n}\n", 0) == "" : String}
+
+# Proposed: the worker overlay must never hide kubectl's resource flags.
+law multicall.control_full_cli:
+  {M.Multi.overlay_flags(False{}) == [] : +List<String>}
+
+law multicall.worker_cli:
+  {M.Multi.overlay_flags(True{}) == ["-overlay=cmd/vk8s-multicall/node.json"] : +List<String>}

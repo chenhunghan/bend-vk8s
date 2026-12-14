@@ -16,6 +16,12 @@ In [three-minute probes](ref/production-footprint.md#idle-requests-over-three-mi
 storage requests fell from 223 to 144 and watch events from 53 to 17.
 The node Lease still renews. Older clusters keep their existing settings.
 
+The ARM64 v1.36.6 [node build](ref/kube-multicall.md#node-cli-dependencies-on-arm64)
+omits unused CLI dependencies, saving 1,480 KiB on the compressed
+node disk. The three local SquashFS images total 71,676 KiB versus
+183,816 KiB for the published guest. The current install still
+downloads the published images.
+
 The ARM64 v1.36.6 guest builder now [shares a local connection to Kine](ref/kube-multicall.md#sharing-the-api-server-connection-to-kine)
 across API server resources. In a native client test with 96 resources,
 the median heap increase fell by 8.15 MiB and additional goroutines
