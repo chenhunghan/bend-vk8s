@@ -643,7 +643,81 @@
        pthread_cond_signal(&hvf_cpus[i].cv);
        pthread_mutex_unlock(&hvf_cpus[i].mu);
      }
-@@ -7247,45 +7414,25 @@
+@@ -7059,4 +7226,21 @@
+ // call again onto itself (hvf_wrote: the second charge for it goes); the
+-// KiB it covered, or 0xFFFFFFFF where nothing needs it (Linux: KVM's memory
++// KiB successfully remapped, or 0xFFFFFFFF where nothing needs it (Linux: KVM's memory
+ // is charged once).
++#ifdef __APPLE__
++// The caller already took the marks for these pages. Restore them on
++// failure without overwriting any new marks from concurrent device IO.
++static uint64_t hvf_settle_pages(uint64_t first, uint64_t end) {
++  uint8_t* p = hvf_ram + (first << HVF_HW_SHIFT);
++  uint64_t n = (end - first) << HVF_HW_SHIFT;
++  mach_vm_address_t t = (mach_vm_address_t)p;
++  vm_prot_t cur, max;
++  if (mach_vm_remap(mach_task_self(), &t, n, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, mach_task_self(), t,
++                    FALSE, &cur, &max, VM_INHERIT_NONE) != KERN_SUCCESS) {
++    hvf_wrote(p, n);
++    return 0;
++  }
++  return end - first;
++}
++#endif
++
+ Term hvf_ram_settle_run(Env e, Term* f, IoWork* w) {
+@@ -7067,29 +7251,25 @@
+   uint64_t pages = hvf_ram_size >> HVF_HW_SHIFT, words = (pages + 63) / 64, done = 0;
+-  uint64_t run = 0, len = 0;
++  uint64_t first = 0, end = 0;
+   pthread_mutex_lock(&hvf_ram_lock);
+-  for (uint64_t wi = 0; wi <= words; wi++) {
+-    uint64_t bits = wi < words && atomic_load_explicit(&hvf_hw[wi], memory_order_relaxed)
+-                        ? atomic_exchange_explicit(&hvf_hw[wi], 0, memory_order_relaxed)
+-                        : 0;
+-    for (uint64_t b = 0; b < 64; b++) {
+-      uint64_t pg = wi * 64 + b;
+-      int      on = (bits >> b) & 1 && pg < pages;
+-      if (on) {
+-        run = len ? run : pg;
+-        len++;
+-        continue;
++  for (uint64_t wi = 0; wi < words; wi++) {
++    if (!atomic_load_explicit(&hvf_hw[wi], memory_order_relaxed)) continue;
++    uint64_t bits = atomic_exchange_explicit(&hvf_hw[wi], 0, memory_order_relaxed);
++    uint64_t base = wi * 64;
++    if (pages - base < 64) bits &= (1ull << (pages - base)) - 1;
++    // Skip gaps and consume a contiguous run at a time. Keep the last
++    // run pending so it can extend across any number of full words.
++    while (bits) {
++      uint64_t start = base + __builtin_ctzll(bits);
++      if (start != end) {
++        if (end) done += hvf_settle_pages(first, end);
++        first = start;
+       }
+-      if (len) {
+-        mach_vm_address_t t = (mach_vm_address_t)(hvf_ram + (run << HVF_HW_SHIFT));
+-        vm_prot_t         cur, max;
+-        mach_vm_remap(mach_task_self(), &t, len << HVF_HW_SHIFT, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, mach_task_self(), t,
+-                      FALSE, &cur, &max, VM_INHERIT_NONE);
+-        done += len;
+-        len = 0;
+-      }
+-      if (!bits && !len) {
+-        break;
+-      }
+-    }
+-  }
++      // Adding the lowest set bit carries through its whole run.
++      // Overflow means the run reached the end of the word.
++      uint64_t next = bits + (bits & -bits);
++      end = base + (next ? __builtin_ctzll(next) : 64);
++      bits &= next;
++    }
++  }
++  if (end) done += hvf_settle_pages(first, end);
+   pthread_mutex_unlock(&hvf_ram_lock);
+@@ -7247,45 +7427,25 @@
    uint64_t pages = hvf_ram_size / ps;
    uint64_t first = (uint64_t)(uintptr_t)hvf_ram / ps;
    uint64_t ents[512];
@@ -701,7 +775,7 @@
    close(pm);
    if (!err) {
      // the file holds all of RAM now: every page leaves the mapping, the
-@@ -7359,8 +7506,7 @@ Term hvf_disk_zero_run(Env e, Term* f, IoWork* w) {
+@@ -7359,8 +7519,7 @@ Term hvf_disk_zero_run(Env e, Term* f, IoWork* w) {
    }
  #endif
 -  static const char z[65536];
@@ -712,7 +786,7 @@
 +    ssize_t k = pwrite(fd, hvf_zero, n, off + (off_t)at);
      if (k < 0 && errno == EINTR) {
        continue;
-@@ -7393,8 +7539,7 @@ Term hvf_disk_zero_keep_run(Env e, Term* f, IoWork* w) {
+@@ -7393,8 +7552,7 @@ Term hvf_disk_zero_keep_run(Env e, Term* f, IoWork* w) {
    }
  #endif
 -  static const char z[65536];
@@ -723,7 +797,7 @@
 +    ssize_t k = pwrite(fd, hvf_zero, n, off + (off_t)at);
      if (k < 0 && errno == EINTR) {
        continue;
-@@ -7409,7 +7554,7 @@
+@@ -7409,7 +7567,7 @@
 -
 +
  // Hvf.ram_release(iovs) -> U32: lets go of the host memory behind pieces of
@@ -733,7 +807,7 @@
  // guest does not touch a range while it reports it. On macOS the range is
  // unmapped from the guest, replaced by fresh anonymous pages and mapped
  // again: its memory leaves the process at once and the guest reads zeros
-@@ -7439,6 +7584,8 @@
+@@ -7439,6 +7597,8 @@
        fprintf(stderr, "[trace] balloon: fresh pages at 0x%llx refused\n", (unsigned long long)gpa);
      }
      madvise(a, n, MADV_FREE_REUSABLE);
@@ -742,7 +816,7 @@
    }
    if (vmb_map(a, gpa, n, VMB_R | VMB_W | VMB_X) != 0) {
      fprintf(stderr, "bend-vmm: cannot map guest RAM back at 0x%llx after a balloon release\n", (unsigned long long)gpa);
-@@ -7449,7 +7596,54 @@
+@@ -7449,7 +7609,54 @@
    madvise(a, n, MADV_DONTNEED);
  }
  #endif
@@ -798,7 +872,7 @@
  Term hvf_ram_release_run(Env e, Term* f, IoWork* w) {
    static uint8_t* hva[HVF_MAX_IOVS];
    static u64      len[HVF_MAX_IOVS];
-@@ -7457,18 +7651,8 @@
+@@ -7457,18 +7664,8 @@
    char*           b = io_cbuf(e, f[0], &nb, CID_Con);
    int             n = hvf_iovs(b, nb, hva, len, HVF_MAX_IOVS);
    free(b);

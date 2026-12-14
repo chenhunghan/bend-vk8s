@@ -6,18 +6,22 @@ conformance archive. Known divergences from vcluster are listed at the end.
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
-for the 80% target. The latest December 14 fresh install used 1,105 MiB
-physical memory, 7.283% of one core and 306.62 MiB allocated disk. That
-is 16.2%, 16.9% and 30.2% below the baseline. [Assembling metadata
+for the 80% target. The latest December 14 fresh install used 1,118 MiB
+physical memory, 7.160% of one core and 306.43 MiB allocated disk. That
+is 15.2%, 18.3% and 30.2% below the baseline. The macOS host now
+[retries failed guest RAM remaps](ref/production-footprint.md#tracking-host-writes-to-guest-memory)
+on the next scheduled pass. In one comparison CPU fell 0.123 percentage
+points and memory rose 13 MiB.
+
+[Assembling metadata
 once](ref/layers-compress.md#assembling-metadata-once-2026-12-14) cut peak
 writer RSS 7.1% on system layers and 26.5% on a 32,000-entry layer.
 The whole cluster used 28 MiB more at idle in one comparison.
 
-Upgrades can now reuse
-unchanged files from earlier installations after verifying their hashes.
+Upgrades can now reuse unchanged files from earlier installations after
+verifying their hashes.
 Larger Zstd blocks for five of the 28 system layers saved 2,052 KiB.
-The previous change
-capped read-ahead on read-only disks and reduced host memory by
+An earlier change capped read-ahead on read-only disks and reduced host memory by
 142 MiB in one comparison. Existing assets and layers stay unchanged.
 
 The [staged ARM64 release at 7012966](ref/kube-multicall.md#arm64-release-candidate-at-7012966)

@@ -1,5 +1,28 @@
 # Production defaults on macOS arm64, 2026-12-14
 
+## Guest RAM remap retries
+
+The signed host based on da09a5e with [bend-vmm a187f31](#tracking-host-writes-to-guest-memory)
+backported to the pinned VMM had SHA-256
+`854ce4ef563022d5d3a1128ed2f99969d0012f2b8d88cd0b69b95127dd7db4b1`.
+With only the home and ports isolated, plain `vk8s create one` downloaded
+v1.36.6-0c159773 and OpenSSL. The node and three system pods were ready
+after 54 seconds. After two minutes to settle, we measured ten awake
+minutes with automatic sleep enabled.
+
+| Metric | Baseline mean at 75863d7 | This run | Reduction | 80% target |
+| --- | ---: | ---: | ---: | ---: |
+| Physical memory, MiB | 1,318.5 | 1,118 | 15.2% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.160 | 18.3% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 306.43 | 30.2% | 87.83 |
+
+The VMM accounted for 1,083 MiB. The home occupied 309,004 KiB
+and the executable 4,780 KiB. Compared with the run below, memory
+rose 13 MiB and CPU fell 0.123 percentage points. A single pair
+cannot attribute either difference to the new scan. Pod IPv4 and
+DNS, snapshot usage, watches and 300 ConfigMap creates passed after
+the sample. Cleanup left no test processes.
+
 ## Layer metadata assembly
 
 The signed host based on 2192504 with the [metadata assembly change](layers-compress.md#assembling-metadata-once-2026-12-14)
@@ -669,6 +692,40 @@ code. The benchmark excludes VM execution and request decoding.
 The largest gain was on long runs of adjacent buffers. The single-buffer
 and reverse-order cases showed small changes in both directions. The
 frequency of each layout in an awake cluster remains unmeasured.
+
+## Tracking host writes to guest memory
+
+The default compact host includes bend-vmm a187f31. On macOS, the VMM
+remaps guest pages written by the host to remove a duplicate physical
+memory charge. Previously a failed remap cleared its marks and counted
+the range as settled. The VMM now counts only successful remaps and
+restores failed ranges for the next scheduled pass. This adds no timer
+or immediate retry. A later successful balloon replacement can still
+clear those marks. Linux keeps its existing behavior.
+
+The scanner skips gaps and consumes a run of set bits at a time,
+combining runs across 64-bit words. `tests/ram_settle.py` simulates
+failures, a competing device write during a remap, subsequent balloon
+releases, single pages, alternating pages and a partial final word.
+In a separate macOS test, 20 passes using the real remap call preserved
+the contents of a private 201-page mapping and counted 199 marked pages
+each time. The next pass with no writes returned zero.
+
+For the scan alone, we used a 2 GiB guest bitmap with 16 KiB pages,
+Clang `-Oz` and a stub in place of the remap syscall. Values are median
+process CPU milliseconds per 1,000 passes over seven alternating pairs
+on macOS ARM64, including setting the bits.
+
+| Marked pages | Previous ms | Revised ms |
+| --- | ---: | ---: |
+| None | 2.009 | 0.901 |
+| One page in every 16th word | 8.601 | 1.068 |
+| All | 60.731 | 1.989 |
+| Every other page | 61.385 | 66.842 |
+
+The alternating pattern is slower. These timings exclude the kernel
+work and cannot predict whole-VM CPU use. No remap failure rate was
+measured in a running cluster.
 
 ## Returning guest memory after the last complete measurement
 
