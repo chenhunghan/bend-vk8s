@@ -45,6 +45,13 @@ tests also exercised concurrent store creation and teardown, dial
 and initialization failures, a lease-backed transaction, watch
 progress detection and final connection closure.
 
+A restart test opens four watches on the shared connection, writes
+one value and waits for all four deliveries. It kills the test Kine
+process, reopens the same database and checks the value and revision.
+All four original watches received the next write at the new revision
+without creating another etcd client. This test passed under the Go
+race detector in the API server storage package.
+
 Two ARM64 builds produced the same 118,816,930-byte executable,
 SHA-256 `0f49b99fba42c08d0329b4603ab1baf972ab344f15a87e95c935b276d4b11fa9`.
 Keeping Kine and etcdctl from the 7012966 candidate, the XZ control
@@ -399,6 +406,48 @@ readiness, pod IPv4 and DNS, watch replay and the 300-ConfigMap workload.
 The three system pods showed zero restarts after each idle window.
 Repeat the comparison with the next published guest because its
 compression, Kine and cache handling also change.
+
+## Reusing SQLite statements on ARM64
+
+The v1.36.6 builder prepares three statements after Kine initializes
+the schema. Two handle single-key lookups. The third polls all keys
+at the configured batch size. Its fixed `LIKE '%'` lets SQLite reuse
+the plan while each call binds a fresh revision. Other patterns and
+limits follow the existing query path. Preparation failure falls back
+to querying the database directly. The pool can hold a copy of each
+statement per connection until close. No rows are cached.
+
+We compared the generated Kine driver at bb77297 with this change
+on macOS ARM64 using Go 1.26.10, one Go worker, GOGC 50 and a 128 MiB
+Go memory limit. Five pairs alternated execution order. Each process
+used one SQLite WAL database with one object and decoded the returned
+events on every call. Median times and Go allocations per operation
+were as follows.
+
+| Read | Before, µs | Prepared, µs | Before, bytes | Prepared, bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Empty poll | 21.60 | 5.36 | 2,158 | 1,911 |
+| One event | 24.44 | 8.02 | 2,990 | 2,442 |
+| Point lookup | 41.08 | 27.93 | 2,552 | 2,527 |
+| Lookup before update | 43.01 | 31.06 | 3,208 | 3,184 |
+
+Median process CPU time for 10,000 calls of each kind, including
+startup and cleanup, fell from 1.3140 to 0.7459 seconds (43.2%).
+Idle Kine normally polls once per second when no events arrive.
+This benchmark cannot predict whole-cluster CPU or resident memory.
+The published guest still uses the original driver.
+
+The packaged Linux ARM64 Kine executables matched independent builds
+byte for byte with Zig 0.17.1 and 0.14.1 respectively. Replacing Kine
+in the bb77297 candidate with the 0.17.1 build increased the complete
+XZ control-plane disk by 4 KiB, from 27,860 to 27,864 KiB. Extracted
+files and command links matched the inputs. This candidate has yet
+to boot in a VM.
+
+Run `tests/kine_watch.sh KINE_SOURCE.tgz -bench '^BenchmarkVK8SReads$' -benchmem -benchtime=10000x`
+with the same benchmark file in both builds. The tests compare the
+prepared poll with the original query across revisions, prefixes and
+limits and check reuse after cancellation.
 
 ## SQLite point reads on ARM64
 

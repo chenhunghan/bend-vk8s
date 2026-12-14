@@ -13,9 +13,9 @@ def Kine.source_hash() -> String:
 
 def Kine.output(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
-    "65a1944985bac4a94b2b3a33374593f55482902a2d7e3c64cf491fe123903bfd",
+    "b5c6c6de9c6c7b3a57f6253d883ff772550342973f3232f95cdca242a891ed59",
     Bool.pick(String, String.eq(zig, "0.17.1"),
-      "765807d46181547313ed51c94d80dc22bd2fb0e440aa1d5cff3a976d20acb3e0", ""))
+      "e11fe30a8cf4e0b71ace05c6b0348c7f1fcbe4e6b1ae4e0669f1cf731531b5d4", ""))
 
 # Replace only the list of blank imports in pkg/endpoint/init.go.
 def Kine.registration() -> String:
@@ -131,8 +131,21 @@ def Kine.sqlite_queries() -> String:
     ++ "\t\tdialect.GetRevisionAfterSQL, dialect.GetRevisionAfterValSQL} {\n"
     ++ "\t\tdialect.SQLitePointQueries[query] = strings.Replace(query, \"GROUP BY mkv.name\", \"GROUP BY +mkv.name\", 1)\n\t}"
 
+# Prepare only the poll query and the two common point reads, once
+# after schema setup. Bind keys and revisions on each use. Never retain
+# user-selected limits or query results. DB.Close owns their lifetime.
+def Kine.sqlite_reads() -> String:
+  "\tpoint := dialect.SQLitePointQueries[dialect.GetCurrentValSQL]\n"
+    ++ "\tpoll := strings.Replace(dialect.AfterOldValSQL, \"LIKE ?\", \"LIKE '%'\", 1)\n"
+    ++ "\tif cfg.PollBatchSize > 0 { poll += fmt.Sprintf(\" LIMIT %d\", cfg.PollBatchSize) }\n"
+    ++ "\tdialect.SQLitePoll, dialect.SQLitePollLimit = poll, cfg.PollBatchSize\n"
+    ++ "\tdialect.SQLiteReads = make(map[string]*sql.Stmt, 3)\n"
+    ++ "\tfor _, query := range []string{point, point + \" LIMIT 1\", poll} {\n"
+    ++ "\t\tif stmt, err := dialect.DB.PrepareContext(ctx, query); err == nil {\n"
+    ++ "\t\t\tdialect.SQLiteReads[query] = stmt\n\t\t}\n\t}"
+
 def Kine.sqlite(body: String) -> String:
-  enable = Kine.splice(String.lines(body), 145n, 145n, Kine.sqlite_queries())
+  enable = Kine.splice(String.lines(body), 145n, 145n, Kine.sqlite_queries() ++ "\n" ++ Kine.sqlite_reads())
   String.join(Kine.splice(enable, 39n, 39n,
     "\t\t`CREATE INDEX IF NOT EXISTS vk8s_name_like ON kine (name COLLATE NOCASE)`,"), "\n")
 
@@ -145,11 +158,18 @@ def Kine.point_lookup() -> String:
     ++ "\t\tif point, ok := d.SQLitePointQueries[query]; ok { return point }\n\t}\n\treturn query\n}"
 
 def Kine.generic(body: String) -> String:
-  after = Kine.splice(String.lines(body), 373n, 373n, "\tsql = d.pointQuery(sql, prefix)\n\tif limit > 0 {")
+  poll = Kine.splice(String.lines(body), 412n, 412n,
+    "\tif prefix == \"%\" && limit == d.SQLitePollLimit && d.SQLitePoll != \"\" { return d.query(ctx, d.SQLitePoll, rev) }\n"
+    ++ "\tsql := d.AfterOldValSQL")
+  after = Kine.splice(poll, 373n, 373n, "\tsql = d.pointQuery(sql, prefix)\n\tif limit > 0 {")
   start = Kine.splice(after, 362n, 362n, "\t\tsql = d.pointQuery(sql, prefix)\n\t\tif limit > 0 {")
   current = Kine.splice(start, 348n, 348n, "\tsql = d.pointQuery(sql, prefix)\n\tif limit > 0 {")
   helper = Kine.splice(current, 340n, 340n, "\n" ++ Kine.point_lookup() ++ "\n")
-  String.join(Kine.splice(helper, 81n, 81n, "\tSQLitePointQueries map[string]string"), "\n")
+  read = Kine.splice(helper, 268n, 268n,
+    "\tif stmt := d.SQLiteReads[sql]; stmt != nil { return stmt.QueryContext(ctx, args...) }\n"
+    ++ "\treturn d.DB.QueryContext(ctx, sql, args...)")
+  String.join(Kine.splice(read, 81n, 81n, "\tSQLitePointQueries map[string]string\n\tSQLiteReads map[string]*sql.Stmt\n"
+    ++ "\tSQLitePoll string\n\tSQLitePollLimit int64"), "\n")
 
 # Kubernetes v1.36.6 storagebackend/factory/etcd3.go. Only edit the
 # resource client, endpoint checks and cleanup paths in newETCD3Storage.

@@ -31,24 +31,39 @@ func TestVK8SKine(t *testing.T) {
 	addr := "unix://" + socket
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "--listen-address="+addr, "--metrics-bind-address=0",
-		"--endpoint=sqlite://"+dir+"/state.db?_journal=WAL&cache=shared&_busy_timeout=30000&_txlock=immediate")
-	cmd.Dir = dir
-	cmd.Env = []string{"HOME=" + dir, "TMPDIR=" + dir}
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { cancel(); _ = cmd.Wait() }()
-	for {
-		if _, err := os.Stat(socket); err == nil {
-			break
+	var cmd *exec.Cmd
+	stop := func() {
+		if cmd != nil && cmd.Process != nil && cmd.ProcessState == nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
 		}
-		if ctx.Err() != nil {
-			t.Fatal(ctx.Err())
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
+	defer stop()
+	start := func(t *testing.T) {
+		t.Helper()
+		stop()
+		if err := os.Remove(socket); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		cmd = exec.CommandContext(ctx, binary, "--listen-address="+addr, "--metrics-bind-address=0",
+			"--endpoint=sqlite://"+dir+"/state.db?_journal=WAL&cache=shared&_busy_timeout=30000&_txlock=immediate")
+		cmd.Dir = dir
+		cmd.Env = []string{"HOME=" + dir, "TMPDIR=" + dir}
+		cmd.Stderr = os.Stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			if _, err := os.Stat(socket); err == nil {
+				break
+			}
+			if ctx.Err() != nil {
+				t.Fatal(ctx.Err())
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	start(t)
 
 	dial := newETCD3Client
 	defer func() { newETCD3Client = dial }()
@@ -112,4 +127,60 @@ func TestVK8SKine(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("restart", func(t *testing.T) {
+		calls.Store(0)
+		const n = 4
+		var clients [n]*kubernetes.Client
+		var watches [n]clientv3.WatchChan
+		const key = "/registry/restart/probe"
+		for i := range n {
+			c, _, release, err := vk8sStorageClient(localTransport())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			clients[i] = c
+			watches[i] = c.Watch(ctx, key, clientv3.WithCreatedNotify())
+			if r := <-watches[i]; !r.Created {
+				t.Fatalf("watch %d: %+v", i, r)
+			}
+		}
+		write := func(value string) int64 {
+			t.Helper()
+			resp, err := clients[0].KV.Put(ctx, key, value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return resp.Header.Revision
+		}
+		receive := func(rev int64, value string) {
+			t.Helper()
+			for i, ch := range watches {
+				select {
+				case r, ok := <-ch:
+					if !ok || len(r.Events) != 1 || r.Events[0].Kv.ModRevision != rev || string(r.Events[0].Kv.Value) != value {
+						t.Fatalf("watch %d expected %s at %d, got %+v", i, value, rev, r)
+					}
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+			}
+		}
+		first := write("before")
+		receive(first, "before")
+		start(t)
+		got, err := clients[1].Kubernetes.Get(ctx, key, kubernetes.GetOptions{})
+		if err != nil || got.KV == nil || got.KV.ModRevision != first || string(got.KV.Value) != "before" {
+			t.Fatalf("reopened store: %+v %v", got, err)
+		}
+		next := write("after")
+		if next <= first {
+			t.Fatal("revision did not advance")
+		}
+		receive(next, "after")
+		if calls.Load() != 1 {
+			t.Fatal("transport was replaced")
+		}
+	})
 }

@@ -22,6 +22,10 @@ the median heap increase fell by 8.15 MiB and additional goroutines
 fell from 576 to 6. The published guest and production measurements
 above still use separate connections.
 
+The same guest builder now [reuses three SQLite statements](ref/kube-multicall.md#reusing-sqlite-statements-on-arm64).
+Median CPU time for 40,000 reads in a native Kine benchmark fell
+from 1.314 to 0.746 seconds. The production impact remains unmeasured.
+
 The [pause counter](ref/production-footprint.md#pause-counter) uses an
 atomic decrement on vCPU exit. Hibernation and resume preserved the
 three system pods. Only 52 MMIO exits per second occurred during the
