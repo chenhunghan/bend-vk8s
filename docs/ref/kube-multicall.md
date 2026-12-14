@@ -4,6 +4,36 @@ New ARM64 v1.36.6 guest builds use this layout by default. Existing
 vk8s binaries still download the published role disks. The [live measurements](production-footprint.md)
 use those downloads.
 
+## Fake client initialization on ARM64
+
+Two v1.36.6 test helpers have ordinary Go filenames. They pull in
+`k8s.io/client-go/kubernetes/fake`, which registers a second type
+scheme at process startup. The Bend builder sets aside the admission
+policy helper `generic/policy_test_context.go` and the scheduler helper
+`queue/testing.go` while compiling the control plane. It restores both
+before reusing the source tree. Kubeadm still needs its fake client
+for dry runs.
+
+With the Linux ARM64 release tags, the four upstream command packages
+together went from 2,618 dependencies including themselves to 2,559.
+The fake client initialization functions disappeared from the combined
+binary. The dependency check in `tests/storage.sh` requires the real
+client scheme and rejects the fake typed and dynamic clients.
+
+To gauge initialization cost we traced the same fake package in five
+fresh native macOS ARM64 kubeadm processes, using Go 1.26.10 and
+`GOMAXPROCS=1 GODEBUG=inittrace=1 kubeadm version -o short` with
+the node overlay. Each trace attributed 517,040 bytes in 2,642
+allocations to that package. This measures startup allocations in a
+separate command. The impact on resident guest memory remains unknown.
+
+The Bend build and an independent Go invocation using the same cache
+produced SHA-256
+`35e510835cccdc4cd9bb102a445dfb84805e1a279404f07018fc9ce6bd4dd099`.
+The executable stayed at 118,816,930 bytes and the XZ control-plane
+disk stayed at 27,864 KiB. We verified the extracted files and links
+and compared all four restored Go files with the pinned archive.
+
 ## Node CLI dependencies on ARM64
 
 Kubeadm uses the generic CLI printers. The same Go package includes

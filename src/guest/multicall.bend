@@ -50,8 +50,17 @@ def Multi.routes(body: String) -> String:
     ++ "\treturn &pathExpression{literals, names, count, routeMatcher{source: expr, re: re}, expr, tokens}, nil\n}\n"
     ++ String.join(tail, "\n")
 
+# These v1.36.6 test helpers have ordinary Go filenames. They initialize
+# fake clients in every control-plane process. Kubeadm needs its own
+# fake client for dry runs, so keep the worker source tree intact.
+def Multi.policy_helper() -> String:
+  "/staging/src/k8s.io/apiserver/pkg/admission/plugin/policy/generic/policy_test_context.go"
+
+def Multi.queue_helper() -> String:
+  "/pkg/scheduler/backend/queue/testing.go"
+
 def Multi.control_hash() -> String:
-  "dc41d4c29acbdc6ac2380c4663166efdac51734c08678c977218dabefbd16ed7"
+  "35e510835cccdc4cd9bb102a445dfb84805e1a279404f07018fc9ce6bd4dd099"
 
 def Multi.node_hash(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),

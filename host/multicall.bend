@@ -136,7 +136,7 @@ def MC.adapt(+path: String, hash: String, adapt: String -> String) -> IO(Unit):
     body : String <- MC.run("cat", [path])
     MC.write(path, adapt(body))
 
-# The worker build can reuse this tree. Restore both upstream files
+# The worker build can reuse this tree. Restore the upstream files
 # immediately after compiling the control plane.
 def MC.control_sources(node: Bool, restore: Bool, +src: String) -> IO(Unit):
   match node restore:
@@ -150,12 +150,21 @@ def MC.control_sources(node: Bool, restore: Bool, +src: String) -> IO(Unit):
         +routes : String = src ++ M.Multi.route_path()
         _ : String <- MC.run("cp", [routes, routes ++ ".original"])
         MC.adapt(routes, M.Multi.route_hash(), M.Multi.routes)
+        +policy : String = src ++ M.Multi.policy_helper()
+        +queue : String = src ++ M.Multi.queue_helper()
+        _ : String <- MC.run("mv", [policy, policy ++ ".original"])
+        _ : String <- MC.run("mv", [queue, queue ++ ".original"])
+        IO.pure(Unit, Unit{})
     case False{} True{}:
       do IO<Unit>:
         +path : String = src ++ K.Kine.factory_path()
         _ : String <- MC.run("mv", [path ++ ".original", path])
         +routes : String = src ++ M.Multi.route_path()
         _ : String <- MC.run("mv", [routes ++ ".original", routes])
+        +policy : String = src ++ M.Multi.policy_helper()
+        +queue : String = src ++ M.Multi.queue_helper()
+        _ : String <- MC.run("mv", [policy ++ ".original", policy])
+        _ : String <- MC.run("mv", [queue ++ ".original", queue])
         IO.pure(Unit, Unit{})
 
 def MC.node_overlay(node: Bool, cmd: String) -> IO(Unit):

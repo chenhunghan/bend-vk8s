@@ -14,6 +14,16 @@ bend host/multicall.bend -o "$work/builder"
 "$work/builder" kine-source "$kine" "$work/kine"
 ks=("$work"/k8s/kubernetes-*)
 store=("$work"/kine/kine-*)
+# Neither the policy test context nor the scheduler test queue should
+# initialize a fake client in any of the four control-plane commands.
+env -u GOWORK GOOS=linux GOARCH=arm64 CGO_ENABLED=0 GOPROXY=off go -C "${ks[0]}" list \
+  -deps -mod=vendor -buildvcs=false -tags=selinux,notest,grpcnotrace \
+  ./cmd/{kube-apiserver,kube-controller-manager,kube-scheduler,kubectl} > "$work/control"
+grep -Fxq k8s.io/client-go/kubernetes/scheme "$work/control"
+if grep -Ex 'k8s.io/client-go/(dynamic|kubernetes)/fake' "$work/control"; then
+  echo "unexpected fake client in control plane" >&2
+  exit 1
+fi
 GOWORK=off CGO_ENABLED=1 go -C "${store[0]}" build -p 1 -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o "$work/store" .
 cp tests/storage/*_test.go "${ks[0]}/staging/src/k8s.io/apiserver/pkg/storage/storagebackend/factory/"
 routes=github.com/emicklei/go-restful/v3
