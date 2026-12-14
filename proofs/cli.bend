@@ -1051,3 +1051,18 @@ def L.cli.vm_guest_values.etcd(workers, values):
 
 def L.cli.vm_guest_values.worker(values):
   {==}
+
+def L.cli.solo.user(initial, enabled, current):
+  {==}
+
+def L.cli.solo.local(version):
+  {==}
+
+def L.cli.solo.worker(version):
+  {==}
+
+def L.cli.solo.other():
+  {==}
+
+def L.cli.solo.legacy(current):
+  {==}

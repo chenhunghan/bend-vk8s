@@ -549,6 +549,33 @@ def Cli.vm_guest_values(standalone: Bool, etcd: Bool, workers: U32, values: Stri
     case _ _ _ other:
       other
 
+# The published 1.36.6 standalone guest runs a single API server.
+# No other API server needs its identity or a version-skew proxy.
+# Keep the node's own Lease and the lease API unchanged.
+def Cli.solo.enabled(standalone: Bool, etcd: Bool, workers: U32, pinned: Bool, version: String) -> Bool:
+  match standalone etcd workers pinned:
+    case True{} False{} 0 True{}:
+      String.starts_with(version, "v1.36.6-")
+    case _ _ _ _:
+      False{}
+
+def Cli.solo.values() -> String:
+  Cli.vm_guest_values(True{}, False{}, 0, "")
+    ++ "          - --feature-gates=UnknownVersionInteroperabilityProxy=false,APIServerIdentity=false\n"
+
+# Only opt in at creation. Existing clusters can have an identity Lease
+# whose garbage collector would stop if we turned off APIServerIdentity.
+# Drop version-specific gates again before starting any other release.
+# An empty return means leave the file alone.
+def Cli.solo.refresh(user: Bool, initial: Bool, enabled: Bool, current: String) -> String:
+  match user initial enabled:
+    case False{} True{} True{}:
+      Bool.pick(String, String.eq(current, Cli.vm_guest_values(True{}, False{}, 0, "")), Cli.solo.values(), "")
+    case False{} _ False{}:
+      Bool.pick(String, String.eq(current, Cli.solo.values()), Cli.vm_guest_values(True{}, False{}, 0, ""), "")
+    case _ _ _:
+      ""
+
 def Cli.values_file.go(a: Maybe<&2, String>, b: Maybe<&2, String>) -> Maybe<&2, String>:
   match a:
     case Some{f}:

@@ -2202,8 +2202,23 @@ def Vk8s.assets.record(+dir: String, +assets: String) -> IO(Unit):
     ok : Bool <- Vk8s.ctr.write(dir ++ "/cluster.env", UP.Upgrade.with_assets(env, UP.Upgrade.assets_id(local, assets)))
     Vk8s.unless(ok, Vk8s.die("could not update " ++ dir ++ "/cluster.env"))
 
+def Vk8s.solo.write(+dir: String, text: String) -> IO(Unit):
+  match text:
+    case SNil{}:
+      IO.pure(Unit, Unit{})
+    case SCon{h, t}:
+      do IO<Unit>:
+        ok : Bool <- Vk8s.share_put(dir ++ "/solo.tmp", dir ++ "/share", "", "vcluster.yaml", SCon{h, t})
+        Vk8s.unless(ok, Vk8s.die("could not update the generated API server settings"))
+
+def Vk8s.solo(+dir: String, initial: Bool, enabled: Bool) -> IO(Unit):
+  do IO<Unit>:
+    user : Bool <- Vk8s.fs.e(dir ++ "/vcluster.yaml")
+    r : BF.BinFile.Res(List<&2, U32>) <- BF.BinFile.read_all(dir ++ "/share/vcluster.yaml", 1024)
+    Vk8s.solo.write(dir, C.Cli.solo.refresh(user, initial, enabled, Vk8s.read_text.of(r)))
+
 def Vk8s.boot_ws(+name: String, +guest: String, +dir: String, +assets: String, +port: U32, +cpus: U32, +mem: U32, +etcd: Bool,
-  +ws: List<&2, U32>, +extra: String) -> IO(Unit):
+  +ws: List<&2, U32>, +extra: String, initial: Bool) -> IO(Unit):
   do IO<Unit>:
     +gv : Bool <- Vk8s.gvisor.of(dir, True{})
     +ex : X.Host <- Vk8s.extras.record(dir)
@@ -2221,6 +2236,9 @@ def Vk8s.boot_ws(+name: String, +guest: String, +dir: String, +assets: String, +
     +sc : String <- Vk8s.getenv("VK8S_WAIT_SCALE", "")
     +limit : U32 <- Vk8s.idle.limit(dir)
     +classic : Bool = String.contains(extra, " VK8S_MODE=classic")
+    +version : String = M.Manifest.version_for(arch)
+    Vk8s.solo(dir, initial, C.Cli.solo.enabled(Bool.not(classic), etcd, U32.from_nat(List.length(&2, U32, ws)),
+      String.eq(assets, A.Assets.dir(home, version)), version))
     +flags1 : +List<String> <- Vk8s.role_flags(assets, dir ++ "/data.img", C.Cli.cp_role(extra), C.Cli.arch_flags(arch, C.Cli.scale_flags(sc, C.Cli.vmm_flags_x(dir, assets, guest, port, cpus, mem, etcd, extra))), gv, etcd)
     +flags0 : +List<String> <- Vk8s.extras.flags(dir, dir, flags1)
     +flags : +List<String> = Vk8s.idle.flags(U32.is_eq(limit, 0), flags0, classic, port)
@@ -2497,7 +2515,7 @@ def Vk8s.fresh_token(+dir: String) -> IO(String):
 # node inside the VMs (the cluster's original name after a restore).
 def Vk8s.boot(+name: String, +guest: String, +dir: String, +assets: String, +port: U32, +cpus: U32, +mem: U32, +etcd: Bool,
   +nodes: U32) -> IO(Unit):
-  Vk8s.boot_ws(name, guest, dir, assets, port, cpus, mem, etcd, C.Cli.workers_upto(nodes), "")
+  Vk8s.boot_ws(name, guest, dir, assets, port, cpus, mem, etcd, C.Cli.workers_upto(nodes), "", False{})
 
 # The cluster's settings, kept beside its disk (read by list, describe,
 # snapshot and restore).
@@ -2544,7 +2562,7 @@ def Vk8s.create_x.v2(reserved: Bool, +name: String, +port0: U32, +cpus: U32, +me
     +vy : Bool = v1 && v2
     Vk8s.unless(vy, Vk8s.die("could not write the vcluster.yaml of " ++ name))
     Vk8s.unless(hk, Vk8s.die("could not write the host kubeconfig for " ++ name))
-    Vk8s.boot_ws(name, name, dir, assets, port, cpus, mem, etcd, C.Cli.workers_upto(nodes), extra)
+    Vk8s.boot_ws(name, name, dir, assets, port, cpus, mem, etcd, C.Cli.workers_upto(nodes), extra, True{})
     Vk8s.say("Successfully created virtual cluster " ++ name ++ ". ")
     Vk8s.created_msg(name, dir)
 
@@ -3517,7 +3535,7 @@ def Vk8s.upgrade.go(+name: String, +home: String, +dir: String, +port0: U32, +cp
       ++ C.Cli.gvisor.keep(grec) ++ X.Extras.keep(env0)))
     Vk8s.unless(wrote, Vk8s.die("could not update " ++ dir))
     _ : Bool <- Vk8s.set_workers(dir, ws)
-    Vk8s.boot_ws(name, guest, dir, assets, port, cpus, mem, etcd, ws, "")
+    Vk8s.boot_ws(name, guest, dir, assets, port, cpus, mem, etcd, ws, "", False{})
     ns : List<&2, String> <- Vk8s.kube.names(dir, Vk8s.kube.nodes())
     Vk8s.kube.delete_all(Vk8s.kube.stale(ns, guest ++ "-worker-", C.Cli.workers_show(ws)), dir, Vk8s.kube.nodes())
     Vk8s.say("Successfully upgraded virtual cluster " ++ name ++ ". ")
@@ -4758,7 +4776,7 @@ def Vk8s.restore_vm(+name: String, +path: String, +assets: String, +dir: String)
     wrote : Bool <- Vk8s.and_then(pw, Vk8s.fs.env(dir ++ "/cluster.env", Vk8s.env_file(name, guest, port, c, m, etcd, n) ++ C.Cli.gvisor.keep(grec) ++ X.Extras.keep(env0)))
     kept : Bool <- Vk8s.and_then(wrote, Vk8s.set_workers(dir, ws))
     Vk8s.unless(kept, Vk8s.die("could not set up " ++ dir))
-    Vk8s.boot_ws(name, guest, dir, assets, port, c, m, etcd, ws, "")
+    Vk8s.boot_ws(name, guest, dir, assets, port, c, m, etcd, ws, "", False{})
     Vk8s.restore.nodes(False{}, name, dir, guest, ws)
     Vk8s.say("Successfully restored vCluster " ++ name ++ " from snapshot")
     Vk8s.created_msg(name, dir)

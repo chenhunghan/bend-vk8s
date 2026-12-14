@@ -1,5 +1,73 @@
 # Production defaults on macOS arm64, 2026-12-14
 
+## Single API server on Kubernetes v1.36.6
+
+The signed host built on e7e779c with the change below had SHA-256
+`f9169175e6261c534d4a18fe22c37ddded62834e3f1f8fcbc01ab550de11cb32`.
+Plain `vk8s create one` in a fresh home with isolated service ports
+downloaded the published v1.36.6-0c159773 guest and OpenSSL. The node
+and three system pods were ready after 53 seconds. We let them settle
+for two minutes, then measured ten awake minutes with automatic sleep
+enabled. Allocated space covers 308,384 KiB in the home and 4,796 KiB
+for the executable.
+
+| Metric | Baseline mean at 75863d7 | Previous host | This run | Reduction from baseline | 80% target |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Physical memory, MiB | 1,318.5 | 1,097 | 1,074 | 18.5% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.528 | 7.146 | 18.4% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 306.12 | 305.84 | 30.4% | 87.83 |
+
+An earlier build with the same fresh-cluster settings also applied
+them to old clusters. It used 1,113 MiB and 7.083% of one core.
+Both CPU samples were lower than on the previous host. Memory varied
+in both directions. These runs give little evidence of a change in
+disk use or memory from skipping the renewals.
+
+The single API server has no peers. New standalone SQLite VMs with
+no initial workers or values on the pinned v1.36.6 guest now disable
+`UnknownVersionInteroperabilityProxy` and `APIServerIdentity` together.
+The [proxy depends on identity](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/pkg/features/kube_features.go#L2824).
+Tools that discover API servers from Leases in kube-system will no
+longer find one by default. Existing clusters keep their settings
+because the [identity gate also controls garbage collection](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/pkg/controlplane/apiserver/server.go#L257-L292)
+of old identity Leases. When the asset version or topology no longer
+qualifies, a cold boot drops the two flags only from an exact match
+for the generated file with no caller values.
+
+The node Lease advanced during the sample. We counted 72 Lease updates
+since startup, zero peer operations and no API server identity Lease.
+Hibernation and resume preserved pod UIDs and restart counts. Pod IPv4,
+DNS, snapshot usage, watch events and a 300-ConfigMap workload passed.
+A same-version `create one --upgrade` preserved a ConfigMap UID and
+value and the generated configuration. The version-switch check used
+the Bend tests. We did not boot a second Kubernetes version here.
+
+### Idle requests over three minutes
+
+We ran a separate diagnostic on each signed host above, using the
+same guest and plain create. After the two-minute settle, we started
+a sleeping hostPID pod from the cached flannel image to read process
+CPU counters. We waited 20 seconds, then sampled the API server's
+`/metrics`, guest process counters and kubelet metrics twice with
+180 seconds between samples. These runs include an observer pod and
+are excluded from the footprint table.
+
+| Counter increase | Previous host | New host |
+| --- | ---: | ---: |
+| Storage requests, all operations | 223 | 144 |
+| Peer IP record reads / updates | 18 / 18 | 0 / 0 |
+| Lease reads / updates | 35 / 35 | 17 / 17 |
+| Storage events received | 53 | 17 |
+| Watch events sent | 53 | 17 |
+
+The request counts use `etcd_request_duration_seconds_count` on
+the default SQLite-backed Kine endpoint. Peer and Lease operations
+account for 72 of the 79 fewer requests. All watch events in both
+samples were Leases. Kine CPU fell from 1.61 to 1.43 seconds and
+API server CPU from 1.33 to 1.24 seconds. PID 1 also varied from
+2.64 to 2.05 seconds, so the change in overall CPU cannot be
+attributed entirely to these requests.
+
 ## vCPU exits and pause accounting
 
 The signed macOS ARM64 host built from c8a0b0b with the

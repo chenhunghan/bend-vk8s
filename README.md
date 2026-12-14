@@ -271,6 +271,15 @@ For a list-heavy cluster, set
 takes precedence over the generated settings. Adding workers later
 leaves the original control plane unchanged.
 
+On the pinned Kubernetes v1.36.6 guest, these new single-node VMs
+also skip the API server identity Lease and the proxy for requests
+between API servers. The node still renews its own Lease. If a tool
+discovers API servers through Leases in `kube-system`, supply a values
+file with `["--watch-cache=false"]` as the API server's `extraArgs`
+to keep upstream identity settings. Older clusters retain their
+settings. On a cold boot with a different Kubernetes version, vk8s
+removes the version-specific flags from its own generated file.
+
 To try the earlier one-vCPU profile with an explicit values file, from the
 repository root, run
 

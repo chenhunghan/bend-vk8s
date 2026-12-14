@@ -6,9 +6,15 @@ conformance archive. Known divergences from vcluster are listed at the end.
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
-for the 80% target. The latest December 14 fresh install used 1,097 MiB
-physical memory, 7.528% of one core and 306.12 MiB allocated disk.
-That is 16.8%, 14.1% and 30.3% below the baseline.
+for the 80% target. The latest December 14 fresh install used 1,074 MiB
+physical memory, 7.146% of one core and 305.84 MiB allocated disk.
+That is 18.5%, 18.4% and 30.4% below the baseline.
+
+New standalone SQLite VMs with the pinned v1.36.6 guest, no initial
+workers and no caller values skip API server identity and peer renewals.
+In [three-minute probes](ref/production-footprint.md#idle-requests-over-three-minutes)
+storage requests fell from 223 to 144 and watch events from 53 to 17.
+The node Lease still renews. Older clusters keep their existing settings.
 
 The [pause counter](ref/production-footprint.md#pause-counter) uses an
 atomic decrement on vCPU exit. Hibernation and resume preserved the

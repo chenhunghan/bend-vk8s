@@ -1342,3 +1342,26 @@ law cli.vm_guest_values.etcd:
 law cli.vm_guest_values.worker:
   for +values: String
   {C.Cli.vm_guest_values(True{}, False{}, 1, values) == values : String}
+
+# Proposed: API server identity is a beta gate in Kubernetes v1.36.6.
+# Keep caller settings and remove generated gates on a version change.
+law cli.solo.user:
+  for initial: Bool
+  for enabled: Bool
+  for current: String
+  {C.Cli.solo.refresh(True{}, initial, enabled, current) == "" : String}
+
+law cli.solo.local:
+  for version: String
+  {C.Cli.solo.enabled(True{}, False{}, 0, False{}, version) == False{} : Bool}
+
+law cli.solo.worker:
+  for version: String
+  {C.Cli.solo.enabled(True{}, False{}, 1, True{}, version) == False{} : Bool}
+
+law cli.solo.other:
+  {C.Cli.solo.enabled(True{}, False{}, 0, True{}, "v1.35.0-test") == False{} : Bool}
+
+law cli.solo.legacy:
+  for current: String
+  {C.Cli.solo.refresh(False{}, False{}, True{}, current) == "" : String}
