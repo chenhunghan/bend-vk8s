@@ -234,3 +234,15 @@ law layers_sqfs.wide_lz4:
 law layers_sqfs.wide_dense:
   for large: Bool
   {Q.Sqfs.for_tar(Q.EncZstd{15}, large) == Q.EncZstd{15} : Q.Encoding}
+
+# Proposed: metadata tables are prepended to the following blocks.
+# Empty tables never introduce an extra header before the next table.
+law layers_sqfs.frame_empty_tail:
+  for +tail: List<&2, +List<U32>>
+  {Q.Sqfs.frame.before(0, [], tail) == tail : List<&2, +List<U32>>}
+
+law layers_sqfs.frame_one_tail:
+  for +byte: U32
+  for +tail: List<&2, +List<U32>>
+  {Q.Sqfs.frame.before(1, [byte], tail)
+    == Con{Q.Sqfs.frame([byte]), tail} : List<&2, +List<U32>>}

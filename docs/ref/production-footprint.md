@@ -1,5 +1,29 @@
 # Production defaults on macOS arm64, 2026-12-14
 
+## Layer metadata assembly
+
+The signed host based on 2192504 with the [metadata assembly change](layers-compress.md#assembling-metadata-once-2026-12-14)
+had SHA-256 `4013eb0cb534839fbc9a361370e8cffb6ee6ffb7e24173a83df4219895e35409`.
+With only home and ports isolated, plain `vk8s create one` used the
+pinned VMM and downloaded v1.36.6-0c159773 and OpenSSL. The node and
+three system pods were ready after 53 seconds. We allowed two minutes
+to settle and sampled ten awake minutes with default sleep enabled.
+
+| Metric | Baseline mean at 75863d7 | This run | Reduction | 80% target |
+| --- | ---: | ---: | ---: | ---: |
+| Physical memory, MiB | 1,318.5 | 1,105 | 16.2% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.283 | 16.9% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 306.62 | 30.2% | 87.83 |
+
+Compared with the preceding run, the layer service went from 20 to
+19 MiB and the VMM from 1,041 to 1,071 MiB. The total rose 28 MiB
+after rounding. The layer store stayed at 81,628 KiB. The home
+occupied 309,196 KiB and the host executable 4,780 KiB. The reduction
+in peak writer memory during offline tests did not translate into a
+measurable improvement in whole-cluster idle memory in this comparison.
+Pod IPv4 and DNS, snapshot usage, watches and the 300-ConfigMap workload
+passed after sampling. Cleanup left no test processes.
+
 ## Reusing files across releases
 
 The signed host based on 5087324 with the installer changes had SHA-256

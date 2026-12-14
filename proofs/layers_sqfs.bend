@@ -169,3 +169,9 @@ def L.layers_sqfs.wide_lz4(large):
 
 def L.layers_sqfs.wide_dense(large):
   {==}
+
+def L.layers_sqfs.frame_empty_tail(tail):
+  {==}
+
+def L.layers_sqfs.frame_one_tail(byte, tail):
+  {==}

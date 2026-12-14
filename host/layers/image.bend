@@ -278,8 +278,11 @@ def Li.tables.got(+enc: Q.Encoding, p: Q.Packed & U32, g: File) -> IO(U.Lu.R(F.U
     case (acc, +cur):
       do IO<U.Lu.R(F.Use)>:
         +puts : List<&2, Q.Zput> = List.reverse(&2, Q.Zput, Q.Sqfs.puts(acc))
+        # Keep just the usage counters across the table write. The
+        # encoder can now consume the entries as it builds the image.
+        use : F.Use = Li.use(puts)
         w : File & U.Lu.R(Unit) <- Li.write(g, Q.Sqfs.encoded(enc, puts, cur), cur)
-        Li.closed(w, Li.use(puts))
+        Li.closed(w, use)
 
 def Li.tables.res(+enc: Q.Encoding, r: U.Lu.R(Q.Packed & U32), f: File, g: File) -> IO(U.Lu.R(F.Use)):
   match r:

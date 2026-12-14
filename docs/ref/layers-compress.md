@@ -1,5 +1,42 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## Assembling metadata once, 2026-12-14
+
+The Bend writer computes usage before encoding so it can release the
+input entries during encoding. It counts inode and directory bytes in
+parallel, derives the framed lengths from the counts, then joins the
+metadata blocks, indexes, extended attributes and padding in one pass.
+The image format and compression settings stay unchanged.
+
+On macOS ARM64 we alternated native `tests/layer_image.bend` writers
+compiled with Clang `-Oz`, comparing 2192504 and this change. The
+system set used seven pairs of runs, each launching a fresh writer per
+layer. The large fixture used five pairs and contained 8,000 directories,
+each with an empty file, a 100-byte file and a symlink. Values are
+medians. CPU sums the writers in each run and peak RSS takes the
+largest writer.
+
+| Input | Previous peak KiB | New peak KiB | Previous CPU, ms | New CPU, ms |
+| --- | ---: | ---: | ---: | ---: |
+| 28 system layers | 18,560 | 17,248 | 897.7 | 891.8 |
+| 32,000 entries | 100,624 | 73,936 | 1,547.3 | 1,525.5 |
+
+Peak writer RSS fell 7.1% and 26.5% respectively. The CPU differences
+were small. Both builds produced identical images and usage reports
+for the system set. All 3,020 regular files matched the tar entries
+after decoding. The large fixture produced identical 1,609,728-byte
+images. These are transient costs during image creation. See the
+[default cluster measurements](production-footprint.md) for idle use.
+
+### Larger data block trial
+
+In a separate experiment, 1 MiB Zstd data blocks on the five largest
+layers saved 840 KiB but raised median peak writer RSS by 1,008 KiB.
+One fresh default cluster with the experimental host used 1,112 MiB
+physical memory and 7.718% of one core over ten awake minutes, up
+from 1,077 MiB and 7.286% in the preceding run. A single comparison
+cannot isolate the cause. We kept the 512 KiB setting.
+
 ## Zstd block size for large layers, 2026-12-14
 
 The default writer chooses the block size once per image, from the

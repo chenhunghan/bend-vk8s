@@ -198,24 +198,25 @@ def Sqfs.ref_lo(+p: U32) -> U32:
 def Sqfs.frame.head(left: Nat) -> +List<U32>:
   Sqfs.le16(U32.or(Sqfs.meta_raw(), U32.from_nat(Nat.min(left, 8192n))))
 
-def Sqfs.frame.go(fuel: Nat, +left: Nat, +bs: +List<U32>) -> List<&2, +List<U32>>:
+# Keep the blocks separate until the final image assembly. Each table
+# already needs its byte count for the following table's start offset.
+def Sqfs.frame.go(fuel: Nat, +left: Nat, +bs: +List<U32>, tail: List<&2, +List<U32>>) -> List<&2, +List<U32>>:
   match fuel:
     case 0n:
-      Nil{}
+      tail
     case 1n+f:
       match bs:
         case Nil{}:
-          Nil{}
+          tail
         case Con{h, t}:
           Con{List.append(&2, U32, Sqfs.frame.head(left), List.take(&2, U32, Con{h, t}, 8192n)),
-            Sqfs.frame.go(f, Nat.sub(left, 8192n), List.drop(&2, U32, Con{h, t}, 8192n))}
+            Sqfs.frame.go(f, Nat.sub(left, 8192n), List.drop(&2, U32, Con{h, t}, 8192n), tail)}
 
 # A table's bytes as uncompressed metadata blocks: each 8192 bytes (the
 # last fewer) after a le16 header of its length | 0x8000.
 def Sqfs.frame(+bs: +List<U32>) -> +List<U32>:
-  # Count once. Recounting the suffix at every header is quadratic.
   +n : Nat = List.length(&2, U32, bs)
-  Sqfs.cat(Sqfs.frame.go(Nat.add(Nat.div(n, 8192n), 1n), n, bs))
+  Sqfs.cat(Sqfs.frame.go(Nat.add(Nat.div(n, 8192n), 1n), n, bs, []))
 
 # Nodes
 # -----
@@ -994,6 +995,9 @@ def Sqfs.nblocks(+bytes: U32) -> Nat:
 def Sqfs.len(+bs: +List<U32>) -> U32:
   U32.from_nat(List.length(&2, U32, bs))
 
+def Sqfs.frame.before(+len: U32, bs: +List<U32>, tail: List<&2, +List<U32>>) -> List<&2, +List<U32>>:
+  Sqfs.frame.go(Sqfs.nblocks(len), U32.to_nat(len), bs, tail)
+
 def Sqfs.ids.bytes(xs: List<&2, U32>) -> +List<U32>:
   match xs:
     case Nil{}:
@@ -1096,7 +1100,7 @@ def Sqfs.codec_flags(+codec: U32, +has: Bool) -> U32:
 type Zc is Data:
   Zc{codec: U32, wm: Map<&2, List<&2, U32>>}
 
-def Sqfs.img.fin(+wide: Bool, +z: U32, +has: Bool, xt: +List<U32> & U32, +e0: U32, +total: U32, +nids: U32, +dstart: U32, +fstart: U32, +idstart: U32, +after: U32, +head: +List<U32>) -> Img:
+def Sqfs.img.fin(+wide: Bool, +z: U32, +has: Bool, xt: +List<U32> & U32, +e0: U32, +total: U32, +nids: U32, +dstart: U32, +fstart: U32, +idstart: U32, +after: U32, head: List<&2, +List<U32>>) -> Img:
   match xt:
     case (+xbytes, +xstart):
       +end : U32 = Sqfs.img.end(has, xbytes, after)
@@ -1108,22 +1112,24 @@ def Sqfs.img.fin(+wide: Bool, +z: U32, +has: Bool, xt: +List<U32> & U32, +e0: U3
         Bool.pick(+List<U32>, has, Sqfs.le64(0, xstart), Sqfs.le64_none()),
         Sqfs.le64(0, e0), Sqfs.le64(0, dstart), Sqfs.le64(0, fstart), Sqfs.le64_none(),
         Bool.pick(+List<U32>, U32.is_eq(z, Sqfs.lz4()), Sqfs.opts_z(), Nil{})])
-      Img{Sqfs.cat([head, Bool.pick(+List<U32>, has, xbytes, Nil{}), Sqfs.zeros(pad)]), sb, end}
+      Img{Sqfs.cat(List.append(&2, +List<U32>, head, [Bool.pick(+List<U32>, has, xbytes, Nil{}), Sqfs.zeros(pad)])), sb, end}
 
 def Sqfs.img.at(wide: Bool, +z: U32, +e0: U32, +total: U32, +inodes: +List<U32>, +dirs: +List<U32>, +ids: +List<U32>, +nids: U32, x: Xa) -> Img:
   match x:
     case Xa{kv, kl, ents, +xn}:
-      +it : +List<U32> = Sqfs.frame(inodes)
-      +dt : +List<U32> = Sqfs.frame(dirs)
-      +idt : +List<U32> = Sqfs.frame(ids)
-      +dstart : U32 = (e0 + Sqfs.len(it) : U32)
-      +fstart : U32 = (dstart + Sqfs.len(dt) : U32)
-      +idstart : U32 = (fstart + Sqfs.len(idt) : U32)
-      +idx : +List<U32> = Sqfs.index(Sqfs.nblocks(Sqfs.len(ids)), fstart)
+      +il +dl = Sqfs.len(inodes) Sqfs.len(dirs)
+      +idlen : U32 = Sqfs.len(ids)
+      +dstart : U32 = (e0 + Sqfs.framed_len(il) : U32)
+      +fstart : U32 = (dstart + Sqfs.framed_len(dl) : U32)
+      +idstart : U32 = (fstart + Sqfs.framed_len(idlen) : U32)
+      +idx : +List<U32> = Sqfs.index(Sqfs.nblocks(idlen), fstart)
+      idt : List<&2, +List<U32>> = Sqfs.frame.before(idlen, ids, [idx])
+      dt : List<&2, +List<U32>> = Sqfs.frame.before(dl, dirs, idt)
+      it : List<&2, +List<U32>> = Sqfs.frame.before(il, inodes, dt)
       +after : U32 = (idstart + Sqfs.len(idx) : U32)
       +has : Bool = U32.is_gt(xn, 0)
       xt : +List<U32> & U32 = Sqfs.xtables(Sqfs.cat(List.reverse(&2, +List<U32>, kv)), Sqfs.cat(List.reverse(&2, +List<U32>, ents)), xn, after)
-      Sqfs.img.fin(wide, z, has, xt, e0, total, nids, dstart, fstart, idstart, after, Sqfs.cat([it, dt, idt, idx]))
+      Sqfs.img.fin(wide, z, has, xt, e0, total, nids, dstart, fstart, idstart, after, it)
 
 # A regular file's inode with its block list (its last bytes) replaced
 # by ws; no words leave it as it is.

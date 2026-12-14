@@ -272,12 +272,37 @@ def check_frames(writer, work):
     print('PASS exact metadata blocks and a partial final block')
 
 
+def check_id_index(writer, work):
+    # Each table starts a fresh metadata block. With 2,049 unique IDs
+    # the second ID index entry must point to a single 4-byte ID.
+    tar = work / 'ids.tar'
+    image = work / 'ids.img'
+    with tarfile.open(tar, 'w') as archive:
+        for uid in range(1, 2049):
+            entry = tarfile.TarInfo(f'user-{uid}')
+            entry.uid = uid
+            archive.addfile(entry)
+    reply = subprocess.check_output([writer, tar, image])
+    assert reply.startswith(b'OK '), reply
+    data = image.read_bytes()
+    assert struct.unpack_from('<H', data, 26)[0] == 2049
+    index = struct.unpack_from('<Q', data, 48)[0]
+    first, last = struct.unpack_from('<QQ', data, index)
+    assert first + 8194 == last and last + 6 == index
+    assert struct.unpack_from('<H', data, first)[0] == 0xa000
+    assert struct.unpack_from('<H', data, last)[0] == 0x8004
+    ids = struct.unpack_from('<2048I', data, first + 2)
+    assert set(ids + struct.unpack_from('<I', data, last + 2)) == set(range(2049))
+    print('PASS ID table following multi-block inode and directory tables')
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as directory:
         check(Path(sys.argv[1]).resolve(), Path(directory))
         check_large(Path(sys.argv[1]).resolve(), Path(directory))
         check_holes(Path(sys.argv[1]).resolve(), Path(directory))
         check_frames(Path(sys.argv[1]).resolve(), Path(directory))
+        check_id_index(Path(sys.argv[1]).resolve(), Path(directory))
         check_padded_headers(Path(sys.argv[1]).resolve(), Path(directory))
         check_image_paths(Path(sys.argv[1]).resolve(), Path(directory))
         check_hardlinks(Path(sys.argv[1]).resolve(), Path(directory))

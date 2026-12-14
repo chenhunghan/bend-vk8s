@@ -71,6 +71,14 @@ API listener first. If it is unavailable the supervisor moves the pair
 to the next tick and continues starting other due services. Normal idle
 ticks have no new probes.
 
+The API server needs a separate lifetime under the current sleep protocol.
+`Plan.idle_sleep` stops the controller manager before pausing nodes.
+`Plan.idle_wake` kills the stopped process so a fresh node lifecycle
+controller gives kubelets time to renew stale leases. Putting the API
+server in that process would kill open watches and require restarting
+the API on every such wake. Sharing a PID would first require a way to
+stop and recreate the controller loops independently.
+
 A fresh ARM64 guest on macOS ran both listeners in one PID. A hibernation
 and resume produced one new shared PID. Certificate rotation produced
 another. The API server took about a minute to drain during rotation.
