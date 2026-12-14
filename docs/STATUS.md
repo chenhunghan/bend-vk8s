@@ -26,6 +26,11 @@ The same guest builder now [reuses three SQLite statements](ref/kube-multicall.m
 Median CPU time for 40,000 reads in a native Kine benchmark fell
 from 1.314 to 0.746 seconds. The production impact remains unmeasured.
 
+The ARM64 v1.36.6 builder [defers route regexp compilation](ref/kube-multicall.md#api-server-route-memory)
+for ordinary API paths. In a native test with 1,096 route expressions,
+retained heap fell by 6.05 MiB. The control-plane disk stayed at
+27,864 KiB. The published guest still compiles every route eagerly.
+
 The [pause counter](ref/production-footprint.md#pause-counter) uses an
 atomic decrement on vCPU exit. Hibernation and resume preserved the
 three system pods. Only 52 MMIO exits per second occurred during the

@@ -136,9 +136,9 @@ def MC.adapt(+path: String, hash: String, adapt: String -> String) -> IO(Unit):
     body : String <- MC.run("cat", [path])
     MC.write(path, adapt(body))
 
-# The worker build can reuse this tree. Restore the original factory
+# The worker build can reuse this tree. Restore both upstream files
 # immediately after compiling the control plane.
-def MC.storage(node: Bool, restore: Bool, +src: String) -> IO(Unit):
+def MC.control_sources(node: Bool, restore: Bool, +src: String) -> IO(Unit):
   match node restore:
     case True{} _:
       IO.pure(Unit, Unit{})
@@ -147,10 +147,15 @@ def MC.storage(node: Bool, restore: Bool, +src: String) -> IO(Unit):
         +path : String = src ++ K.Kine.factory_path()
         _ : String <- MC.run("cp", [path, path ++ ".original"])
         MC.adapt(path, K.Kine.factory_hash(), K.Kine.factory)
+        +routes : String = src ++ M.Multi.route_path()
+        _ : String <- MC.run("cp", [routes, routes ++ ".original"])
+        MC.adapt(routes, M.Multi.route_hash(), M.Multi.routes)
     case False{} True{}:
       do IO<Unit>:
         +path : String = src ++ K.Kine.factory_path()
         _ : String <- MC.run("mv", [path ++ ".original", path])
+        +routes : String = src ++ M.Multi.route_path()
+        _ : String <- MC.run("mv", [routes ++ ".original", routes])
         IO.pure(Unit, Unit{})
 
 def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +exe: String) -> IO(Unit):
@@ -164,9 +169,9 @@ def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +exe: 
     MC.write(cmd ++ "/main.go", M.Multi.launcher(node))
     base : +List<String> <- MC.compiler(work)
     env : +List<String> = M.Multi.tool_env(base, arch, node)
-    MC.storage(node, False{}, src)
+    MC.control_sources(node, False{}, src)
     _ : String <- MC.run("env", M.Multi.build(env, src, exe, node))
-    MC.storage(node, True{}, src)
+    MC.control_sources(node, True{}, src)
     _ : String <- MC.run("mv", [cmd, work ++ "/entry-" ++ M.Multi.role(node)])
     IO.pure(Unit, Unit{})
 
@@ -535,7 +540,7 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
         +dir : String = M.Multi.path(cwd, work)
         _ : String <- MC.run("mkdir", [dir])
         MC.extract(False{}, dir, M.Multi.path(cwd, archive))
-        MC.storage(False{}, False{}, dir ++ "/kubernetes-" ++ M.Multi.commit())
+        MC.control_sources(False{}, False{}, dir ++ "/kubernetes-" ++ M.Multi.commit())
     case [p, "firewall-source", archive, work]:
       do IO<Unit>:
         +dir : String = M.Multi.path(cwd, work)

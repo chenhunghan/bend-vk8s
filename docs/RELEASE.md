@@ -109,6 +109,9 @@ review the pinned Kubernetes storage factory, the client methods
 used by the etcd3 store and the watch progress gates when changing
 versions. Verify the SHA-256 and line ranges in `Kine.factory` and
 run `tests/storage.sh KUBERNETES_SOURCE.tgz KINE_SOURCE.tgz -race`.
+The same command checks [route matching](ref/kube-multicall.md#api-server-route-memory).
+Review the vendored go-restful path expression hash, the line ranges
+in `Multi.routes` and all matcher call sites on version changes.
 Check that watches recover after Kine restarts in a test guest.
 
 The verified ARM64 control-plane image includes `vk8s-paired-v1`.

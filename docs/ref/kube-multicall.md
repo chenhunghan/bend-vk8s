@@ -4,6 +4,57 @@ New ARM64 v1.36.6 guest builds use this layout by default. Existing
 vk8s binaries still download the published role disks. The [live measurements](production-footprint.md)
 use those downloads.
 
+## API server route memory
+
+The [v1.36.6 API server](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/staging/src/k8s.io/apiserver/pkg/server/handler.go)
+uses go-restful's CurlyRouter. It matches requests using path tokens.
+Upstream also keeps a compiled regular expression for each registered
+route. The pinned go-restful template generator quotes literal text
+and supplies fixed capture groups for plain parameters. Only a colon
+can introduce a custom pattern. For paths without a colon, the ARM64
+adapter delays compilation when the generated expression is valid
+UTF-8 and at most 512 bytes. All other paths still compile during
+registration, so invalid custom expressions fail as before.
+
+RouterJSR311 and method discovery for OPTIONS and CORS can request
+a compiled expression. The first call compiles it under `sync.Once`
+and subsequent calls reuse it. These calls can reduce the savings.
+
+We used the pinned source tree's `api/openapi-spec/swagger.json` to
+model relative paths. For each operation we removed the first three
+segments under `/apis` and the first two elsewhere, skipping paths
+with fewer segments or no remaining segment. The table shows medians
+across five trials on macOS ARM64 with Go 1.26.10, GOMAXPROCS 1,
+GOGC 50 and a 240 MiB Go memory limit. Each trial timed 100 sets of 1,096 expressions.
+
+| Metric per set of expressions | Upstream | Deferred |
+| --- | ---: | ---: |
+| Retained Go heap after collection, bytes | 6,606,768 | 259,480 |
+| Time, ms | 5.596 | 0.189 |
+| Allocated bytes | 13,493,827 | 360,448 |
+| Allocations | 142,349 | 5,730 |
+
+This saves 6.05 MiB of heap in the fixture before regexp use.
+A live API server can register a different set of routes. The test
+excludes handlers and request traffic and gives no production
+footprint estimate.
+
+A second build from a fresh source tree with the same Go object
+cache produced the same 118,816,930-byte ARM64 executable, SHA-256
+`dc41d4c29acbdc6ac2380c4663166efdac51734c08678c977218dabefbd16ed7`.
+The builder restored the original route and storage factory sources
+before worker compilation. The XZ control-plane disk stayed at
+27,864 KiB compared with 4a3b9c7.
+All extracted files and links matched the staged input. This candidate
+has yet to boot in a VM.
+
+Run `tests/storage.sh KUBERNETES_SOURCE.tgz KINE_SOURCE.tgz -race -v`
+for both routers, parameter extraction, method discovery, concurrent
+first use and invalid patterns. For the comparison, copy
+`tests/routes/routes_test.go` into the vendored go-restful package
+in each tree. Set `VK8S_SWAGGER` to the absolute path of the spec and
+run `go test -mod=vendor -trimpath -run '^TestVK8SRouteHeap$' -bench '^BenchmarkVK8SRegistration$' -benchtime=100x -count=5 -v github.com/emicklei/go-restful/v3`.
+
 ## Sharing the API server connection to Kine
 
 The [v1.36.6 storage factory](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/staging/src/k8s.io/apiserver/pkg/storage/storagebackend/factory/etcd3.go#L429-L488)

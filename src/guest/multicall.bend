@@ -22,8 +22,36 @@ def Multi.source_hash() -> String:
 def Multi.go() -> String:
   "go1.26.10"
 
+# CurlyRouter uses tokens. Without a colon the pinned template generator
+# only emits quoted literals and fixed capture groups. Bound that fast
+# path to short, valid UTF-8 expressions. Validate all others eagerly.
+def Multi.route_path() -> String:
+  "/vendor/github.com/emicklei/go-restful/v3/path_expression.go"
+
+def Multi.route_hash() -> String:
+  "e57648399f77c03f3da37b3f5ab6c7cad2d46e49b1f7a3b61c0ee1d1081fdfb6"
+
+def Multi.routes(body: String) -> String:
+  +lines = String.lines(body)
+  +head tail = List.take(&2, String, lines, 19n) List.drop(&2, String, lines, 34n)
+  fields decl = List.take(&2, String, head, 11n) List.drop(&2, String, head, 11n)
+  String.join(fields, "\n") ++ "\n\t\"sync\"\n\t\"unicode/utf8\"\n" ++ String.join(decl, "\n")
+    ++ "\n\tMatcher routeMatcher\n\tSource string\n\ttokens []string\n}\n\n"
+    ++ "type routeMatcher struct {\n\tsource string\n\tonce sync.Once\n\tre *regexp.Regexp\n}\n\n"
+    ++ "func (m *routeMatcher) regexp() *regexp.Regexp {\n"
+    ++ "\tm.once.Do(func() { if m.re == nil { m.re = regexp.MustCompile(m.source) } })\n\treturn m.re\n}\n\n"
+    ++ "func (m *routeMatcher) MatchString(s string) bool { return m.regexp().MatchString(s) }\n"
+    ++ "func (m *routeMatcher) FindStringSubmatch(s string) []string { return m.regexp().FindStringSubmatch(s) }\n\n"
+    ++ "func newPathExpression(path string) (*pathExpression, error) {\n"
+    ++ "\texpr, literals, names, count, tokens := templateToRegularExpression(path)\n"
+    ++ "\tvar re *regexp.Regexp\n"
+    ++ "\tif len(expr) > 512 || strings.Contains(path, \":\") || !utf8.ValidString(expr) {\n"
+    ++ "\t\tvar err error\n\t\tre, err = regexp.Compile(expr)\n\t\tif err != nil { return nil, err }\n\t}\n"
+    ++ "\treturn &pathExpression{literals, names, count, routeMatcher{source: expr, re: re}, expr, tokens}, nil\n}\n"
+    ++ String.join(tail, "\n")
+
 def Multi.control_hash() -> String:
-  "0f49b99fba42c08d0329b4603ab1baf972ab344f15a87e95c935b276d4b11fa9"
+  "dc41d4c29acbdc6ac2380c4663166efdac51734c08678c977218dabefbd16ed7"
 
 def Multi.node_hash(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
