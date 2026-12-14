@@ -2211,11 +2211,14 @@ def Vk8s.solo.write(+dir: String, text: String) -> IO(Unit):
         ok : Bool <- Vk8s.share_put(dir ++ "/solo.tmp", dir ++ "/share", "", "vcluster.yaml", SCon{h, t})
         Vk8s.unless(ok, Vk8s.die("could not update the generated API server settings"))
 
-def Vk8s.solo(+dir: String, initial: Bool, enabled: Bool) -> IO(Unit):
-  do IO<Unit>:
-    user : Bool <- Vk8s.fs.e(dir ++ "/vcluster.yaml")
+def Vk8s.solo(+dir: String, initial: Bool, +enabled: Bool) -> IO(Bool):
+  do IO<Bool>:
+    +user : Bool <- Vk8s.fs.e(dir ++ "/vcluster.yaml")
     r : BF.BinFile.Res(List<&2, U32>) <- BF.BinFile.read_all(dir ++ "/share/vcluster.yaml", 1024)
-    Vk8s.solo.write(dir, C.Cli.solo.refresh(user, initial, enabled, Vk8s.read_text.of(r)))
+    +current : String = Vk8s.read_text.of(r)
+    +replacement : String = C.Cli.solo.refresh(user, initial, enabled, current)
+    Vk8s.solo.write(dir, replacement)
+    return C.Cli.solo.managed(user, enabled, current, replacement)
 
 def Vk8s.boot_ws(+name: String, +guest: String, +dir: String, +assets: String, +port: U32, +cpus: U32, +mem: U32, +etcd: Bool,
   +ws: List<&2, U32>, +extra: String, initial: Bool) -> IO(Unit):
@@ -2237,11 +2240,12 @@ def Vk8s.boot_ws(+name: String, +guest: String, +dir: String, +assets: String, +
     +limit : U32 <- Vk8s.idle.limit(dir)
     +classic : Bool = String.contains(extra, " VK8S_MODE=classic")
     +version : String = M.Manifest.version_for(arch)
-    Vk8s.solo(dir, initial, C.Cli.solo.enabled(Bool.not(classic), etcd, U32.from_nat(List.length(&2, U32, ws)),
+    managed : Bool <- Vk8s.solo(dir, initial, C.Cli.solo.enabled(Bool.not(classic), etcd, U32.from_nat(List.length(&2, U32, ws)),
       String.eq(assets, A.Assets.dir(home, version)), version))
+    go_limit : String <- Vk8s.getenv("VK8S_GOMAXPROCS", C.Cli.solo.go_limit(managed, cpus, mem))
     +flags1 : +List<String> <- Vk8s.role_flags(assets, dir ++ "/data.img", C.Cli.cp_role(extra), C.Cli.arch_flags(arch, C.Cli.scale_flags(sc, C.Cli.vmm_flags_x(dir, assets, guest, port, cpus, mem, etcd, extra))), gv, etcd)
     +flags0 : +List<String> <- Vk8s.extras.flags(dir, dir, flags1)
-    +flags : +List<String> = Vk8s.idle.flags(U32.is_eq(limit, 0), flags0, classic, port)
+    +flags : +List<String> = Vk8s.idle.flags(U32.is_eq(limit, 0), C.Cli.go_flags(go_limit, flags0), classic, port)
     Vk8s.boot_mark(dir, assets)
     started : Bool <- Vk8s.sh_ok("cd " ++ Vk8s.q(dir) ++ " && rm -f share/kubeconfig.yaml share/join-token && { nohup " ++ Vk8s.q(self) ++ " vmm"
       ++ P.Plan.sh_words(flags) ++ " </dev/null >vmm.log 2>&1 & } && echo $! > vmm.pid")

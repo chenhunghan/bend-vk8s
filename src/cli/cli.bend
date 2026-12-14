@@ -576,6 +576,25 @@ def Cli.solo.refresh(user: Bool, initial: Bool, enabled: Bool, current: String) 
     case _ _ _:
       ""
 
+# Only the generated single-server configuration gets the small VM
+# scheduling default. Recheck the effective file after each cold boot's
+# version migration. An older or edited file keeps its previous policy.
+def Cli.solo.managed(user: Bool, enabled: Bool, current: String, replacement: String) -> Bool:
+  match user enabled replacement:
+    case False{} True{} "":
+      String.eq(current, Cli.solo.values())
+    case False{} True{} updated:
+      String.eq(updated, Cli.solo.values())
+    case _ _ _:
+      False{}
+
+def Cli.solo.go_limit(managed: Bool, cpus: U32, mem: U32) -> String:
+  match managed cpus mem:
+    case True{} 2 2048:
+      "1"
+    case _ _ _:
+      ""
+
 def Cli.values_file.go(a: Maybe<&2, String>, b: Maybe<&2, String>) -> Maybe<&2, String>:
   match a:
     case Some{f}:
@@ -2119,8 +2138,8 @@ def Cli.thp_flags.go(configured: Bool, flags: +List<String>) -> +List<String>:
 def Cli.thp_flags(+flags: +List<String>) -> +List<String>:
   Cli.thp_flags.go(String.contains(" " ++ Cli.cmdline_of(flags), " transparent_hugepage="), flags)
 
-# Linux passes a bare GOMAXPROCS assignment to PID 1. Limit parallel
-# Go execution per process only on request. The VM keeps all its vCPUs.
+# Linux passes a bare GOMAXPROCS assignment to PID 1. The setting is
+# per process. All vCPUs remain available to the guest scheduler.
 def Cli.go_flags.add(configured: Bool, flags: +List<String>) -> +List<String>:
   match configured:
     case True{}:

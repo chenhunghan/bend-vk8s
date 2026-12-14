@@ -54,3 +54,20 @@ def main() -> IO(Unit):
       Bool.not(C.Cli.solo.enabled(False{}, False{}, 0, True{}, version) || C.Cli.solo.enabled(True{}, True{}, 0, True{}, version)))
     T.check("legacy clusters keep identity garbage collection", String.is_empty(C.Cli.solo.refresh(False{}, False{}, enabled, base)))
     T.check("explicit gates survive a version change", String.is_empty(C.Cli.solo.refresh(True{}, False{}, False{}, solo)))
+    +managed : Bool = C.Cli.solo.managed(False{}, enabled, base, solo)
+    +limit : String = C.Cli.solo.go_limit(managed, 2, 2048)
+    +flags : +List<String> = C.Cli.vmm_flags_x("/dir", "/assets", "one", 6443, 2, 2048, False{}, "")
+    +boot : +List<String> = C.Cli.go_flags(limit, flags)
+    T.check("default VM keeps two CPUs and one Go execution slot per process",
+      String.contains(String.join(boot, "|"), "--cpus|2|") &&
+      String.eq(C.Cli.cmdline_of(boot), C.Cli.cmdline_of(flags) ++ " GOMAXPROCS=1"))
+    T.check("subsequent cold boot keeps the generated policy", C.Cli.solo.managed(False{}, enabled, solo, ""))
+    T.check("no tuning after version or topology change", Bool.not(C.Cli.solo.managed(False{}, False{}, solo, base)))
+    T.check("legacy and edited files keep Go defaults", Bool.not(C.Cli.solo.managed(False{}, enabled, base, "") ||
+      C.Cli.solo.managed(False{}, enabled, solo ++ "# edited", "")))
+    T.check("custom values file wins even with matching content", Bool.not(C.Cli.solo.managed(True{}, enabled, solo, "")))
+    T.check("larger memory or CPU allocation keeps Go defaults",
+      String.is_empty(C.Cli.solo.go_limit(managed, 2, 4096)) && String.is_empty(C.Cli.solo.go_limit(managed, 4, 2048)))
+    T.check("existing guest assignment wins", String.eq(C.Cli.cmdline_of(C.Cli.go_flags(limit,
+      C.Cli.cmdline_add(flags, " GOMAXPROCS=2"))), C.Cli.cmdline_of(flags) ++ " GOMAXPROCS=2"))
+    T.check("explicit host opt-out keeps command line", String.eq(C.Cli.cmdline_of(C.Cli.go_flags("0", flags)), C.Cli.cmdline_of(flags)))

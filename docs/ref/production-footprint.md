@@ -1,5 +1,21 @@
 # Production defaults on macOS arm64, 2026-12-14
 
+## Go scheduling change after the last measurement
+
+On cold boot the host now adds `GOMAXPROCS=1` for the generated
+standalone SQLite configuration with the default v1.36.6 assets,
+no workers, two vCPUs and 2,048 MiB of RAM. Both vCPUs remain available
+to run separate processes. Go processes that inherit the setting can
+execute Go code on one CPU at a time, which may reduce peak throughput.
+Explicit guest assignments take precedence. Set `VK8S_GOMAXPROCS=0`
+on the host to leave Go scheduling to the runtime. Resuming a snapshot
+keeps the existing environment.
+
+An [earlier scheduling trial](footprint-2026-12-11.md#matched-baseline-and-guest-go-scheduling)
+on a development guest saw 19.7% lower idle CPU and 23 MiB higher physical
+memory in one comparison. The production measurements below predate
+this change. Its effect on the published guest remains unmeasured.
+
 ## Single API server on Kubernetes v1.36.6
 
 The signed host built on e7e779c with the change below had SHA-256

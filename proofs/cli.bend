@@ -1066,3 +1066,18 @@ def L.cli.solo.other():
 
 def L.cli.solo.legacy(current):
   {==}
+
+def L.cli.solo.custom(enabled, current, replacement):
+  {==}
+
+def L.cli.solo.ineligible(current, replacement):
+  {==}
+
+def L.cli.solo.unmanaged_limit(cpus, mem):
+  {==}
+
+def L.cli.solo.dual():
+  {==}
+
+def L.cli.solo.larger(mem):
+  {==}

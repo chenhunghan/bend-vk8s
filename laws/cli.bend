@@ -1365,3 +1365,28 @@ law cli.solo.other:
 law cli.solo.legacy:
   for current: String
   {C.Cli.solo.refresh(False{}, False{}, True{}, current) == "" : String}
+
+# Proposed: use one Go execution slot per process on a managed, default
+# size single-server VM. Explicit and older configurations keep their policy.
+law cli.solo.custom:
+  for enabled: Bool
+  for current: String
+  for replacement: String
+  {C.Cli.solo.managed(True{}, enabled, current, replacement) == False{} : Bool}
+
+law cli.solo.ineligible:
+  for current: String
+  for replacement: String
+  {C.Cli.solo.managed(False{}, False{}, current, replacement) == False{} : Bool}
+
+law cli.solo.unmanaged_limit:
+  for cpus: U32
+  for mem: U32
+  {C.Cli.solo.go_limit(False{}, cpus, mem) == "" : String}
+
+law cli.solo.dual:
+  {C.Cli.solo.go_limit(True{}, 2, 2048) == "1" : String}
+
+law cli.solo.larger:
+  for mem: U32
+  {C.Cli.solo.go_limit(True{}, 4, mem) == "" : String}
