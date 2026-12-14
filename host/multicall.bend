@@ -145,9 +145,14 @@ def MC.control_sources(node: Bool, restore: Bool, +src: String) -> IO(Unit):
       IO.pure(Unit, Unit{})
     case False{} False{}:
       do IO<Unit>:
+        MC.verify(src ++ M.Multi.english_path("default"), M.Multi.english_default_hash(), "kubectl default translations")
+        MC.verify(src ++ M.Multi.english_path("en_US"), M.Multi.english_us_hash(), "kubectl en_US translations")
         +path : String = src ++ K.Kine.factory_path()
         _ : String <- MC.run("cp", [path, path ++ ".original"])
         MC.adapt(path, K.Kine.factory_hash(), K.Kine.factory)
+        +i18n : String = src ++ M.Multi.i18n_path()
+        _ : String <- MC.run("cp", [i18n, i18n ++ ".original"])
+        MC.adapt(i18n, M.Multi.i18n_hash(), M.Multi.i18n)
         +routes : String = src ++ M.Multi.route_path()
         _ : String <- MC.run("cp", [routes, routes ++ ".original"])
         MC.adapt(routes, M.Multi.route_hash(), M.Multi.routes)
@@ -169,6 +174,8 @@ def MC.control_sources(node: Bool, restore: Bool, +src: String) -> IO(Unit):
       do IO<Unit>:
         +path : String = src ++ K.Kine.factory_path()
         _ : String <- MC.run("mv", [path ++ ".original", path])
+        +i18n : String = src ++ M.Multi.i18n_path()
+        _ : String <- MC.run("mv", [i18n ++ ".original", i18n])
         +routes : String = src ++ M.Multi.route_path()
         _ : String <- MC.run("mv", [routes ++ ".original", routes])
         +schema : String = src ++ M.Multi.schema_path()

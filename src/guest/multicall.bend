@@ -51,6 +51,55 @@ def Multi.routes(body: String) -> String:
     ++ "\treturn &pathExpression{literals, names, count, routeMatcher{source: expr, re: re}, expr, tokens}, nil\n}\n"
     ++ String.join(tail, "\n")
 
+# kubectl initializes translated help in every linked executable. Give
+# gettext the same two embedded files without building a ZIP on each run.
+def Multi.i18n_path() -> String:
+  "/staging/src/k8s.io/kubectl/pkg/util/i18n/i18n.go"
+
+def Multi.i18n_hash() -> String:
+  "fc0596be3d12eee41207ff2f62c894115cf891f2bdb085a8492649945727b363"
+
+# Both PO catalogs must still be identity translations. A release
+# changing either file must pass TestEnglishIdentity before repinning.
+def Multi.english_path(lang: String) -> String:
+  "/staging/src/k8s.io/kubectl/pkg/util/i18n/translations/kubectl/" ++ lang ++ "/LC_MESSAGES/k8s.po"
+
+def Multi.english_default_hash() -> String:
+  "0dcb880253bd93e93b4b40939c6ddf157ef63c1e9e060712640960e6a7806192"
+
+def Multi.english_us_hash() -> String:
+  "7f9a4a670252a834ec7159b396c07c1fd02da0e7f34eb406456d0ddd8cdab260"
+
+def Multi.i18n(body: String) -> String:
+  lookup = K.Kine.splice(String.lines(body), 203n, 203n,
+    "\tlazyLoadTranslations()\n"
+    ++ "\tif bindEnglish != nil {\n"
+    ++ "\t\tif len(args) == 0 { return defaultValue }\n"
+    ++ "\t\tbindEnglish()\n\t}")
+  load = K.Kine.splice(lookup, 154n, 183n,
+    "\tcatalog := embeddedCatalog{root, langStr}\n"
+    ++ "\tfor _, ext := range []string{\".po\", \".mo\"} {\n"
+    ++ "\t\tif _, err := fs.Stat(translations, catalog.path(ext)); err != nil { return err }\n\t}\n"
+    ++ "\tbind := func() {\n"
+    ++ "\t\tgettext.BindLocale(gettext.New(\"k8s\", root+\".zip\", catalog))\n"
+    ++ "\t\tgettext.SetDomain(\"k8s\")\n\t\tgettext.SetLanguage(langStr)\n\t}\n"
+    ++ "\tif root == \"kubectl\" && (langStr == \"default\" || langStr == \"en_US\") {\n"
+    ++ "\t\tbindEnglish = sync.OnceFunc(bind)\n\t} else {\n\t\tbindEnglish = nil\n\t\tbind()\n\t}")
+  catalog = K.Kine.splice(load, 144n, 144n,
+    "\n// The two pinned English catalogs contain only identity messages.\n"
+    ++ "// Plurals still need gettext to distinguish known and missing keys.\n"
+    ++ "var bindEnglish func()\n\ntype embeddedCatalog struct { root, lang string }\n\n"
+    ++ "func (c embeddedCatalog) path(ext string) string {\n"
+    ++ "\treturn \"translations/\" + c.root + \"/\" + c.lang + \"/LC_MESSAGES/k8s\" + ext\n}\n\n"
+    ++ "func (c embeddedCatalog) LocaleList() []string { return []string{c.lang} }\n"
+    ++ "func (c embeddedCatalog) String() string { return \"gettext.zipfs(\" + c.root + \".zip)\" }\n"
+    ++ "func (c embeddedCatalog) LoadResourceFile(domain, lang, name string) ([]byte, error) {\n"
+    ++ "\treturn nil, fs.ErrNotExist\n}\n\n"
+    ++ "func (c embeddedCatalog) LoadMessagesFile(domain, lang, ext string) ([]byte, error) {\n"
+    ++ "\tif domain != \"k8s\" || lang != c.lang || (ext != \".po\" && ext != \".mo\") {\n"
+    ++ "\t\treturn nil, fs.ErrNotExist\n\t}\n\treturn translations.ReadFile(c.path(ext))\n}\n")
+  String.join(K.Kine.splice(catalog, 20n, 21n, "\t\"io/fs\""), "\n")
+
 # Kubernetes v1.36.6 builds the immutable V3 groups in InstallV3.
 # The separate CRD and aggregator handlers still use UpdateGroupVersion.
 def Multi.static_path() -> String:
@@ -204,7 +253,7 @@ def Multi.queue_helper() -> String:
   "/pkg/scheduler/backend/queue/testing.go"
 
 def Multi.control_hash() -> String:
-  "38686e81c1144d01c1c423f1c27c9cc99e153c8322f65aad877b00ccbb7945c5"
+  "ad637aabb81ebc1b2be7efdc626c8b92993cd785d1c27deb1cda69c779304df3"
 
 def Multi.node_hash(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
@@ -218,9 +267,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "087b5d7a21a1dc8f41456177d15a6a374e4a2cc7f8c2d4190b96ce2120519b30",
+        "6f402deda287398250674d4a137dc21ac1918d2072b179720fd47e75f2e8a4b8",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "23f6f2213b1b9def9904155000eaff873eba4360737b894020d9c05aba0488df", ""))
+          "a640ed5e4dc562e46e852d072bda8c9439a3e75cf6e608338352a61c1a7be3d7", ""))
     case _ _:
       ""
 

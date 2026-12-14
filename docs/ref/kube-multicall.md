@@ -50,6 +50,83 @@ standalone control-plane build retains its previous four entries.
 The files above exclude the guest root, kernel, host, shared layers
 and cluster state. The new images have yet to boot in a VM.
 
+## kubectl help initialization in ARM64 guests
+
+Go runs kubectl's package initializers in every command linked with it.
+Formatting the first translated example made each new process compress
+two embedded message files into a ZIP and immediately unpack a catalog.
+The v1.36.6 ARM64 builder now gives gettext direct access to the selected
+files. The worker-only build has no kubectl and keeps its previous pins.
+
+All 336 entries in each of the default and US English PO files return
+the input string unchanged. The builder checks both files by SHA-256.
+For those locales a singular request returns the input and the first
+plural request initializes gettext once. Plurals need the catalog because
+gettext handles known singular-only keys and missing keys differently.
+All other supported languages still load their translations on demand.
+
+When adding a version, review both catalogs before updating the hashes.
+If either contains translations, contexts or plural forms, use the direct
+catalog path for that locale. Run `tests/storage.sh` with the pinned
+Kubernetes and Kine archives. It includes upstream i18n tests and checks
+both message files for every supported language. `TestEnglishIdentity`
+checks all entries and concurrent plural requests. The package passed
+with and without the Go race detector.
+
+On macOS ARM64 with Go 1.26.10, three runs of 16 loads and one singular
+lookup per load gave these medians for the default catalog.
+
+| Loader | Time per load | Bytes allocated | Allocations |
+| --- | ---: | ---: | ---: |
+| Upstream | 5.60 ms | 4,250,241 | 14,107 |
+| Direct files with deferred English parsing | 479 ns | 272 | 7 |
+
+In disposable ARM64 VMs, we also ran the guest's shared executable as
+`kubelet --version` with Go initialization tracing enabled in a test pod.
+The total bytes allocated during package initialization fell from
+20,097,856 to 15,681,504 (22.0%). The kubectl options package accounted
+for 4,377,736 bytes before and 440 bytes after. Those are cumulative
+allocations during startup. They cannot establish a change in retained
+heap, idle CPU or production VM footprint.
+
+Both shared Zig builds and the separate control-plane build matched
+direct Go builds byte for byte. The shared executable stayed at
+149,815,561 bytes. With the same remaining inputs and 1 MiB XZ blocks,
+the node image went from 45,592,576 to 45,580,288 bytes. A local guest
+booted with that image, reached API, node, proxy and DNS readiness and
+printed localized kubectl help in English and Simplified Chinese.
+These guest changes need a release before they reach plain installs.
+
+## CoreDNS sharing experiment on ARM64
+
+A local test linked all CoreDNS 1.14.2 plugins into the seven-command
+executable. We restricted the CoreDNS flag registration to its own
+command name. The experiment used Kubernetes' vendored versions for
+overlapping packages and added 554 packages from the CoreDNS graph.
+The cgo build used `datadog.no_waf` to match the upstream non-cgo build
+for that dependency.
+
+With the previous translation loader, this increased executable size
+from 149,815,561 to 170,918,153 bytes and packed node size from
+45,592,576 to 49,549,312 bytes. In a separate fresh compact guest the
+CoreDNS image used 19,452 KiB in the shared layer store, of which
+18,320 KiB was the largest layer. Other pods may share the smaller
+layers.
+
+We patched the running Deployment in an isolated VM to use the imported
+pause image with the executable, loader and libraries mounted read-only.
+The plugin list matched the stock image byte for byte. A pod resolved
+the Kubernetes API Service and a custom DNS template record, then
+reached the API through the Service.
+
+The extra packages also initialized in kubelet. Its initialization
+trace showed 22,293,896 and 22,281,448 bytes allocated in two runs,
+up from 20,097,856. The trial still pulled the stock image before
+patching the Deployment. No whole-cluster saving was measured. The
+release build continues to use the stock image. Shipping the trial
+would need a reproducible dependency set, a fallback for older workers
+and checks on the cost of initializing the plugins in every command.
+
 ## Shared kube-proxy on ARM64
 
 The `proxy-source ARCHIVE WORK` command prepares the same source as the
