@@ -25,6 +25,13 @@ packaging change preserved a ConfigMap in both
 directions. The published downloads remain unchanged. Cross-version
 upgrades and full conformance remain unverified.
 
+The ARM64 Kine build now [filters SQLite changes before delivery](ref/kube-multicall.md#filtering-sqlite-watch-batches).
+With 128 disjoint watches and 10,000 single-event batches, the isolated
+dispatch test used 91.5% less process CPU. The filter removes two
+waiting goroutines per subscription. The local guest passed concurrent
+watch and workload checks. Production defaults still download the
+earlier Kine binary, so the cluster-wide effect remains unmeasured.
+
 The [ARM64 CNI build](ref/kube-multicall.md#sharing-the-cni-plugins)
 combines four plugins into one executable by default for the matching
 v1.36.6 inputs. The Zig 0.17.1 node image shrank from 49,368 to

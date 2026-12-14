@@ -19,3 +19,8 @@ law kine.progress:
 
 law kine.create:
   {K.Kine.watch_line("w.Create(ws.Context(), cr)") == "\t\t\tif cr.ProgressNotify { periodic() }\nw.Create(ws.Context(), cr)" : String}
+
+# Proposed: pkg/broadcaster/broadcaster.go and pkg/logstructured/sqllog/sql.go
+# each queue 100 batches. One more can be held by the forwarding goroutine.
+law kine.watch_capacity:
+  {K.Kine.watch_buffer() == (100 + 100 + 1 : U32) : U32}

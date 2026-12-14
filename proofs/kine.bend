@@ -16,3 +16,6 @@ def L.kine.progress():
 
 def L.kine.create():
   {==}
+
+def L.kine.watch_capacity():
+  {==}

@@ -322,6 +322,62 @@ by each new build. The 0.17.1 run passed 30 pod lists, new pod IPv4
 and DNS, watch replay and a 300-ConfigMap workload. These checks cover
 one Kubernetes version. They do not measure production footprint.
 
+### Filtering SQLite watch batches
+
+Kine used to send every SQL change batch to every subscriber, including
+watches on unrelated keys. Each watch had a goroutine filtering the
+received batches and another waiting for cancellation. The ARM64
+v1.36.6 SQLite build now calls the existing key filter before enqueueing
+each batch. Cancellation uses `context.AfterFunc`. The unfiltered
+subscription API remains available.
+
+The broadcaster runs the key predicate under its existing lock and
+uses a nonblocking send. The callback only checks keys and builds
+a private slice of matching events. The lock now covers that work,
+so a large batch with many matching watchers can delay other subscribers.
+The predicate still checks every subscription. A trailing slash selects
+a prefix and other keys match exactly. A slow watch can hold 201
+matching batches, the two original 100-batch queues plus the batch
+held by the forwarder. Unrelated batches no longer fill the queue.
+Polling, revision handling, startup replay and database layout are
+unchanged.
+
+On macOS ARM64 we compiled `tests/kine/sqllog_test.go` against the
+pinned Kine source and against the generated source. Each fresh process
+opened 128 disjoint prefix watches and sent 10,000 single-event batches
+round-robin to their input. The test waited for the matching response
+before sending the next batch. Ten pairs alternated order with Go
+1.26.10 and two Go execution slots. The CPU column includes process
+startup and shutdown. The other columns use Go benchmark counters.
+
+| Dispatch path | Process CPU | Time per batch | Allocated bytes per batch |
+| --- | ---: | ---: | ---: |
+| Filter after enqueue | 323.47 ms | 15,856 ns | 1,024 |
+| Filter before enqueue | 27.49 ms | 1,560 ns | 8 |
+
+In four additional fresh processes per build, 128 open subscriptions
+after a 150 ms settling period and garbage collection gave 259
+goroutines before and 3 after. This test begins at the SQL poller's
+output. It excludes SQLite queries, gRPC and the Kubernetes API server.
+These are component results, outside the production footprint comparison.
+
+Run the generated version with
+`tests/kine_watch.sh /path/to/kine.tgz -bench '^BenchmarkVK8SWatch$' -benchtime=10000x`.
+The race tests exercise cancellation, exact and prefix matches, batch
+ordering, independent result slices and a slow consumer alongside an
+unrelated watch.
+
+The release packer reproduced the Kine bytes built separately with
+both supported Zig versions. The complete Zig 0.17.1 control-plane disk
+remained 27,868 KiB. For compatibility we booted it locally with the
+rebuilt guest and the earlier node disk containing separate binaries.
+The API reported zero watch cache initializations. Simultaneous
+ConfigMap and Secret watches on the same name each returned only the
+expected add, modify and delete events, with increasing revisions.
+Writes to a longer name with the same prefix were excluded. The guest
+also passed replay from a prior revision, 300 ConfigMap creates, pod
+IPv4 and DNS checks. The three system pods showed zero restarts.
+
 ## Linux guest checks on macOS ARM64
 
 We used the signed host from d10cfd2 with the published ARM64 guest

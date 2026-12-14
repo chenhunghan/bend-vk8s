@@ -197,6 +197,12 @@ def MC.all(names: +List<String>, +root: String) -> IO(Bool):
         rest : Bool <- MC.all(t, root)
         return ok && rest
 
+def MC.kine.adapt(+path: String, hash: String, adapt: String -> String) -> IO(Unit):
+  do IO<Unit>:
+    MC.verify(path, hash, path)
+    body : String <- MC.run("cat", [path])
+    MC.write(path, adapt(body))
+
 # Both the package builder and the native watch tests use this exact tree.
 def MC.kine.source(+work: String, +archive: String) -> IO(Unit):
   do IO<Unit>:
@@ -204,10 +210,9 @@ def MC.kine.source(+work: String, +archive: String) -> IO(Unit):
     MC.verify(archive, K.Kine.source_hash(), archive)
     _ : String <- MC.run("tar", ["-xzf", archive, "-C", work])
     MC.write(src ++ "/pkg/endpoint/init.go", K.Kine.registration())
-    +watch : String = src ++ "/pkg/server/watch.go"
-    MC.verify(watch, K.Kine.watch_hash(), watch)
-    body : String <- MC.run("cat", [watch])
-    MC.write(watch, K.Kine.watch(body))
+    MC.kine.adapt(src ++ "/pkg/server/watch.go", K.Kine.watch_hash(), K.Kine.watch)
+    MC.kine.adapt(src ++ "/pkg/broadcaster/broadcaster.go", K.Kine.broadcaster_hash(), K.Kine.broadcaster)
+    MC.kine.adapt(src ++ "/pkg/logstructured/sqllog/sql.go", K.Kine.sqllog_hash(), K.Kine.sqllog)
 
 def MC.kine.unpack(+work: String, archive: String) -> IO(Unit):
   do IO<Unit>:

@@ -12,4 +12,5 @@ bend host/multicall.bend -o "$work/builder"
 "$work/builder" kine-source "$archive" "$work/src"
 src=("$work"/src/kine-*)
 cp tests/kine/watch_test.go "${src[0]}/pkg/server/vk8s_test.go"
-GOWORK=off go -C "${src[0]}" test -p 1 -mod=readonly -run '^TestVK8S' "$@" ./pkg/server
+cp tests/kine/sqllog_test.go "${src[0]}/pkg/logstructured/sqllog/vk8s_test.go"
+GOWORK=off go -C "${src[0]}" test -p 1 -mod=readonly -run '^TestVK8S' "$@" ./pkg/server ./pkg/logstructured/sqllog
