@@ -22,3 +22,8 @@ def main() -> IO(Unit):
       M.Multi.count(String.lines(control), "\tctx := server.SetupSignalContext()"), 1))
     verify("upstream metadata", String.contains(M.Multi.ldflags(False{}), "k8s.io/client-go/pkg/version.gitMinor=36"))
     verify("worker uses internal linker", String.contains(M.Multi.ldflags(True{}), "-linkmode=internal"))
+    +both : String = M.Multi.launcher_for(True{}, True{})
+    verify("combined kubelet and kubeadm dispatch", String.contains(both, "case \"kubelet\": entry4.Main()") && String.contains(both, "case \"kubeadm\": entry5.Main()"))
+    verify("combined controller protocol and kubectl", String.contains(both, "--vk8s-paired-v1") && String.contains(both, "case \"kubectl\": entry3.Main()"))
+    +build : String = String.join(M.Multi.build([], ".", "combined", True{}, True{}), " ")
+    verify("combined build keeps kubectl and node linker", String.contains(build, "-linkmode=internal") && Bool.not(String.contains(build, "-overlay")))

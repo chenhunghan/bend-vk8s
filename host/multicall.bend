@@ -184,25 +184,25 @@ def MC.node_overlay(node: Bool, cmd: String) -> IO(Unit):
     case False{}:
       IO.pure(Unit, Unit{})
 
-def MC.command_sources(+node: Bool, +src: String, +cmd: String) -> IO(Unit):
+def MC.command_sources(+node: Bool, +shared: Bool, +src: String, +cmd: String) -> IO(Unit):
   do IO<Unit>:
     _ : String <- MC.run("mkdir", [cmd])
-    MC.entries(M.Multi.commands(node), 0, src, cmd)
-    MC.write(cmd ++ "/main.go", M.Multi.launcher(node))
-    MC.node_overlay(node, cmd)
+    MC.entries(M.Multi.entries(node, shared), 0, src, cmd)
+    MC.write(cmd ++ "/main.go", M.Multi.launcher_for(node, shared))
+    MC.node_overlay(node && Bool.not(shared), cmd)
 
-def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +exe: String) -> IO(Unit):
+def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +shared: Bool, +exe: String) -> IO(Unit):
   do IO<Unit>:
     +src : String = work ++ "/kubernetes-" ++ M.Multi.commit()
     +cmd : String = src ++ "/cmd/vk8s-multicall"
     extracted : Bool <- MC.exists(src ++ "/go.mod")
     MC.extract(extracted, work, archive)
-    MC.command_sources(node, src, cmd)
+    MC.command_sources(node, shared, src, cmd)
     base : +List<String> <- MC.compiler(work)
     env : +List<String> = M.Multi.tool_env(base, arch, node)
-    MC.control_sources(node, False{}, src)
-    _ : String <- MC.run("env", M.Multi.build(env, src, exe, node))
-    MC.control_sources(node, True{}, src)
+    MC.control_sources(node && Bool.not(shared), False{}, src)
+    _ : String <- MC.run("env", M.Multi.build(env, src, exe, node, shared))
+    MC.control_sources(node && Bool.not(shared), True{}, src)
     _ : String <- MC.run("mv", [cmd, work ++ "/entry-" ++ M.Multi.role(node)])
     IO.pure(Unit, Unit{})
 
@@ -237,7 +237,7 @@ def MC.stage(names: +List<String>, +binary: String, +dir: String, expected: Stri
         MC.links(t, dir, name)
         MC.marker(String.eq(name, "kube-apiserver"), dir)
 
-def MC.prepare(hit: Bool, +work: String, +node: Bool, +bin: String, hash: String) -> IO(Unit):
+def MC.prepare(hit: Bool, +work: String, +node: Bool, shared: Bool, +bin: String, hash: String) -> IO(Unit):
   match hit:
     case True{}:
       MC.stage(M.Multi.commands(node), bin, work ++ "/bin/" ++ M.Multi.role(node), hash)
@@ -247,7 +247,7 @@ def MC.prepare(hit: Bool, +work: String, +node: Bool, +bin: String, hash: String
         have : Bool <- MC.exists(archive)
         MC.source(have, archive)
         +exe : String = work ++ "/" ++ M.Multi.role(node) ++ ".exe"
-        MC.build(work, archive, "arm64", node, exe)
+        MC.build(work, archive, "arm64", node, shared, exe)
         MC.stage(M.Multi.commands(node), exe, work ++ "/bin/" ++ M.Multi.role(node), hash)
         _ : String <- MC.run("mv", [exe, bin])
         IO.pure(Unit, Unit{})
@@ -351,7 +351,7 @@ def MC.firewall(ready: Bool, +input: String, cache: String, work: String) -> IO(
         original : String <- MC.hash(input)
         MC.single(String.is_empty(links) && F.Firewall.known(original), cache, work, F.Firewall.output(), "kube-router", "node", MC.firewall.build)
 
-def MC.pinned(skip: Bool, node: Bool, cache: String, work: String, +hash: String) -> IO(Unit):
+def MC.pinned(skip: Bool, node: Bool, shared: Bool, cache: String, work: String, +hash: String) -> IO(Unit):
   match skip:
     case True{}:
       IO.pure(Unit, Unit{})
@@ -359,7 +359,7 @@ def MC.pinned(skip: Bool, node: Bool, cache: String, work: String, +hash: String
       do IO<Unit>:
         +bin : String = M.Multi.cache(cache, "arm64", hash)
         hit : Bool <- MC.exists(bin)
-        MC.prepare(hit, work, node, bin, hash)
+        MC.prepare(hit, work, node, shared, bin, hash)
 
 def MC.cni.files(files: +List<String>, +folder: String, +dest: String, +i: U32, first: Bool) -> IO(Unit):
   match files:
@@ -503,6 +503,22 @@ def MC.runtime.check(complete: Bool, +root: String, work: String, cache: String,
         b : String <- MC.hash(client)
         MC.runtime.stage(String.is_empty(links) && D.Containerd.known(a, b), work, cache, hash)
 
+# Stage the control-plane links only after verifying the shared target.
+# Both standalone and classic mount node below the same bin directory.
+def MC.roles(hash: String, +control: Bool, node: Bool, +worker: String, +cache: String, +work: String) -> IO(Unit):
+  match hash:
+    case "":
+      do IO<Unit>:
+        MC.pinned(Bool.not(control), False{}, False{}, cache, work, M.Multi.control_hash())
+        MC.pinned(Bool.not(node) || String.is_empty(worker), True{}, False{}, cache, work, worker)
+    case shared:
+      do IO<Unit>:
+        MC.pinned(False{}, True{}, True{}, cache, work, shared)
+        +dir : String = work ++ "/bin/control-plane"
+        _ : String <- MC.run("mkdir", [dir])
+        MC.links(M.Multi.commands(False{}), dir, "kubelet")
+        MC.marker(True{}, dir)
+
 def MC.guest(ok: Bool, +inputs: String, +cache: String, +work: String) -> IO(Unit):
   match ok:
     case False{}:
@@ -513,15 +529,14 @@ def MC.guest(ok: Bool, +inputs: String, +cache: String, +work: String) -> IO(Uni
         _ : String <- MC.run("mkdir", ["-p", cache])
         version : Maybe<&2, String> <- MC.optional("zig", ["version"])
         +zig : String = Maybe.default(&2, String, version, "")
-        control : Bool <- MC.all(M.Multi.commands(False{}), inputs)
-        MC.pinned(Bool.not(control), False{}, cache, work, M.Multi.control_hash())
+        +control : Bool <- MC.all(M.Multi.commands(False{}), inputs)
+        +node : Bool <- MC.all(M.Multi.commands(True{}), inputs)
+        +worker : String = M.Multi.node_hash(zig)
+        MC.roles(M.Multi.shared_hash(control, node, zig), control, node, worker, cache, work)
         +input : String = inputs ++ "/kine"
         kine : Bool <- MC.exists(input)
         +store : String = K.Kine.output(zig)
         MC.kine(kine && Bool.not(String.is_empty(store)), input, cache, work, store)
-        node : Bool <- MC.all(M.Multi.commands(True{}), inputs)
-        +worker : String = M.Multi.node_hash(zig)
-        MC.pinned(Bool.not(node) || String.is_empty(worker), True{}, cache, work, worker)
         +router : String = inputs ++ "/kube-router"
         firewall : Bool <- MC.exists(router)
         MC.firewall(firewall, router, cache, work)
@@ -558,7 +573,7 @@ def MC.standalone(names: +List<String>, +arch: String, archive: String, +work: S
         MC.check(M.Multi.target(arch), "expected native, arm64 or amd64")
         +dir : String = work ++ "/bin"
         _ : String <- MC.run("mkdir", [work, dir])
-        MC.build(work, archive, arch, False{}, dir ++ "/" ++ name)
+        MC.build(work, archive, arch, False{}, False{}, dir ++ "/" ++ name)
         MC.links(t, dir, name)
         MC.smoke(Bool.pick(+List<String>, String.eq(arch, "native"), Con{name, t}, []), dir)
 
@@ -572,7 +587,7 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
         _ : String <- MC.run("mkdir", [dir])
         MC.extract(False{}, dir, M.Multi.path(cwd, archive))
         +src : String = dir ++ "/kubernetes-" ++ M.Multi.commit()
-        MC.command_sources(True{}, src, src ++ "/cmd/vk8s-multicall")
+        MC.command_sources(True{}, False{}, src, src ++ "/cmd/vk8s-multicall")
     case [p, "storage-source", archive, work]:
       do IO<Unit>:
         +dir : String = M.Multi.path(cwd, work)

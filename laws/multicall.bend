@@ -35,3 +35,19 @@ law multicall.control_full_cli:
 
 law multicall.worker_cli:
   {M.Multi.overlay_flags(True{}) == ["-overlay=cmd/vk8s-multicall/node.json"] : +List<String>}
+
+# Proposed: one release executable when both complete roles are present.
+# Partial builds still have independent downloads and toolchain pins.
+law multicall.shared_entries:
+  {M.Multi.entries(True{}, True{}) == ["kube-apiserver", "kube-controller-manager", "kube-scheduler", "kubectl", "kubelet", "kubeadm"] : +List<String>}
+
+law multicall.worker_only:
+  for +zig: String
+  {M.Multi.shared_hash(False{}, True{}, zig) == "" : String}
+
+law multicall.control_only:
+  for +zig: String
+  {M.Multi.shared_hash(True{}, False{}, zig) == "" : String}
+
+law multicall.shared_unknown:
+  {M.Multi.shared_hash(True{}, True{}, "unknown") == "" : String}

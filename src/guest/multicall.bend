@@ -3,7 +3,7 @@ import ./kine.bend as K
 import ./controller_entry.bend as CE
 
 # The upstream revision, source digest, compiler and output digests move
-# together. Each guest role gets an independent executable. The worker
+# together. Complete builds share an executable between roles. The worker
 # entry points require cgo and a toolchain-specific ELF pin.
 def Multi.major() -> String:
   "1"
@@ -160,6 +160,18 @@ def Multi.node_hash(+zig: String) -> String:
     Bool.pick(String, String.eq(zig, "0.17.1"),
       "33363ccf5999af23bf57eaddcf9a66d6064eaba738f2b25861dc83d15168719e", ""))
 
+# Keep a partial input independent. Full guests mount node and control-plane
+# together, so all six names can resolve to one executable on the node disk.
+def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
+  match control node:
+    case True{} True{}:
+      Bool.pick(String, String.eq(zig, "0.14.1"),
+        "c40d4d401cde056012dd6370d139cc06e829dca1e9f197fad38b30d8622852bf",
+        Bool.pick(String, String.eq(zig, "0.17.1"),
+          "437a8e55eda64bdebe98414ab8e1cd07661617f27874056bb5f2acea48f09701", ""))
+    case _ _:
+      ""
+
 def Multi.supported(version: String, arch: String) -> Bool:
   String.eq(version, Multi.version()) && String.eq(arch, "arm64")
 
@@ -169,6 +181,13 @@ def Multi.commands(node: Bool) -> +List<String>:
       ["kubelet", "kubeadm"]
     case False{}:
       ["kube-apiserver", "kube-controller-manager", "kube-scheduler", "kubectl"]
+
+def Multi.entries(node: Bool, shared: Bool) -> +List<String>:
+  match shared:
+    case False{}:
+      Multi.commands(node)
+    case True{}:
+      List.append(&2, String, Multi.commands(False{}), Multi.commands(True{}))
 
 def Multi.source(+name: String) -> String:
   Bool.pick(String, String.eq(name, "kube-apiserver"), "apiserver.go",
@@ -238,13 +257,17 @@ def Multi.paired(node: Bool) -> String:
     case False{}:
       "if filepath.Base(os.Args[0]) == \"kube-controller-manager\" && len(os.Args)>1 && os.Args[1]==\"--vk8s-paired-v1\" { controllers(os.Args[2:]); return }\n"
 
-def Multi.launcher(+node: Bool) -> String:
-  +names = Multi.commands(node)
+def Multi.launcher_for(+node: Bool, +shared: Bool) -> String:
+  +worker = node && Bool.not(shared)
+  +names = Multi.entries(node, shared)
   imports cases = Multi.imports("k8s.io/kubernetes/cmd/vk8s-multicall", names, 0) Multi.cases(names, 0)
   "package main\nimport (\n\"os\"\n\"path/filepath\"\n" ++ imports
-    ++ ")\n" ++ Multi.controllers(node) ++ "func main(){\n" ++ Multi.paired(node)
+    ++ ")\n" ++ Multi.controllers(worker) ++ "func main(){\n" ++ Multi.paired(worker)
     ++ "switch filepath.Base(os.Args[0]) {\n" ++ cases
     ++ "default: os.Exit(64)\n}\n}\n"
+
+def Multi.launcher(node: Bool) -> String:
+  Multi.launcher_for(node, False{})
 
 def Multi.metadata(+pkg: String) -> String:
   +x = " -X k8s.io/" ++ pkg ++ "."
@@ -288,11 +311,11 @@ def Multi.node_overlay() -> String:
 def Multi.overlay_flags(node: Bool) -> +List<String>:
   Bool.pick(+List<String>, node, ["-overlay=cmd/vk8s-multicall/node.json"], [])
 
-def Multi.build(env: +List<String>, src: String, exe: String, +node: Bool) -> +List<String>:
+def Multi.build(env: +List<String>, src: String, exe: String, +node: Bool, shared: Bool) -> +List<String>:
   args : +List<String> = ["go", "-C", src, "build", "-p", "1", "-mod=vendor", "-buildvcs=false", "-trimpath",
     "-tags=selinux,notest,grpcnotrace", "-ldflags=" ++ Multi.ldflags(node)]
   List.append(&2, String, env, List.append(&2, String, args,
-    List.append(&2, String, Multi.overlay_flags(node), ["-o", exe, "./cmd/vk8s-multicall"])))
+    List.append(&2, String, Multi.overlay_flags(node && Bool.not(shared)), ["-o", exe, "./cmd/vk8s-multicall"])))
 
 def Multi.cache(cache: String, arch: String, expected: String) -> String:
   cache ++ "/kube-" ++ Multi.version() ++ "-" ++ arch ++ "-" ++ expected

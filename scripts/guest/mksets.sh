@@ -48,7 +48,7 @@ while read -r s files <&3; do
     # Preserve the command links and stage the rest without modifying
     # the release inputs. Prefer clones on APFS and reflinks on Linux.
     for f in "$@"; do
-      [ ! -e "$src/$f" ] || continue
+      [ ! -e "$src/$f" ] && [ ! -L "$src/$f" ] || continue
       if [[ $OSTYPE == darwin* ]]; then
         cp -RPc "$a/$f" "$src/" 2>/dev/null || cp -RP "$a/$f" "$src/"
       else

@@ -31,3 +31,15 @@ def L.multicall.control_full_cli():
 
 def L.multicall.worker_cli():
   {==}
+
+def L.multicall.shared_entries():
+  {==}
+
+def L.multicall.worker_only(zig):
+  {==}
+
+def L.multicall.control_only(zig):
+  {==}
+
+def L.multicall.shared_unknown():
+  {==}

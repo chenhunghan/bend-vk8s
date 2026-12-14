@@ -179,6 +179,10 @@ def check_multicall(work):
         "COMMANDS": ("kube-apiserver", "kube-controller-manager", "kube-scheduler", "kubectl"),
         "LINUX_ARM64": "b646ed2f3268aeeb4d49998a93f5e698bdaee729294ecefa5265e45201530fbd",
         "NODE_COMMANDS": ("kubelet", "kubeadm"),
+        "SHARED_LINUX_ARM64": {
+            "0.14.1": "c40d4d401cde056012dd6370d139cc06e829dca1e9f197fad38b30d8622852bf",
+            "0.17.1": "437a8e55eda64bdebe98414ab8e1cd07661617f27874056bb5f2acea48f09701",
+        },
         "NODE_LINUX_ARM64": {
             "0.14.1": "a4c9265083435737891d140139e8f0a891f3672a5eab7144e4bdc143a4ee1af4",
             "0.17.1": "33363ccf5999af23bf57eaddcf9a66d6064eaba738f2b25861dc83d15168719e",
@@ -235,6 +239,32 @@ def check_multicall(work):
         assert failed.returncode and bad.name.encode() in failed.stderr, failed.stderr
         assert node_image.read_bytes() == previous
     print("PASS worker-only Zig fallback and per-toolchain cache verification")
+
+    # Complete releases place the executable in node. The four control
+    # links resolve only when the two sets share the guest bin directory.
+    for name in config["NODE_COMMANDS"]:
+        (source / name).write_text(name)
+    sha = tools / "shasum"
+    for version, digest in config["SHARED_LINUX_ARM64"].items():
+        zig.write_text(f"#!/bin/sh\necho {version}\n")
+        target = cache / f'kube-{config["VERSION"]}-arm64-{digest}'
+        target.write_bytes(b"fixture")
+        failed = subprocess.run(build + [config["VERSION"]], env=env, capture_output=True)
+        assert failed.returncode and target.name.encode() in failed.stderr, failed.stderr
+        # Simulate the digest only for the tiny executable fixture.
+        sha.write_text(f'#!/bin/sh\n[ "$(cat "$3")" = fixture ] || exit 1\necho "{digest}  $3"\n')
+        sha.chmod(0o755)
+        subprocess.run(build + [config["VERSION"]], env=env, check=True)
+        sha.unlink()
+        root = work / f"merged-{version}"
+        for disk in node_image, image:
+            subprocess.run(["unsquashfs", "-processors", "1", "-mem", "8M",
+                            "-no-progress", "-d", root, disk], check=True)
+        assert (root / "vk8s-paired-v1").read_text() == "vk8s-paired-v1\n"
+        for name in config["COMMANDS"] + config["NODE_COMMANDS"]:
+            assert (root / name).samefile(root / "kubelet")
+            assert (source / name).read_text() == name
+    print("PASS shared release links, marker and both compiler pins")
 
     # Keep custom binaries intact. Simulate the pinned release input only
     # for the corrupt-cache check so this test never needs a release download.

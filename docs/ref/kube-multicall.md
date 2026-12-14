@@ -4,6 +4,50 @@ New ARM64 v1.36.6 guest builds use this layout by default. Existing
 vk8s binaries still download the published role disks. The [live measurements](production-footprint.md)
 use those downloads.
 
+## One executable for six Kubernetes commands
+
+When both role inputs are complete, ARM64 v1.36.6 builds with Zig
+0.14.1 or 0.17.1 now link the six commands once. The node disk holds
+the executable as `kubelet` and the relative `kubeadm` link. The
+control-plane disk holds four relative links to `kubelet`. Standalone
+and classic VMs mount both sets at the same path. Inspect the links
+with both images extracted into one directory. A control-plane image
+by itself has no executable at the other end of those links.
+
+Dispatch still uses the invoked name. The API server and kubelet
+retain their own processes. The controller manager and scheduler can
+still share a process and restart together on wake. The shared build
+uses the node's cgo settings, retains the complete kubectl CLI and
+includes kubeadm's dry-run fake client. All linked packages initialize
+in every process. Sharing clean code pages may save memory while
+initializing extra packages can cost memory and startup time.
+
+The Linux ARM64 executables from the previous two builds totaled
+214,434,219 bytes. The new executable is 147,587,337 bytes with each
+supported Zig version. The versioned packer accepted both pinned
+executables. After extracting the two images together, all six names
+resolved to the expected bytes and the paired controller marker matched.
+On macOS ARM64 a separate native build from the same adapted sources
+passed help and version checks for all six commands with Go 1.26.10,
+cgo and internal linking. This checks package initialization and
+dispatch on Darwin. The Linux build has platform-specific dependencies.
+
+We also replaced just the Kubernetes executables in the previous
+local role disks using Zig 0.17.1 and repacked with 1 MiB XZ blocks.
+
+| Disk | Separate KiB | Shared KiB |
+| --- | ---: | ---: |
+| Node | 35,236 | 44,040 |
+| Control plane | 27,868 | 8,496 |
+| Both | 63,104 | 52,536 |
+
+This saves 10.32 MiB (16.7%) across the two images. Workers using
+the node image from a full release see an 8.60 MiB increase. A
+worker-only build still produces the smaller node executable. The
+standalone control-plane build retains its previous four entries.
+The files above exclude the guest root, kernel, host, shared layers
+and cluster state. The new images have yet to boot in a VM.
+
 ## Built-in OpenAPI v3 discovery on ARM64
 
 The v1.36.6 builder adapts two hash-checked files in the private source
@@ -53,7 +97,7 @@ executable the XZ control-plane disk grew by 4 KiB to 27,868 KiB.
 All extracted files and links matched the inputs. This guest build
 has yet to boot in a VM.
 
-## Fake client initialization on ARM64
+## Fake client initialization in the separate control-plane build
 
 Two v1.36.6 test helpers have ordinary Go filenames. They pull in
 `k8s.io/client-go/kubernetes/fake`, which registers a second type
@@ -84,6 +128,9 @@ disk stayed at 27,864 KiB. We verified the extracted files and links
 and compared all four restored Go files with the pinned archive.
 
 ## Node CLI dependencies on ARM64
+
+The following measurements cover the worker-only build. The shared
+executable includes kubectl and must keep the full CLI package.
 
 Kubeadm uses the generic CLI printers. The same Go package includes
 resource and filename flags that import the resource builder and
@@ -829,7 +876,7 @@ Go source is vendored into vk8s.
 The packer compiles `host/multicall.bend` for the build machine.
 `src/guest/multicall.bend` defines the pins, entry transformations,
 command tables and compiler arguments. Bend generates a small Go
-`main` for each role so the Go linker can call the upstream commands
+`main` for the selected commands so the Go linker can call them
 directly. The guest runs that code inside the Kubernetes executable.
 It needs no separate launcher process or Bend runtime for dispatch.
 
@@ -838,7 +885,7 @@ on macOS ARM64 reproduced both Linux ARM64 executable hashes from
 a491424. The shared entry point changes the control-plane hash.
 
 The guest supervisor already supplies the invoked path in argv[0].
-Relative symlinks point at one executable per role. Dispatch by
+Relative symlinks point at the shared executable. Dispatch by
 basename preserves each command's startup, flags, signals and exit path.
 The ordinary entry points run with separate Go heaps, clients and caches.
 Linux can share clean executable pages for the same inode. All linked
@@ -866,9 +913,9 @@ as the reproducible build date. The packer checks the executable SHA-256
 on every use and checks each command link inside the completed image.
 A mismatched hash aborts the build. Other targets use the bundle as-is.
 
-Zig 0.14.1 and 0.17.1 each have a separate node SHA-256 pin. Each
-clean build on macOS ARM64 matched the earlier executable for its
-toolchain. The pin for each compiler is in `Multi.node_hash`.
+Zig 0.14.1 and 0.17.1 each have separate SHA-256 pins for the
+complete build in `Multi.shared_hash` and the worker-only build in
+`Multi.node_hash`.
 Unrecognized Zig versions leave kubelet and kubeadm separate and
 retain the original Kine. A different Kine input also passes through
 unchanged. Kine has its own source and compiler-specific output hashes
