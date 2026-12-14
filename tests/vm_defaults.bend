@@ -71,3 +71,6 @@ def main() -> IO(Unit):
     T.check("existing guest assignment wins", String.eq(C.Cli.cmdline_of(C.Cli.go_flags(limit,
       C.Cli.cmdline_add(flags, " GOMAXPROCS=2"))), C.Cli.cmdline_of(flags) ++ " GOMAXPROCS=2"))
     T.check("explicit host opt-out keeps command line", String.eq(C.Cli.cmdline_of(C.Cli.go_flags("0", flags)), C.Cli.cmdline_of(flags)))
+    T.check("managed VM advertises local network expansion", String.eq(C.Cli.cmdline_of(C.Cli.local_pods(managed, boot)),
+      C.Cli.cmdline_of(boot) ++ " VK8S_LOCAL_PODS=1"))
+    T.check("unmanaged VM uses stock networking", String.eq(C.Cli.cmdline_of(C.Cli.local_pods(False{}, boot)), C.Cli.cmdline_of(boot)))

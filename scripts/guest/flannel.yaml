@@ -150,6 +150,8 @@ spec:
         - /bin/sh
         - -c
         - |
+          # A live single-node bridge must keep handling DEL for existing pods.
+          if [ -s /etc/cni/net.d/05-vk8s.conflist ]; then exec /opt/bin/flanneld "$@"; fi
           (until [ -s /run/flannel/subnet.env ]; do sleep 0.2; done
           cp -f /etc/kube-flannel/cni-conf.json /etc/cni/net.d/.10-flannel.conflist.tmp &&
           mv -f /etc/cni/net.d/.10-flannel.conflist.tmp /etc/cni/net.d/10-flannel.conflist) &

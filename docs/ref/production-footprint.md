@@ -1,5 +1,44 @@
 # Production defaults on macOS arm64, 2026-12-14
 
+## Single-node bridge in the next guest build
+
+The host advertises support for starting Flannel on the first
+`vk8s node add` when it owns the pinned standalone SQLite configuration
+and there are no workers. The published v1.36.6-0c159773 guest predates
+this protocol and continues to start Flannel. No user flag is required.
+
+The new guest checks for exactly its own node with PodCIDR
+`10.244.0.0/24`, the installed CNI tools and an empty CNI configuration
+directory. A different allocation, an active Flannel DaemonSet, or a
+restore uses the normal networking path. With a matching allocation,
+the guest installs a bridge, host-local IP allocation and port mapping
+on the control-plane VM. Only external traffic leaving eth0 gets the
+extra masquerade rule. CoreDNS, kube-proxy and kube-router stay active.
+
+The guest applies the Flannel objects with a selector that cannot
+match the required Linux affinity. This avoids starting the DaemonSet
+pods and pulling their images on a fresh machine. PID 1 publishes
+`share/local-pods-v1` before kubeconfig. On expansion the host asks
+PID 1 to reapply the original manifest and waits for rollout and
+`/run/flannel/subnet.env` before launching a worker. Failed activation
+leaves the marker so a retry repeats the handshake. The control-plane
+bridge keeps handling existing and new sandboxes until reboot.
+Workers use the standard Flannel CNI plugin.
+
+The offline checks are `bend tests/local_network.bend` and
+`python3 tests/local_network.py`. A separate loopback Kubernetes
+v1.36.6 API server accepted the deferred manifest and removed the
+selector on reapply. This check simulated networking and had no
+kubelet. It cannot establish guest reachability or footprint savings.
+
+For release validation, use a fresh disposable default cluster with
+the new guest. Run `tests/local_network_e2e.sh /path/to/vk8s NAME`
+to check DNS, Service access, pod identity and connectivity across
+worker addition. It leaves the worker for `tests/netpol_e2e.sh`.
+Verify a cold restart, certificate rotation and snapshot restore too.
+Measure production defaults in a separate fresh cluster before adding
+workloads or workers.
+
 ## Go scheduling change after the last measurement
 
 On cold boot the host now adds `GOMAXPROCS=1` for the generated

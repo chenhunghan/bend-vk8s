@@ -1,5 +1,6 @@
 import Base
 import ../src/guest/controllers.bend as PC
+import ../src/guest/local_network.bend as LN
 import bend-kube-runtime@0.12.0.0/src/json.bend as J
 import ../src/guest/plan.bend as P
 import ../src/guest/container_host.bend as CH
@@ -854,13 +855,13 @@ def Init.certs_auto(+c: P.Cfg, st: St) -> IO(St):
     Init.certs_auto.go(P.Plan.certs_expiring(String.lines(text)), c, s1)
 
 # Classic mode has no open-format snapshot (P.Plan.request_mode, D4).
-def Init.request.act(auto: Bool, classic: Bool, +action: String, +c: P.Cfg, +out: String, +svcs: +List<S.Svc>) -> IO(St):
+def Init.request.act(auto: Bool, +classic: Bool, +action: String, +c: P.Cfg, +out: String, +svcs: +List<S.Svc>) -> IO(St):
   match auto:
     case True{}:
       Init.certs_auto(c, St{True{}, svcs})
     case False{}:
       do IO<St>:
-        +steps : +List<P.Step> = NP.Netpol.restarts(P.Plan.request_mode.v2(classic, action, c, out))
+        +steps : +List<P.Step> = NP.Netpol.restarts(LN.LocalNet.request(classic, action, P.Plan.request_mode.v2(classic, action, c, out)))
         Init.steps(steps, St{Bool.not(List.is_empty(&2, P.Step, steps)), svcs})
 
 def Init.extras_live.stop(socks: Bool, +svcs: +List<S.Svc>) -> IO(+List<S.Svc>):
@@ -1393,9 +1394,11 @@ def Init.boot_plan(sp: VL.Split, classic: Bool, +cp: Bool, +c: P.Cfg, +gv: Bool,
         +v6 : Bool = Bool.not(String.is_empty(ndp))
         +restore : Bool = cp && Bool.not(String.is_empty(String.trim(mark)))
         marker : String <- Init.read.limit(P.Plan.bin() ++ "/vk8s-paired-v1", 32)
+        local : Result<&1, &1, U32 & String, String> <- IO.get_env("VK8S_LOCAL_PODS")
+        bridge : Bool = cp && Bool.not(restore) && String.eq(Init.env_or(local, ""), "1")
         +steps : +List<P.Step> = GX.Extras.apply(ex, P.Plan.with_gvisor(gv, Init.join_node(CF.Config.parse(vtext), cp, P.Plan.with_ipv6_off(v6, NP.Netpol.with_cfg.v2(cp, c, Init.with_values(CF.Config.parse(vtext), Init.restore_post(restore, Init.post.of(VL.Values.split(rplan)), post), classic, c,
           Bool.not(String.is_empty(vtext)), v6))))))
-        Init.steps.next(St.ok(s1), Init.steps(PC.Pair.plan(PC.Pair.enabled(cp, marker), c, steps), s1), s1)
+        Init.steps.next(St.ok(s1), Init.steps(PC.Pair.plan(PC.Pair.enabled(cp, marker), c, LN.LocalNet.plan(bridge, steps)), s1), s1)
 
 def Init.gvisor_note(on: Bool) -> String:
   match on:

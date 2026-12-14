@@ -2240,14 +2240,14 @@ def Vk8s.boot_ws(+name: String, +guest: String, +dir: String, +assets: String, +
     +limit : U32 <- Vk8s.idle.limit(dir)
     +classic : Bool = String.contains(extra, " VK8S_MODE=classic")
     +version : String = M.Manifest.version_for(arch)
-    managed : Bool <- Vk8s.solo(dir, initial, C.Cli.solo.enabled(Bool.not(classic), etcd, U32.from_nat(List.length(&2, U32, ws)),
+    +managed : Bool <- Vk8s.solo(dir, initial, C.Cli.solo.enabled(Bool.not(classic), etcd, U32.from_nat(List.length(&2, U32, ws)),
       String.eq(assets, A.Assets.dir(home, version)), version))
     go_limit : String <- Vk8s.getenv("VK8S_GOMAXPROCS", C.Cli.solo.go_limit(managed, cpus, mem))
     +flags1 : +List<String> <- Vk8s.role_flags(assets, dir ++ "/data.img", C.Cli.cp_role(extra), C.Cli.arch_flags(arch, C.Cli.scale_flags(sc, C.Cli.vmm_flags_x(dir, assets, guest, port, cpus, mem, etcd, extra))), gv, etcd)
     +flags0 : +List<String> <- Vk8s.extras.flags(dir, dir, flags1)
-    +flags : +List<String> = Vk8s.idle.flags(U32.is_eq(limit, 0), C.Cli.go_flags(go_limit, flags0), classic, port)
+    +flags : +List<String> = Vk8s.idle.flags(U32.is_eq(limit, 0), C.Cli.local_pods(managed, C.Cli.go_flags(go_limit, flags0)), classic, port)
     Vk8s.boot_mark(dir, assets)
-    started : Bool <- Vk8s.sh_ok("cd " ++ Vk8s.q(dir) ++ " && rm -f share/kubeconfig.yaml share/join-token && { nohup " ++ Vk8s.q(self) ++ " vmm"
+    started : Bool <- Vk8s.sh_ok("cd " ++ Vk8s.q(dir) ++ " && rm -f share/kubeconfig.yaml share/join-token share/local-pods-v1 && { nohup " ++ Vk8s.q(self) ++ " vmm"
       ++ P.Plan.sh_words(flags) ++ " </dev/null >vmm.log 2>&1 & } && echo $! > vmm.pid")
     Vk8s.unless(started, Vk8s.die("could not start the VM"))
     Vk8s.idle.start(name, dir, port, "127.0.0.1", ID.Idle.inner_port(port), limit)
@@ -3718,6 +3718,17 @@ def Vk8s.upgrade(+name: String, +port0: U32, +cpus: U32, +mem: U32, +etcd: Bool,
     Vk8s.unless(exists, Vk8s.create(name, port0, cpus, mem, etcd, nodes))
     Vk8s.when(exists, Vk8s.upgrade.try(name, home, dir, port0, cpus, mem, etcd, nodes))
 
+# The bridge guest publishes this marker before publishing kubeconfig.
+# Wait for its host-gw agent before launching a worker on the LAN.
+def Vk8s.expand_network(needed: Bool, +dir: String) -> IO(Unit):
+  match needed:
+    case True{}:
+      do IO<Unit>:
+        ready : Bool <- Vk8s.request(dir, "local-pods-expand-v1")
+        Vk8s.unless(ready, Vk8s.die("could not start Flannel before node add; see " ++ dir ++ "/console.log"))
+    case False{}:
+      IO.pure(Unit, Unit{})
+
 # vk8s node add NAME [--count N]: more worker VMs, joining with the
 # control plane's token (vind adds node containers the same way).
 def Vk8s.node_add(+name: String, +count: U32) -> IO(Unit):
@@ -3733,6 +3744,8 @@ def Vk8s.node_add(+name: String, +count: U32) -> IO(Unit):
     +ws : List<&2, U32> <- Vk8s.worker_list(dir)
     +fresh : List<&2, U32> = C.Cli.workers_next(ws, count)
     +token : String <- Vk8s.fresh_token(dir)
+    local : Bool <- Vk8s.fs.e(dir ++ "/share/local-pods-v1")
+    Vk8s.expand_network(local && Bool.not(List.is_empty(&2, U32, fresh)), dir)
     +self : String <- Vk8s.self()
     gv : Bool <- Vk8s.gvisor.of(dir, False{})
     Vk8s.workers(fresh, self, dir, assets, Vk8s.or_name(String.is_empty(guest), guest, name), token, gv)

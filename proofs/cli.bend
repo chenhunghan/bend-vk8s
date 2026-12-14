@@ -1081,3 +1081,6 @@ def L.cli.solo.dual():
 
 def L.cli.solo.larger(mem):
   {==}
+
+def L.cli.local_pods.unmanaged(flags):
+  {==}

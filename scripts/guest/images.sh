@@ -27,6 +27,12 @@ trap 'out/vk8s delete "$name" >/dev/null 2>&1 || true' EXIT
 export KUBECONFIG=$HOME/.vk8s/clusters/$name/share/kubeconfig.yaml
 kubectl wait --for=condition=Ready node --all --timeout=900s >/dev/null
 kubectl -n kube-system wait --for=condition=available deploy/coredns --timeout=900s >/dev/null
+# This throwaway cluster exports both Flannel images even on a host
+# that normally defers them until the first worker joins.
+if [ -s "$HOME/.vk8s/clusters/$name/share/local-pods-v1" ]; then
+  kubectl apply -f scripts/guest/flannel.yaml >/dev/null
+  kubectl -n kube-flannel rollout status daemonset/kube-flannel-ds --timeout=900s >/dev/null
+fi
 kubectl -n kube-flannel wait --for=condition=Ready pod --all --timeout=900s >/dev/null
 kubectl -n kube-system wait --for=condition=Ready pod -l k8s-app=kube-proxy --timeout=900s >/dev/null
 kubectl -n kube-system run nsenter --image="$BUSYBOX_IMAGE" --restart=Never --overrides='{"spec":{"hostPID":true,"containers":[{"name":"nsenter","image":"'"$BUSYBOX_IMAGE"'","command":["sleep","3600"],"securityContext":{"privileged":true}}]}}' >/dev/null

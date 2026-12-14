@@ -1390,3 +1390,8 @@ law cli.solo.dual:
 law cli.solo.larger:
   for mem: U32
   {C.Cli.solo.go_limit(True{}, 4, mem) == "" : String}
+
+# Proposed: only a managed VM may use the host expansion protocol.
+law cli.local_pods.unmanaged:
+  for +flags: +List<String>
+  {C.Cli.local_pods(False{}, flags) == flags : +List<String>}

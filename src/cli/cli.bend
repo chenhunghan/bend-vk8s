@@ -2122,6 +2122,15 @@ def Cli.cmdline_of(xs: +List<String>) -> String:
         case Con{+v, t2}:
           Cli.cmdline_of.pick(String.eq(x, "--cmdline"), v, Cli.cmdline_of(t2))
 
+# Only a host that can request expansion before node add advertises
+# this protocol. Guests without the protocol continue to apply Flannel.
+def Cli.local_pods(managed: Bool, +flags: +List<String>) -> +List<String>:
+  match managed:
+    case True{}:
+      Cli.cmdline_add(flags, " VK8S_LOCAL_PODS=1")
+    case False{}:
+      flags
+
 def Cli.power_flags(+flags: +List<String>) -> +List<String>:
   Cli.power_flags.go(String.contains(" " ++ Cli.cmdline_of(flags), " workqueue.power_efficient="), flags)
 
