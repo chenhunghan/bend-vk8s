@@ -13,6 +13,12 @@ five of the 28 system layers saved 2,052 KiB. The previous change
 capped read-ahead on read-only disks and reduced host memory by
 142 MiB in one comparison. Existing assets and layers stay unchanged.
 
+The [staged ARM64 release at 7012966](ref/kube-multicall.md#arm64-release-candidate-at-7012966)
+reduces the three default SquashFS disks from 183,816 to 78,696 KiB.
+A macOS test upgraded from the published guest and back at Kubernetes
+v1.36.6, preserving a ConfigMap and its updated value. The candidate
+remains unpublished.
+
 In [offline comparisons](ref/layers-compress.md),
 omitting trailing zeros from the header lists saved 3.8% of writer
 CPU over 98f4e14. Peak RSS and all 28 images were unchanged.

@@ -225,6 +225,21 @@ A pin bump of any of these files:
    `SHA256SUMS`.
 5. Test from the files: with no local assets of that version, the binary
    fetches the archives, checks each SHA-256 and creates a cluster.
+   For a packaging change at the same Kubernetes version, run the
+   single-VM upgrade and rollback check on a test host with free
+   isolation ports and a previous host build outside the installed path.
+
+   ```sh
+   tests/guest_upgrade.sh /path/to/previous/vk8s out/release/arm64
+   ```
+
+   The previous binary downloads its published guest. The new binary
+   reads the staged archives through a local release URL, checks their
+   hashes and upgrades the same isolated cluster. The test checks the
+   recorded asset paths, API version, node readiness, CoreDNS and a
+   ConfigMap write across both transitions. It deletes the test cluster
+   and stops its cache on exit. This is a compatibility check only.
+   Use the published URL for production footprint measurements.
 6. The maintainer creates the release named by `VERSION` and uploads
    `out/release/<arch>/*`, for example
    `gh release create "$(cat out/release/arm64/VERSION)" out/release/arm64/*`.

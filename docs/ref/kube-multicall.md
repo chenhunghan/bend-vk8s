@@ -4,6 +4,42 @@ New ARM64 v1.36.6 guest builds use this layout by default. Existing
 vk8s binaries still download the published role disks. The [live measurements](production-footprint.md)
 use those downloads.
 
+## ARM64 release candidate at 7012966
+
+The locally staged v1.36.6-e0c05fea guest uses the paired controller
+process, combined kubelet and kubeadm, shared CNI executable, combined
+containerd and ctr, and SQLite-only Kine with indexed point reads.
+The builder selected XZ for the base and 1 MiB XZ blocks for the roles
+with the pinned Alpine kernel, Go 1.26.10 and Zig 0.17.1.
+
+We verified the published and staged archive hashes and read the
+unpacked file lengths for the three SquashFS disks used by a default
+standalone VM. All sizes below are KiB.
+
+| Disk | Published v1.36.6-0c159773 | Staged v1.36.6-e0c05fea |
+| --- | ---: | ---: |
+| Node | 98,056 | 42,252 |
+| Control plane | 74,084 | 27,868 |
+| Guest root | 11,676 | 8,576 |
+| Total | 183,816 | 78,696 |
+
+These three files shrank by 57.2%. The comparison excludes the kernel,
+initramfs, data disk, shared layer store, host binaries and libraries.
+
+On macOS ARM64, `tests/guest_upgrade.sh` used the signed host from the
+[production run](production-footprint.md#larger-zstd-blocks-for-large-layers)
+to create a fresh cluster. The candidate then used `create one --upgrade`
+and a local mirror of its pinned archives. It read and updated the
+original ConfigMap. After a second upgrade with the previous binary,
+the published guest returned the same UID and updated value and accepted
+a delete. All three boots passed node readiness, API readiness, CoreDNS
+rollout and Kubernetes version checks. Cleanup left no test processes.
+
+The Linux ARM64 host was cross-compiled on macOS and inspected for
+dynamic dependencies. Linux runtime, cross-version upgrades and full
+release qualification remain unverified. These staged files have not
+changed the [published footprint](production-footprint.md).
+
 ## Shared controller process on ARM64
 
 In new v1.36.6 ARM64 role builds, PID 1 starts the controller manager
