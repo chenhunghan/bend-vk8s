@@ -66,10 +66,20 @@ def Multi.static_routes(body: String) -> String:
 # The extension server needs both return values for its CRD controller.
 # The V3 rewrite above changes only lines below InstallV2.
 def Multi.v2_routes(body: String) -> String:
-  routes = K.Kine.splice(String.lines(Multi.static_routes(body)), 49n, 48n,
-    "\tfor _, ws := range c.RegisteredWebServices() {\n"
+  # Capture the fixed services before installation completes. The builder
+  # sets defaults on its config, so give the delayed build a private copy.
+  routes = K.Kine.splice(String.lines(Multi.static_routes(body)), 44n, 43n,
+    "\tservices := c.RegisteredWebServices()\n"
+    ++ "\tfor _, ws := range services {\n"
     ++ "\t\tif ws.RootPath() == \"/api/v1\" {\n"
-    ++ "\t\t\thandler.RegisterStaticV2(spec, \"/openapi/v2\", mux)\n"
+    ++ "\t\t\tcfg := *oa.Config\n"
+    ++ "\t\t\troutes := restfuladapter.AdaptWebServices(services)\n"
+    ++ "\t\t\thandler.RegisterStaticV2(func() (*spec.Swagger, error) {\n"
+    ++ "\t\t\t\tdoc, err := builder2.BuildOpenAPISpecFromRoutes(routes, &cfg)\n"
+    ++ "\t\t\t\tif err != nil { return nil, err }\n"
+    ++ "\t\t\t\tdoc.Definitions = handler.PruneDefaults(doc.Definitions)\n"
+    ++ "\t\t\t\treturn doc, nil\n"
+    ++ "\t\t\t}, \"/openapi/v2\", mux)\n"
     ++ "\t\t\treturn nil, nil\n"
     ++ "\t\t}\n"
     ++ "\t}")
@@ -88,12 +98,14 @@ def Multi.v2_handler(body: String) -> String:
     ++ "// RegisterStaticV2 is for the built-in API delegate only. Transform\n"
     ++ "// serializes calls, retries failed conversions and caches the result.\n"
     ++ "// Keep the tree out of the input cache so GC can reclaim it.\n"
-    ++ "func RegisterStaticV2(source *spec.Swagger, path string, mux common.PathHandler) {\n"
+    ++ "func RegisterStaticV2(build func() (*spec.Swagger, error), path string, mux common.PathHandler) {\n"
     ++ "\to := &OpenAPIService{}\n"
     ++ "\to.jsonCache = cached.Transform(func(_ bool, _ string, _ error) (timedSpec, string, error) {\n"
+    ++ "\t\tsource, err := build()\n"
+    ++ "\t\tif err != nil { return timedSpec{}, \"\", err }\n"
     ++ "\t\tdata, err := source.MarshalJSON()\n"
     ++ "\t\tif err != nil { return timedSpec{}, \"\", err }\n"
-    ++ "\t\tsource = nil\n"
+    ++ "\t\tbuild = nil\n"
     ++ "\t\treturn timedSpec{spec: data, lastModified: time.Now()}, computeETag(data), nil\n"
     ++ "\t}, cached.Static(true, \"builtin\"))\n"
     ++ "\to.withProto().RegisterOpenAPIVersionedService(path, mux)\n"
@@ -192,7 +204,7 @@ def Multi.queue_helper() -> String:
   "/pkg/scheduler/backend/queue/testing.go"
 
 def Multi.control_hash() -> String:
-  "1158d153c2b0bf0e0ab3eb2cc49fa4175f146b1850af597b960afe822963c190"
+  "38686e81c1144d01c1c423f1c27c9cc99e153c8322f65aad877b00ccbb7945c5"
 
 def Multi.node_hash(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
@@ -206,9 +218,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "364b5c9c1112989fc2e6c087427030da2f3eee24db332a9131ce005fb32d90dd",
+        "087b5d7a21a1dc8f41456177d15a6a374e4a2cc7f8c2d4190b96ce2120519b30",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "953972ecfbe0d633d71727c3bf1bab71f48eca6b23add93ab861b174fc9892fa", ""))
+          "23f6f2213b1b9def9904155000eaff873eba4360737b894020d9c05aba0488df", ""))
     case _ _:
       ""
 

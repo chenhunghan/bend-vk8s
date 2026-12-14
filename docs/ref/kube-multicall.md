@@ -154,6 +154,49 @@ has yet to boot in a VM.
 
 ## Built-in OpenAPI v2 on ARM64
 
+### Build the built-in schema on first request
+
+The v1.36.6 ARM64 builder now captures the built-in delegate's routes
+and a private copy of its builder configuration at registration. The
+builder sets defaults on that copy. The first v2 request builds, prunes
+and serializes the Swagger document. Concurrent requests share the
+result. A failed build or conversion can retry. A successful conversion
+releases the builder and tree. The extension and aggregation delegates
+still receive their mutable services and schemas at registration.
+
+We ran eight native macOS ARM64 API servers with temporary Kine stores,
+alternating the order within pairs. A used the seven-command build at
+`74264e5`, B deferred the built-in v2 build. The order was AB BA BA AB.
+Both used one Go execution thread, GOGC 60 and a 240 MiB soft limit.
+After readiness we requested a heap profile with garbage collection,
+then read `go_memstats_heap_alloc_bytes`. We repeated the measurement
+after fetching v2 JSON and protobuf and all 47 v3 group documents.
+The table gives arithmetic means across four runs per build.
+
+| API server measurement | A | B |
+| --- | ---: | ---: |
+| Heap before the client requested discovery, MiB | 62.10 | 53.81 |
+| First v2 JSON request over loopback, ms | 125.25 | 207.50 |
+| Heap after discovery, MiB | 75.87 | 75.73 |
+
+The 8.29 MiB saving applies before v2 use. A client requesting v2 at
+startup can erase the benefit. The first request took about 82 ms
+longer. This test excludes the VM and other Kubernetes components.
+All eight runs returned identical v2 JSON and protobuf hashes and the
+same set of v3 response hashes. A separate live test created, updated
+and deleted a CRD, checked both discovery versions after each change,
+and ran `kubectl explain` for the custom field and `pod.spec`.
+
+The handler and route tests passed with and without the Go race
+detector. Both Zig builds matched direct Go builds byte for byte
+at 149,815,561 bytes each. The separate control-plane build also
+matched at 118,816,930 bytes. With Zig 0.17.1 and 1 MiB XZ blocks the
+node image grew by 4 KiB to 44,524 KiB. The control-plane image stayed
+at 8,496 KiB. All six installed command paths resolved to the verified
+executable after extraction. The published guest predates this change.
+
+### Earlier six-command build
+
 The local ARM64 macOS six-command build served a temporary, empty
 Kine store over a Unix socket. A Go heap profile after discovery
 attributed about 15.5 MiB of live allocations to InstallV2. The

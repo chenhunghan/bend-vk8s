@@ -177,11 +177,11 @@ def check_multicall(work):
     config = {
         "VERSION": "v1.36.6",
         "COMMANDS": ("kube-apiserver", "kube-controller-manager", "kube-scheduler", "kubectl"),
-        "LINUX_ARM64": "1158d153c2b0bf0e0ab3eb2cc49fa4175f146b1850af597b960afe822963c190",
+        "LINUX_ARM64": "38686e81c1144d01c1c423f1c27c9cc99e153c8322f65aad877b00ccbb7945c5",
         "NODE_COMMANDS": ("kubelet", "kubeadm"),
         "SHARED_LINUX_ARM64": {
-            "0.14.1": "364b5c9c1112989fc2e6c087427030da2f3eee24db332a9131ce005fb32d90dd",
-            "0.17.1": "953972ecfbe0d633d71727c3bf1bab71f48eca6b23add93ab861b174fc9892fa",
+            "0.14.1": "087b5d7a21a1dc8f41456177d15a6a374e4a2cc7f8c2d4190b96ce2120519b30",
+            "0.17.1": "23f6f2213b1b9def9904155000eaff873eba4360737b894020d9c05aba0488df",
         },
         "NODE_LINUX_ARM64": {
             "0.14.1": "a4c9265083435737891d140139e8f0a891f3672a5eab7144e4bdc143a4ee1af4",

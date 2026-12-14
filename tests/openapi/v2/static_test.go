@@ -2,11 +2,13 @@ package handler
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"weak"
 
@@ -38,7 +40,7 @@ func installV2(t *testing.T, compact bool) (*http.ServeMux, weak.Pointer[spec.Sw
 	}
 	m := http.NewServeMux()
 	if compact {
-		RegisterStaticV2(s, pathV2, m)
+		RegisterStaticV2(func() (*spec.Swagger, error) { return s, nil }, pathV2, m)
 	} else {
 		NewOpenAPIService(s).RegisterOpenAPIVersionedService(pathV2, m)
 	}
@@ -66,12 +68,41 @@ func TestV2Wire(t *testing.T) {
 	wg.Wait()
 }
 
+func TestV2BuildOnDemand(t *testing.T) {
+	var calls atomic.Int32
+	m := http.NewServeMux()
+	RegisterStaticV2(func() (*spec.Swagger, error) {
+		if calls.Add(1) == 1 {
+			return nil, errors.New("temporary build failure")
+		}
+		return new(spec.Swagger), nil
+	}, pathV2, m)
+	if calls.Load() != 0 {
+		t.Fatal("built during registration")
+	}
+	if got := getV2(m, "application/json", "").Code; got != http.StatusServiceUnavailable {
+		t.Fatalf("failed build returned %d", got)
+	}
+	var wg sync.WaitGroup
+	for range 12 {
+		wg.Go(func() {
+			if got := getV2(m, "application/json", "").Code; got != http.StatusOK {
+				t.Errorf("retry returned %d", got)
+			}
+		})
+	}
+	wg.Wait()
+	if n := calls.Load(); n != 2 {
+		t.Fatalf("expected one failed build and one shared retry, got %d calls", n)
+	}
+}
+
 func TestV2Retry(t *testing.T) {
 	// A temporary serialization failure must leave the source available.
 	s := new(spec.Swagger)
 	s.Extensions = spec.Extensions{"x-invalid": make(chan int)}
 	m := http.NewServeMux()
-	RegisterStaticV2(s, pathV2, m)
+	RegisterStaticV2(func() (*spec.Swagger, error) { return s, nil }, pathV2, m)
 	if got := getV2(m, "application/json", "").Code; got != http.StatusServiceUnavailable {
 		t.Fatalf("bad schema returned %d", got)
 	}

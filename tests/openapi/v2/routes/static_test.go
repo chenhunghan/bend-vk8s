@@ -17,8 +17,15 @@ func TestV2Delegate(t *testing.T) {
 			c := restful.NewContainer()
 			c.Add(new(restful.WebService).Path(root))
 			m := mux.NewPathRecorderMux("test")
-			oa := OpenAPI{Config: &common.Config{Info: &spec.Info{}, GetDefinitions: func(common.ReferenceCallback) map[string]common.OpenAPIDefinition { return nil }}}
+			builds := 0
+			oa := OpenAPI{Config: &common.Config{Info: &spec.Info{}, GetDefinitions: func(common.ReferenceCallback) map[string]common.OpenAPIDefinition {
+				builds++
+				return nil
+			}}}
 			service, tree := oa.InstallV2(c, m)
+			if (builds == 0) != (root == "/api/v1") {
+				t.Fatalf("unexpected definition builds during registration: %d", builds)
+			}
 			read := func() []byte {
 				w := httptest.NewRecorder()
 				m.ServeHTTP(w, httptest.NewRequest("GET", "/openapi/v2", nil))
@@ -29,7 +36,7 @@ func TestV2Delegate(t *testing.T) {
 			}
 			first := read()
 			if root == "/api/v1" {
-				if tree != nil || service != nil || !bytes.Equal(first, read()) {
+				if tree != nil || service != nil || !bytes.Equal(first, read()) || builds != 1 {
 					t.Fatal("expected an immutable core API")
 				}
 				return

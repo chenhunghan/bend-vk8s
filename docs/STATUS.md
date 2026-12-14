@@ -14,8 +14,14 @@ The [next ARM64 guest](ref/production-footprint.md#arm64-vm-compatibility-checks
 shares the Kubernetes executable with kube-proxy and defers Flannel on
 managed standalone nodes. Local VM checks passed worker addition,
 cross-node NetworkPolicy, a same-version cold restart and both forms
-of certificate rotation. The three local SquashFS images total
-62,044 KiB. Production still downloads the published images.
+of certificate rotation. The three SquashFS images in those checks
+totaled 62,044 KiB. Production still downloads the published images.
+
+The ARM64 builder [defers the built-in v2 Swagger document](ref/kube-multicall.md#build-the-built-in-schema-on-first-request)
+until a client requests it. In eight native API server runs, this
+saved 8.29 MiB of heap on average before discovery. The first v2
+request took 82 ms longer. Heap use after discovery was similar.
+The rebuilt node image grew by 4 KiB.
 
 New standalone SQLite VMs with the pinned v1.36.6 guest, no initial
 workers and no caller values skip API server identity and peer renewals.
