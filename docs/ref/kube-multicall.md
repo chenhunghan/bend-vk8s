@@ -4,11 +4,12 @@ New ARM64 v1.36.6 guest builds use this layout by default. Existing
 vk8s binaries still download the published role disks. The [live measurements](production-footprint.md)
 use those downloads.
 
-## One executable for six Kubernetes commands
+## One executable for seven Kubernetes commands
 
 When both role inputs are complete, ARM64 v1.36.6 builds with Zig
-0.14.1 or 0.17.1 now link the six commands once. The node disk holds
-the executable as `kubelet` and the relative `kubeadm` link. The
+0.14.1 or 0.17.1 link six installed commands and the kube-proxy entry point once.
+The node disk holds the executable as `kubelet` and the relative
+`kubeadm` link. The
 control-plane disk holds four relative links to `kubelet`. Standalone
 and classic VMs mount both sets at the same path. Inspect the links
 with both images extracted into one directory. A control-plane image
@@ -22,8 +23,8 @@ includes kubeadm's dry-run fake client. All linked packages initialize
 in every process. Sharing clean code pages may save memory while
 initializing extra packages can cost memory and startup time.
 
-The Linux ARM64 executables from the previous two builds totaled
-214,434,219 bytes. The new executable is 147,587,337 bytes with each
+The earlier separate Linux ARM64 executables totaled 214,434,219 bytes.
+The six-command executable was 147,587,337 bytes with each
 supported Zig version. The versioned packer accepted both pinned
 executables. After extracting the two images together, all six names
 resolved to the expected bytes and the paired controller marker matched.
@@ -49,9 +50,10 @@ standalone control-plane build retains its previous four entries.
 The files above exclude the guest root, kernel, host, shared layers
 and cluster state. The new images have yet to boot in a VM.
 
-## kube-proxy build experiment on ARM64
+## Shared kube-proxy on ARM64
 
-The source builder has a separate `proxy-source ARCHIVE WORK` command.
+The `proxy-source ARCHIVE WORK` command prepares the same source as the
+combined guest build.
 It verifies the Kubernetes archive and both kubeadm source files before
 adapting the proxy installer. Run `tests/proxy_multicall.sh KUBERNETES_SOURCE.tgz`
 with Go 1.26.10 to build the seven commands natively and compare kubeadm's
@@ -59,7 +61,7 @@ printed manifests offline. The test uses an internal environment variable
 only for the candidate addon invocation. A custom image repository or an
 unknown selector keeps the upstream image.
 
-The candidate keeps kubeadm's DaemonSet, service account, RBAC, ConfigMap
+The managed bridge path keeps kubeadm's DaemonSet, service account, RBAC, ConfigMap
 and command. It uses the already imported pause image with pulling disabled.
 The pod overrides that image's non-root user and group to run the privileged
 proxy as root. Four read-only mounts supply the executable, networking
@@ -75,12 +77,26 @@ the kube-proxy image accounted for 24,460 KiB of SquashFS files unique
 to that image among the four addons. This is potential disk space to
 recover on a fresh machine. Existing cached layers can remain on disk.
 
-The guest build still uses six entries. Enabling the candidate requires
-checking the guest mounts, Service traffic and NetworkPolicy in a VM,
-including after a restart. Before adding a worker without those files,
-restore the upstream DaemonSet and wait for its rollout. Verify the same
-fallback on upgrade and restore. The offline checks give no production
-CPU, memory or disk result.
+Both Zig versions reproduced the pinned binaries with the guest builder
+and a separate Go build. After extraction, all six installed paths matched
+their corresponding executable. A temporary macOS ARM64 API server with
+Kine accepted four kubeadm installs in order. The original, shared,
+repeated shared and restored original DaemonSets retained one UID with
+generations 1, 2, 2 and 3. Restoring the original removed all four mounts.
+This loopback test had no kubelet.
+
+Only the managed single-node bridge uses this entry point. The guest
+probes the executable with the proxy basename and checks its version.
+Missing tools, a rejected version or a failed local rollout cause kubeadm
+to install the standard proxy. Before starting Flannel for a worker join,
+the guest reinstalls the standard proxy and waits for rollout. A failure
+leaves the expansion marker in place for retry. A restore, a multi-node
+boot or a different Kubernetes version uses ordinary kubeadm.
+
+Run `bend tests/local_network.bend` and `python3 tests/local_network.py`
+for boot plan and retry checks. The disposable VM test is
+`tests/local_network_e2e.sh`. Live traffic, NetworkPolicy, restart,
+upgrade, restore and production footprint still require VM validation.
 
 ## Built-in OpenAPI v3 discovery on ARM64
 

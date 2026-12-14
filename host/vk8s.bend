@@ -3724,8 +3724,8 @@ def Vk8s.expand_network(needed: Bool, +dir: String) -> IO(Unit):
   match needed:
     case True{}:
       do IO<Unit>:
-        ready : Bool <- Vk8s.request(dir, "local-pods-expand-v1")
-        Vk8s.unless(ready, Vk8s.die("could not start Flannel before node add; see " ++ dir ++ "/console.log"))
+        ready : Bool <- Vk8s.request.n(1200n, dir, "local-pods-expand-v1")
+        Vk8s.unless(ready, Vk8s.die("could not prepare kube-proxy and Flannel before node add; see " ++ dir ++ "/console.log"))
     case False{}:
       IO.pure(Unit, Unit{})
 

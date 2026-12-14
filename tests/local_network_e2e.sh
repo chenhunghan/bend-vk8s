@@ -10,11 +10,17 @@ export KUBECONFIG=$dir/kubeconfig.yaml
 marker=$dir/share/local-pods-v1
 test -s "$marker" || { echo "expected a local bridge on $name" >&2; exit 1; }
 k() { kubectl --request-timeout=30s "$@"; }
+proxy_image() { k -n kube-system get daemonset kube-proxy -o jsonpath='{.spec.template.spec.containers[0].image}'; }
 ns=vk8s-bridge-$$
 kubectl wait --for=condition=Ready node --all --timeout=240s
 cp=$(k get node -o jsonpath='{.items[0].metadata.name}')
 test "$(k get node -o name)" = "node/$cp"
 test -z "$(k -n kube-flannel get pod -o name)"
+arch=$(k get node "$cp" -o jsonpath='{.status.nodeInfo.architecture}')
+if [[ $arch == arm64 ]]; then
+  test "$(proxy_image)" = registry.k8s.io/pause:3.10.2
+  test "$(k -n kube-system get daemonset kube-proxy -o jsonpath='{.spec.template.spec.containers[0].imagePullPolicy}')" = Never
+fi
 k create namespace "$ns"
 trap 'k delete namespace "$ns" --wait=false >/dev/null' EXIT
 pod() {
@@ -44,6 +50,9 @@ reach client "$ip" before
 echo "PASS local pod IP, Service and DNS without a Flannel pod"
 "$vk" node add "$name"
 test ! -e "$marker"
+kubectl -n kube-system rollout status daemonset/kube-proxy --timeout=240s
+test "$(proxy_image)" = registry.k8s.io/kube-proxy:v1.36.6
+test "$(k -n kube-system get daemonset kube-proxy -o jsonpath='{.status.numberReady}')" = 2
 worker=$(k get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep -Fxv "$cp")
 kubectl -n kube-flannel rollout status daemonset/kube-flannel-ds --timeout=240s
 test "$(k -n kube-flannel get daemonset kube-flannel-ds -o jsonpath='{.status.numberReady}')" = 2

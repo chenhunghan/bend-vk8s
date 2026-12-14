@@ -65,11 +65,16 @@ GitHub codeload by commit and the Go 1.26.10 toolchain. These inputs
 are outside the mirror. `host/multicall.bend` checks the
 source and Linux executable SHA-256. A first build needs Go 1.26.10
 or a Go 1.21+ launcher that can fetch it. Use Zig 0.14.1 or 0.17.1
-to [combine the six Kubernetes commands](ref/kube-multicall.md#one-executable-for-six-kubernetes-commands)
+to [combine the seven Kubernetes commands](ref/kube-multicall.md#one-executable-for-seven-kubernetes-commands)
 and build SQLite-only Kine. Verify each `Multi.shared_hash` with
 the corresponding toolchain and extract node.img and control-plane.img
-into the same directory to test the six entry points. The
-first Kine build fetches the pinned loft-sh/kine tarball and Go modules
+into the same directory to test the six installed paths. Run
+`tests/proxy_multicall.sh KUBERNETES_SOURCE.tgz` for the seventh entry
+and kubeadm fallback. On a fresh disposable ARM64 VM, run
+`tests/local_network_e2e.sh /path/to/vk8s NAME` before the NetworkPolicy
+checks to verify proxy replacement when the first worker joins.
+
+The first Kine build fetches the pinned loft-sh/kine tarball and Go modules
 listed in its go.mod and go.sum. Check the source, original executable
 and per-toolchain hashes in `src/guest/kine.bend` when changing the
 bundle. Record the exact Zig version for reproducibility.

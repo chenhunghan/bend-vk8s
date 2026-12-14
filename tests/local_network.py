@@ -2,6 +2,7 @@
 """Exercise the guest shell fragments with fake tools in a temporary directory."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -22,9 +23,9 @@ def executable(path, script):
     path.chmod(0o700)
 
 
-setup, expand = render("setup"), render("activate")
+setup, expand, proxy = render("setup"), render("activate"), render("proxy")
 with tempfile.TemporaryDirectory() as tmp:
-    base = Path(tmp)
+    base = Path(tmp).resolve()
     for folder in ("etc/cni/net.d", "etc/vk8s", "opt/cni/bin", "var/lib/vk8s-host",
                    "var/lib/vcluster/bin", "usr/sbin", "bin", "run/flannel"):
         (base / folder).mkdir(parents=True, exist_ok=True)
@@ -33,7 +34,7 @@ with tempfile.TemporaryDirectory() as tmp:
 case "$1" in
  hostname) echo solo ;;
  sleep) exit 0 ;;
- sed|grep|mv|seq|rm) exec "$@" ;;
+ ln|sed|grep|mv|seq|rm) exec "$@" ;;
  *) exit 92 ;;
 esac
 """)
@@ -53,6 +54,7 @@ case "$*" in
      echo stock >>calls
      [ "$FAIL" != stock ]
    fi ;;
+ "-n kube-system rollout status "*) echo proxy-ready >>calls; [ "$FAIL" != proxy-ready ] ;;
  "-n kube-flannel rollout status "*) echo rollout >>calls; [ "$FAIL" != rollout ] ;;
  *) exit 94 ;;
 esac
@@ -68,8 +70,9 @@ echo "nat $*" >>calls
     def run(script, nodes="solo=10.244.0.0/24;", ds="", fail="", success=True):
         calls = base / "calls"
         calls.write_text("")
-        for prefix in ("/bin/busybox", "/usr/sbin/", "/var/lib/", "/etc/", "/opt/", "/run/"):
-            script = script.replace(prefix, "." + prefix)
+        # Rewrite absolute guest paths once, including nested /assets paths.
+        script = re.sub(r"(?<![\w./-])/(?:assets/|bin/busybox|usr/sbin/|var/lib/|etc/|opt/|run/)",
+                        lambda m: str(base) + m[0], script)
         proc = subprocess.run(["sh", "-c", script], cwd=base, timeout=10,
                               env=dict(os.environ, NODES=nodes, DS=ds, FAIL=fail))
         assert (proc.returncode == 0) == success, (proc, calls.read_text())
@@ -109,3 +112,46 @@ echo "nat $*" >>calls
         conf.unlink()
         subnet.unlink()
     print("PASS first boot and restart keep the bridge through expansion, failure and retry")
+
+    executable(base / "var/lib/vcluster/bin/kubeadm", """
+case "$*" in
+ "init phase addon kube-proxy --config $PWD/var/lib/vcluster/kubeadm.yaml --kubeconfig $PWD/var/lib/vcluster/pki/super-admin.conf") ;;
+ *) exit 95 ;;
+esac
+mode=${VK8S_LOCAL_PROXY-stock}
+echo "proxy-$mode" >>calls
+[ "$FAIL" != "proxy-$mode" ]
+""")
+    tools = base / "assets/guest/usr/sbin"
+    libs = base / "assets/guest/usr/lib/aarch64-linux-gnu"
+    tools.mkdir(parents=True)
+    (libs / "xtables").mkdir(parents=True)
+    executable(tools / "xtables-nft-multi", "exit 97")
+    loader = libs / "ld-linux-aarch64.so.1"
+    proxy_marker = base / "run/vk8s-local-proxy"
+    assert run(proxy, nodes="") == ["proxy-stock", "stock"]
+    assert run(proxy, fail="defer") == ["defer", "proxy-stock", "stock"]
+    for version, fail, expected in (
+        ("missing-loader", "", ["proxy-stock"]),
+        ("v1.37.0", "", ["proxy-stock"]),
+        ("v1.36.6", "proxy-v1", ["proxy-v1", "proxy-stock"]),
+        ("v1.36.6", "proxy-ready", ["proxy-v1", "proxy-ready", "proxy-stock"]),
+        ("v1.36.6", "", ["proxy-v1", "proxy-ready"]),
+    ):
+        if version != "missing-loader":
+            executable(loader, "exit 96")
+        executable(base / "var/lib/vcluster/bin/kubelet", f'echo "Kubernetes {version}"')
+        assert run(proxy, fail=fail)[2:] == expected
+        if expected[-1] == "proxy-ready":
+            assert proxy_marker.is_file()
+            assert run(expand, fail="proxy-stock", success=False) == ["proxy-stock"]
+            assert run(expand, fail="proxy-ready", success=False) == ["proxy-stock", "proxy-ready"]
+            assert marker.is_file() and proxy_marker.is_file()
+            subnet.write_text("FLANNEL_SUBNET=10.244.0.1/24\n")
+            assert run(expand) == ["proxy-stock", "proxy-ready", "stock", "rollout"]
+            assert not marker.exists()
+        assert not proxy_marker.exists()
+        conf.unlink()
+        marker.unlink(missing_ok=True)
+        (base / "run/kube-proxy").unlink(missing_ok=True)
+    print("PASS proxy version and library fallback, rollout failure and worker retry")

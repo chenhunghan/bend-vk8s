@@ -15,6 +15,15 @@ def T.has(ss: +List<P.Step>, +needle: String) -> Bool:
     case Con{_, t}:
       T.has(t, needle)
 
+def T.direct(ss: +List<P.Step>) -> Bool:
+  match ss:
+    case Nil{}:
+      False{}
+    case Con{P.Run{_, ["init", "phase", "addon", "kube-proxy", _, _, _, _]}, _}:
+      True{}
+    case Con{_, t}:
+      T.direct(t)
+
 def T.checks() -> IO(Unit):
   do IO<Unit>:
     +c : P.Cfg = P.Plan.default_cfg("solo", 6443, False{})
@@ -22,6 +31,9 @@ def T.checks() -> IO(Unit):
     +local : +List<P.Step> = L.LocalNet.plan(True{}, steps)
     T.check("bridge replaces the stock apply in the VM boot plan", T.has(local, "05-vk8s.conflist") &&
       Bool.not(T.has(local, "apply -f /etc/vk8s/flannel.yaml")))
+    T.check("managed plan installs the shared proxy after choosing the bridge", T.has(local, "VK8S_LOCAL_PROXY=v1"))
+    T.check("managed plan does not pull the upstream image first", T.direct(steps) && Bool.not(T.direct(local)))
+    T.check("ordinary boot leaves kubeadm alone", Bool.not(T.has(L.LocalNet.plan(False{}, steps), "VK8S_LOCAL_PROXY")))
     T.check("CoreDNS still applied", T.has(local, "apply -f /etc/vk8s/coredns.yaml"))
     T.check("ordinary boot still applies Flannel", T.has(L.LocalNet.plan(False{}, steps), "apply -f /etc/vk8s/flannel.yaml"))
     T.check("non-admin kubeconfig left alone", Bool.not(L.LocalNet.apply(P.Plan.bin() ++ "/kubectl",
@@ -32,6 +44,8 @@ def T.checks() -> IO(Unit):
 
 def T.run(args: List<String>) -> IO(Unit):
   match args:
+    case [_, "proxy"]:
+      IO.print(L.LocalNet.setup_with(True{}))
     case [_, "setup"]:
       IO.print(L.LocalNet.setup())
     case [_, "activate"]:

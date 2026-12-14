@@ -190,10 +190,29 @@ def MC.node_overlay(node: Bool, cmd: String) -> IO(Unit):
     case False{}:
       IO.pure(Unit, Unit{})
 
+def MC.proxy_sources(shared: Bool, restore: Bool, +src: String) -> IO(Unit):
+  match shared restore:
+    case False{} _:
+      IO.pure(Unit, Unit{})
+    case True{} False{}:
+      do IO<Unit>:
+        +addon : String = src ++ "/cmd/kubeadm/app/phases/addons/proxy/"
+        _ : String <- MC.run("cp", [addon ++ "proxy.go", addon ++ "proxy.go.original"])
+        MC.verify(addon ++ "manifests.go", PX.Proxy.manifest_hash(), "kubeadm proxy template")
+        MC.verify(addon ++ "proxy.go", PX.Proxy.source_hash(), "kubeadm proxy installer")
+        body : String <- MC.run("cat", [addon ++ "proxy.go"])
+        manifest : String <- MC.run("cat", [addon ++ "manifests.go"])
+        MC.write(addon ++ "proxy.go", PX.Proxy.source(body, manifest))
+    case True{} True{}:
+      do IO<Unit>:
+        +path : String = src ++ "/cmd/kubeadm/app/phases/addons/proxy/proxy.go"
+        _ : String <- MC.run("mv", [path ++ ".original", path])
+        IO.pure(Unit, Unit{})
+
 def MC.command_sources(+node: Bool, +shared: Bool, +src: String, +cmd: String) -> IO(Unit):
   do IO<Unit>:
     _ : String <- MC.run("mkdir", [cmd])
-    MC.entries(M.Multi.entries(node, shared), 0, src, cmd)
+    MC.entries(M.Multi.build_entries(node, shared), 0, src, cmd)
     MC.write(cmd ++ "/main.go", M.Multi.launcher_for(node, shared))
     MC.node_overlay(node && Bool.not(shared), cmd)
 
@@ -206,9 +225,11 @@ def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +share
     MC.command_sources(node, shared, src, cmd)
     base : +List<String> <- MC.compiler(work)
     env : +List<String> = M.Multi.tool_env(base, arch, node)
+    MC.proxy_sources(shared, False{}, src)
     MC.control_sources(node && Bool.not(shared), False{}, src)
     _ : String <- MC.run("env", M.Multi.build(env, src, exe, node, shared))
     MC.control_sources(node && Bool.not(shared), True{}, src)
+    MC.proxy_sources(shared, True{}, src)
     _ : String <- MC.run("mv", [cmd, work ++ "/entry-" ++ M.Multi.role(node)])
     IO.pure(Unit, Unit{})
 
@@ -583,25 +604,15 @@ def MC.standalone(names: +List<String>, +arch: String, archive: String, +work: S
         MC.links(t, dir, name)
         MC.smoke(Bool.pick(+List<String>, String.eq(arch, "native"), Con{name, t}, []), dir)
 
-# Prepare the combined proxy candidate in a fresh source tree. No release
-# cache or guest role is changed by this source-only build.
+# Expose the guest build inputs for the native compatibility test.
 def MC.proxy_source(+dir: String, archive: String) -> IO(Unit):
   do IO<Unit>:
     _ : String <- MC.run("mkdir", [dir])
     MC.extract(False{}, dir, archive)
     +src : String = dir ++ "/kubernetes-" ++ M.Multi.commit()
-    +cmd : String = src ++ "/cmd/vk8s-multicall"
-    +addon : String = src ++ "/cmd/kubeadm/app/phases/addons/proxy/"
-    +names : +List<String> = List.append(&2, String, M.Multi.entries(True{}, True{}), ["kube-proxy"])
-    _ : String <- MC.run("mkdir", [cmd])
-    MC.entries(names, 0, src, cmd)
-    MC.write(cmd ++ "/main.go", M.Multi.dispatch(False{}, names))
-    MC.verify(addon ++ "manifests.go", PX.Proxy.manifest_hash(), "kubeadm proxy template")
-    MC.verify(addon ++ "proxy.go", PX.Proxy.source_hash(), "kubeadm proxy installer")
-    body : String <- MC.run("cat", [addon ++ "proxy.go"])
-    manifest : String <- MC.run("cat", [addon ++ "manifests.go"])
-    MC.write(addon ++ "proxy.go", PX.Proxy.source(body, manifest))
+    MC.command_sources(True{}, True{}, src, src ++ "/cmd/vk8s-multicall")
     MC.write(dir ++ "/ldflags", M.Multi.ldflags(True{}))
+    MC.proxy_sources(True{}, False{}, src)
     MC.control_sources(False{}, False{}, src)
 
 def MC.main(args: List<String>, +cwd: String) -> IO(Unit):

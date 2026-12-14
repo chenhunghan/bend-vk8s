@@ -14,6 +14,9 @@ restore uses the normal networking path. With a matching allocation,
 the guest installs a bridge, host-local IP allocation and port mapping
 on the control-plane VM. Only external traffic leaving eth0 gets the
 extra masquerade rule. CoreDNS, kube-proxy and kube-router stay active.
+On ARM64 the new combined guest can [run kube-proxy from the node disk](kube-multicall.md#shared-kube-proxy-on-arm64)
+using the imported sandbox image. It restores the upstream proxy image
+before activating Flannel for the first worker.
 
 The guest applies the Flannel objects with a selector that cannot
 match the required Linux affinity. This avoids starting the DaemonSet

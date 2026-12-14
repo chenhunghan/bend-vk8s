@@ -1,4 +1,5 @@
 import Base
+import ./local_proxy.bend as X
 import ./plan.bend as P
 
 # A managed VM with one local kubelet needs no inter-node routes.
@@ -21,9 +22,9 @@ def LocalNet.prefix() -> String:
 # Keep the DaemonSet object for upgrades and certificate rotation.
 # Reapplying the original manifest removes our selector. Never
 # suspend a previously active DaemonSet on a subsequent cold boot.
-def LocalNet.setup() -> String:
+def LocalNet.setup_with(+proxy: Bool) -> String:
   LocalNet.prefix()
-  ++ "stock() { k apply -f \"$manifest\"; exit $?; }\n"
+  ++ "stock() { " ++ X.LocalProxy.stock(proxy) ++ "k apply -f \"$manifest\"; exit $?; }\n"
   ++ "nodes=$(k get nodes -o 'jsonpath={range .items[*]}{.metadata.name}={.spec.podCIDR};{end}') || stock\n"
   ++ "[ \"$nodes\" = \"$(/bin/busybox hostname)=10.244.0.0/24;\" ] || stock\n"
   ++ "ds=$(k -n kube-flannel get daemonset kube-flannel-ds --ignore-not-found -o 'jsonpath={.metadata.name}={.spec.template.spec.nodeSelector.kubernetes\\.io/os}') || stock\n"
@@ -38,12 +39,18 @@ def LocalNet.setup() -> String:
   ++ "/usr/sbin/iptables -w -t nat -A POSTROUTING -s 10.244.0.0/24 ! -d 10.244.0.0/16 -o eth0 -j MASQUERADE || stock\n"
   ++ "echo local-pods-v1 > \"$marker\" || stock\n"
   ++ "/bin/busybox mv \"$conf.tmp\" \"$conf\" || exit 1\n"
+  ++ X.LocalProxy.start(proxy)
+
+def LocalNet.setup() -> String:
+  LocalNet.setup_with(False{})
 
 # PID 1 handles this through the same serialized request path as
 # certificate rotation. The marker remains on failure for safe retries.
 def LocalNet.activate() -> String:
   LocalNet.prefix()
-  ++ "[ -s \"$conf\" ] && k apply -f \"$manifest\" && "
+  ++ "[ -s \"$conf\" ] || exit 1\n"
+  ++ X.LocalProxy.expand()
+  ++ "k apply -f \"$manifest\" && "
   ++ "k -n kube-flannel rollout status daemonset/kube-flannel-ds --timeout=210s || exit 1\n"
   ++ "for i in $(/bin/busybox seq 1 30); do if [ -s /run/flannel/subnet.env ]; then /bin/busybox rm \"$marker\"; exit $?; fi; /bin/busybox sleep 1; done\nexit 1\n"
 
@@ -68,12 +75,55 @@ def LocalNet.step(s: P.Step) -> P.Step:
     case other:
       other
 
+# Defer only a matching kubeadm invocation with a later Flannel apply.
+# A custom plan missing either half keeps its original addon step.
+def LocalNet.has_apply(steps: +List<P.Step>) -> Bool:
+  match steps:
+    case Nil{}:
+      False{}
+    case Con{P.Run{prog, args}, t}:
+      LocalNet.apply(prog, args) || LocalNet.has_apply(t)
+    case Con{_, t}:
+      LocalNet.has_apply(t)
+
+def LocalNet.defer(s: P.Step, rest: +List<P.Step>) -> Bool:
+  match s:
+    case P.Run{prog, args}:
+      X.LocalProxy.matches(prog, args) && LocalNet.has_apply(rest)
+    case _:
+      False{}
+
+def LocalNet.bridge(s: P.Step) -> Bool:
+  match s:
+    case P.Run{prog, args}:
+      LocalNet.apply(prog, args)
+    case _:
+      False{}
+
+def LocalNet.emit(skip: Bool, install: Bool, s: P.Step, rest: +List<P.Step>) -> +List<P.Step>:
+  match skip install:
+    case True{} _:
+      rest
+    case False{} True{}:
+      Con{P.Plan.bb(["sh", "-c", LocalNet.setup_with(True{})]), rest}
+    case False{} False{}:
+      Con{LocalNet.step(s), rest}
+
+def LocalNet.pending(steps: +List<P.Step>, +proxy: Bool) -> +List<P.Step>:
+  match steps:
+    case Nil{}:
+      []
+    case Con{+h, +t}:
+      +skip = Bool.not(proxy) && LocalNet.defer(h, t)
+      +install = proxy && LocalNet.bridge(h)
+      LocalNet.emit(skip, install, h, LocalNet.pending(t, skip || (proxy && Bool.not(install))))
+
 def LocalNet.plan(enabled: Bool, steps: +List<P.Step>) -> +List<P.Step>:
-  match enabled steps:
-    case True{} Con{h, t}:
-      Con{LocalNet.step(h), LocalNet.plan(True{}, t)}
-    case _ other:
-      other
+  match enabled:
+    case True{}:
+      LocalNet.pending(steps, False{})
+    case False{}:
+      steps
 
 def LocalNet.request(classic: Bool, action: String, normal: +List<P.Step>) -> +List<P.Step>:
   match classic action:

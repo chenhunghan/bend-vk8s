@@ -206,9 +206,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "ccfcef42a5b772ed7ca6902ca456c35a7f14ca65d884446c6ccc8b6596852347",
+        "364b5c9c1112989fc2e6c087427030da2f3eee24db332a9131ce005fb32d90dd",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "769c2c1ca038b77abc23ff265fd5141971b70b99c3740fcd2a3081da761beb5c", ""))
+          "953972ecfbe0d633d71727c3bf1bab71f48eca6b23add93ab861b174fc9892fa", ""))
     case _ _:
       ""
 
@@ -228,6 +228,15 @@ def Multi.entries(node: Bool, shared: Bool) -> +List<String>:
       Multi.commands(node)
     case True{}:
       List.append(&2, String, Multi.commands(False{}), Multi.commands(True{}))
+
+# Only the six role commands are downloaded. The seventh entry is built
+# from the same verified source and invoked through the pod's bind mount.
+def Multi.build_entries(node: Bool, shared: Bool) -> +List<String>:
+  match shared:
+    case True{}:
+      List.append(&2, String, Multi.entries(node, True{}), ["kube-proxy"])
+    case False{}:
+      Multi.entries(node, False{})
 
 def Multi.standard_source(+name: String) -> String:
   Bool.pick(String, String.eq(name, "kube-apiserver"), "apiserver.go",
@@ -308,7 +317,7 @@ def Multi.dispatch(+worker: Bool, +names: +List<String>) -> String:
     ++ "default: os.Exit(64)\n}\n}\n"
 
 def Multi.launcher_for(+node: Bool, +shared: Bool) -> String:
-  Multi.dispatch(node && Bool.not(shared), Multi.entries(node, shared))
+  Multi.dispatch(node && Bool.not(shared), Multi.build_entries(node, shared))
 
 def Multi.launcher(node: Bool) -> String:
   Multi.launcher_for(node, False{})
