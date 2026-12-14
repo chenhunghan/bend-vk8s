@@ -22,3 +22,12 @@ def main() -> IO(Unit):
       S.Svc{"kubelet", "/bin/kubelet", [], "", 15, 1, 0n}]
     T.check("only running programs under the asset directory",
       String.eq(String.join(S.Sup.assets(svcs, "/bin"), "|"), "/bin/kine|/bin/kubelet"))
+    T.check("only add runtime tools for a running bundled containerd",
+      String.eq(String.join(S.Sup.assets.runtime(["/bin/kine", "/bin/containerd"], "/bin"), "|"),
+        "/bin/runc|/bin/containerd-shim-runc-v2|/bin/kine|/bin/containerd"))
+    T.check("no match on similar names or external paths",
+      String.eq(String.join(S.Sup.assets.runtime(["/bin/containerd-old", "/other/containerd"], "/bin"), "|"),
+        "/bin/containerd-old|/other/containerd"))
+    T.check("stopped containerd leaves no hints",
+      String.is_empty(String.join(S.Sup.assets.runtime(S.Sup.assets([
+        S.Svc{"containerd", "/bin/containerd", [], "", 0, 1, 200n}], "/bin"), "/bin"), "|")))

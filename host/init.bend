@@ -974,7 +974,8 @@ def Init.assets(due: Bool, +svcs: +List<S.Svc>) -> IO(Unit):
       IO.pure(Unit, Unit{})
     case True{}:
       do IO<Unit>:
-        IO.spawn(Unit, Init.assets.release(S.Sup.assets(svcs, P.Plan.bin())))
+        +paths : +List<String> = S.Sup.assets(svcs, P.Plan.bin())
+        IO.spawn(Unit, Init.assets.release(S.Sup.assets.runtime(paths, P.Plan.bin())))
         return Unit{}
 
 # PID 1's life after boot: every second reap, then restart what is due,

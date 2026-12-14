@@ -790,6 +790,32 @@ The daemon and client still run as separate processes. The client
 exits after each invocation. These disk figures do not establish a
 change in resident memory or CPU.
 
+### Releasing unused runtime pages after startup
+
+On VMs with the bundled containerd running, the one-time executable
+cache pass at supervisor tick 120 now also hints `runc` and
+`containerd-shim-runc-v2`. Containerd starts them outside the PID 1
+service list. The existing effect requires a regular file on a read-only
+mount and refuses final symlinks. Container nodes skip the pass.
+
+In two disposable ARM64 VMs, a BusyBox pod mounted the guest binary
+directory read-only. One shell repeatedly sampled file residency with
+`mincore` and a `PROT_NONE` mapping. Starting another shell with
+`kubectl exec` between samples can bring `runc` back into memory.
+
+| Start of sampling | runc KiB before → after pass | Shim KiB before → after pass |
+| --- | ---: | ---: |
+| 22 seconds after boot | 0 → 0 | 7,812 → 5,884 |
+| 118 seconds after boot | 11,232 → 0 | 7,812 → 6,396 |
+
+In the first run, `runc` had already dropped from 11,232 KiB to zero
+by 112 seconds. In the second run, the combined drop of 12,648 KiB
+occurred between 131.64 and 135.64 seconds. Both runs then started a
+new pod, resolved the API Service, reached it over HTTPS and served
+OpenAPI v2 and v3. Subsequent pod activity reloaded `runc`. These local
+guest checks measure file residency only. They do not establish a
+sustained reduction in host physical memory.
+
 ## Original multicall layout on ARM64
 
 The four Linux executables for kube-apiserver, kube-controller-manager,

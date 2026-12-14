@@ -243,3 +243,16 @@ def Sup.assets(svcs: +List<Svc>, +dir: String) -> +List<String>:
       Nil{}
     case Con{s, t}:
       Sup.asset.one(s, dir, Sup.assets(t, dir))
+
+# containerd launches these itself. runc exits after sandbox creation,
+# while the shims keep their mapped pages. Hint once with the daemons.
+def Sup.assets.with_runtime(active: Bool, paths: +List<String>, +dir: String) -> +List<String>:
+  match active:
+    case False{}:
+      paths
+    case True{}:
+      +runtime +shim = String.append(dir, "/runc") String.append(dir, "/containerd-shim-runc-v2")
+      Con{runtime, Con{shim, paths}}
+
+def Sup.assets.runtime(+paths: +List<String>, +dir: String) -> +List<String>:
+  Sup.assets.with_runtime(Sup.member(paths, dir ++ "/containerd"), paths, dir)

@@ -104,3 +104,8 @@ law supervise.assets.stopped:
   for +dir: String
   for +rest: +List<String>
   {S.Sup.asset.one(S.Svc{"", prog, [], "", 0, 0, 0n}, dir, rest) == rest : +List<String>}
+
+# Proposed: no running asset means no runtime cache hints.
+law supervise.assets.runtime.empty:
+  for +dir: String
+  {S.Sup.assets.runtime([], dir) == [] : +List<String>}

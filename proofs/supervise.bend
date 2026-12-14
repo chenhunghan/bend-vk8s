@@ -145,3 +145,6 @@ def L.supervise.assets.empty(dir):
 
 def L.supervise.assets.stopped(prog, dir, rest):
   {==}
+
+def L.supervise.assets.runtime.empty(dir):
+  {==}
