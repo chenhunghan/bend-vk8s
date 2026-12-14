@@ -30,12 +30,10 @@ schema=k8s.io/kube-openapi/pkg/handler3
 cp tests/openapi/*_test.go "${ks[0]}/vendor/$schema/"
 routes=github.com/emicklei/go-restful/v3
 cp tests/routes/*_test.go "${ks[0]}/vendor/$routes/"
-env -u GOWORK VK8S_V3="${ks[0]}/api/openapi-spec/v3" VK8S_SWAGGER="${ks[0]}/api/openapi-spec/swagger.json" VK8S_TEST_KINE="$work/store" go -C "${ks[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath -tags=selinux,notest,grpcnotrace -count=1 "$@" "$routes" "$schema" k8s.io/apiserver/pkg/storage/storagebackend/factory
-
-# Exercise the candidate V2 adapter separately after checking the pinned build.
-bend tests/openapi/v2/adapt.bend -o "$work/v2"
-"$work/v2" "${ks[0]}"
 v2=k8s.io/kube-openapi/pkg/handler
 cp tests/openapi/v2/routes/*_test.go "${ks[0]}/staging/src/k8s.io/apiserver/pkg/server/routes/"
 cp tests/openapi/v2/*_test.go "${ks[0]}/vendor/$v2/"
-env -u GOWORK VK8S_SWAGGER="${ks[0]}/api/openapi-spec/swagger.json" go -C "${ks[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath -tags=selinux,notest,grpcnotrace -count=1 "$@" "$v2" k8s.io/apiserver/pkg/server/routes
+env -u GOWORK VK8S_V3="${ks[0]}/api/openapi-spec/v3" VK8S_SWAGGER="${ks[0]}/api/openapi-spec/swagger.json" \
+  VK8S_TEST_KINE="$work/store" go -C "${ks[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath \
+  -tags=selinux,notest,grpcnotrace -count=1 "$@" "$routes" "$schema" "$v2" \
+  k8s.io/apiserver/pkg/server/routes k8s.io/apiserver/pkg/storage/storagebackend/factory

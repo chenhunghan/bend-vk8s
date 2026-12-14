@@ -66,6 +66,23 @@ func TestV2Wire(t *testing.T) {
 	wg.Wait()
 }
 
+func TestV2Retry(t *testing.T) {
+	// A temporary serialization failure must leave the source available.
+	s := new(spec.Swagger)
+	s.Extensions = spec.Extensions{"x-invalid": make(chan int)}
+	m := http.NewServeMux()
+	RegisterStaticV2(s, pathV2, m)
+	if got := getV2(m, "application/json", "").Code; got != http.StatusServiceUnavailable {
+		t.Fatalf("bad schema returned %d", got)
+	}
+	delete(s.Extensions, "x-invalid")
+	s.Swagger = "2.0"
+	w := getV2(m, "application/json", "")
+	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte(`"swagger":"2.0"`)) {
+		t.Fatalf("retry returned %d %q", w.Code, w.Body)
+	}
+}
+
 func TestV2Heap(t *testing.T) {
 	for _, compact := range []bool{false, true} {
 		var before, after runtime.MemStats

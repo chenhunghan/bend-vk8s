@@ -122,6 +122,14 @@ Review the vendored go-restful path expression hash, the line ranges
 in `Multi.routes` and all matcher call sites on version changes.
 Check that watches recover after Kine restarts in a test guest.
 
+The same storage tests exercise the [built-in OpenAPI v2 handler](ref/kube-multicall.md#built-in-openapi-v2-on-arm64).
+For a Kubernetes update, review the vendored handler and route hashes,
+the line ranges in `Multi.v2_handler` and `Multi.v2_routes`, and each
+caller of `InstallV2`. Confirm that only the immutable core delegate
+registers `/api/v1` and that no caller relies on its returned Swagger
+tree. Check that the CRD and aggregation controllers still update
+their schemas after discovery.
+
 The verified ARM64 control-plane image includes `vk8s-paired-v1`.
 Check that both listeners start under one PID in the controller manager
 log and that scheduler overrides start a separate scheduler. Repeat a

@@ -192,7 +192,7 @@ def Multi.queue_helper() -> String:
   "/pkg/scheduler/backend/queue/testing.go"
 
 def Multi.control_hash() -> String:
-  "b646ed2f3268aeeb4d49998a93f5e698bdaee729294ecefa5265e45201530fbd"
+  "1158d153c2b0bf0e0ab3eb2cc49fa4175f146b1850af597b960afe822963c190"
 
 def Multi.node_hash(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
@@ -206,9 +206,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "c40d4d401cde056012dd6370d139cc06e829dca1e9f197fad38b30d8622852bf",
+        "ccfcef42a5b772ed7ca6902ca456c35a7f14ca65d884446c6ccc8b6596852347",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "437a8e55eda64bdebe98414ab8e1cd07661617f27874056bb5f2acea48f09701", ""))
+          "769c2c1ca038b77abc23ff265fd5141971b70b99c3740fcd2a3081da761beb5c", ""))
     case _ _:
       ""
 

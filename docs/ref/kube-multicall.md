@@ -34,6 +34,7 @@ dispatch on Darwin. The Linux build has platform-specific dependencies.
 
 We also replaced just the Kubernetes executables in the previous
 local role disks using Zig 0.17.1 and repacked with 1 MiB XZ blocks.
+This first comparison predates the OpenAPI v2 change below.
 
 | Disk | Separate KiB | Shared KiB |
 | --- | ---: | ---: |
@@ -97,7 +98,7 @@ executable the XZ control-plane disk grew by 4 KiB to 27,868 KiB.
 All extracted files and links matched the inputs. This guest build
 has yet to boot in a VM.
 
-### Built-in OpenAPI v2 candidate
+## Built-in OpenAPI v2 on ARM64
 
 The local ARM64 macOS six-command build served a temporary, empty
 Kine store over a Unix socket. A Go heap profile after discovery
@@ -105,7 +106,9 @@ attributed about 15.5 MiB of live allocations to InstallV2. The
 temporary socket used a different path from the guest. The profile
 includes the ordinary storage clients and is only a diagnostic.
 
-The candidate in `Multi.v2_routes` and `Multi.v2_handler` lets the
+The ARM64 v1.36.6 builder applies `Multi.v2_routes` and `Multi.v2_handler`
+to both the six-command executable and the control-plane-only build.
+The worker-only build keeps the original files. The change lets the
 delegate serving `/api/v1` drop its Swagger tree after the first
 successful JSON serialization. The cache keeps the bytes and ETag.
 Protobuf still uses the upstream conversion of the cached JSON.
@@ -114,15 +117,29 @@ original update paths.
 
 On the Kubernetes v1.36.6 `api/openapi-spec/swagger.json` fixture,
 Go 1.26.10 retained 16,824 KiB with the original handler and 2,938 KiB
-with the candidate after a JSON request and two garbage collections.
+with the compact handler after a JSON request and two garbage collections.
 The test holds the mux live and checks the tree using a weak pointer.
 The 13.6 MiB difference measures one handler. It excludes the separate
 schema parsed by the aggregator and cannot predict whole-VM savings.
 
-`tests/storage.sh` exercises the candidate in the disposable source
-tree after testing the pinned build. Pass `-v -run '^TestV2'` to see
-the wire, retention and delegate checks. The production guest build
-still uses the existing hashes pending ARM64 builds and validation.
+`tests/storage.sh` runs the handler and delegate checks on the same
+source transformations used by the guest build. Pass `-v -run '^TestV2'`
+to see the wire, retry, retention and delegate checks. The tests passed
+with and without the Go race detector.
+
+The Bend builder matched direct Go builds byte for byte and restored
+all seven upstream files after each build. Both shared executables
+remained 147,587,337 bytes. The control-plane-only executable remained
+118,816,930 bytes. The new hashes are pinned in `Multi.shared_hash`
+and `Multi.control_hash`. Older Kubernetes releases and other
+architectures keep their existing packaging paths. A guest release
+is still required before plain installs receive these changes.
+
+Repacking the same local role inputs with the new Zig 0.17.1
+executable and 1 MiB XZ blocks added 4 KiB to the node disk
+(44,044 KiB). The control-plane disk stayed at 8,496 KiB. After
+extracting both images together, all six command paths matched the
+verified executable byte for byte.
 
 ## Fake client initialization in the separate control-plane build
 
