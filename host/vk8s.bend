@@ -17,6 +17,7 @@ import ../src/standalone/join.bend as JN
 import bend-kube-runtime@0.12.0.0/src/json.bend as J
 import ../src/guest/plan.bend as P
 import ./snapshot_open.bend as O
+import ./snapshot_probe.bend as SP
 import ../src/cli/ctr.bend as R
 import ../src/cli/backend.bend as B
 import ../src/guest/container.bend as CN
@@ -2211,11 +2212,15 @@ def Vk8s.solo.write(+dir: String, text: String) -> IO(Unit):
         ok : Bool <- Vk8s.share_put(dir ++ "/solo.tmp", dir ++ "/share", "", "vcluster.yaml", SCon{h, t})
         Vk8s.unless(ok, Vk8s.die("could not update the generated API server settings"))
 
+def Vk8s.solo.read(dir: String) -> IO(String):
+  do IO<String>:
+    r : BF.BinFile.Res(List<&2, U32>) <- BF.BinFile.read_all(dir ++ "/share/vcluster.yaml", 1024)
+    return Vk8s.read_text.of(r)
+
 def Vk8s.solo(+dir: String, initial: Bool, +enabled: Bool) -> IO(Bool):
   do IO<Bool>:
     +user : Bool <- Vk8s.fs.e(dir ++ "/vcluster.yaml")
-    r : BF.BinFile.Res(List<&2, U32>) <- BF.BinFile.read_all(dir ++ "/share/vcluster.yaml", 1024)
-    +current : String = Vk8s.read_text.of(r)
+    +current : String <- Vk8s.solo.read(dir)
     +replacement : String = C.Cli.solo.refresh(user, initial, enabled, current)
     Vk8s.solo.write(dir, replacement)
     return C.Cli.solo.managed(user, enabled, current, replacement)
@@ -4586,69 +4591,6 @@ def Vk8s.unz.ok(r: Result<&1, &1, U32 & String, U32 & U32>) -> Bool:
     case Fail{e}:
       False{}
 
-def Vk8s.gz_head.more(enough: Bool, +n: U32, +have: Nat, acc: List<&2, List<&2, U32>>,
-  again: U32 -> Nat -> List<&2, List<&2, U32>> -> IO(List<&2, List<&2, U32>>)) -> IO(List<&2, List<&2, U32>>):
-  match enough:
-    case True{}:
-      IO.pure(List<&2, List<&2, U32>>, acc)
-    case False{}:
-      again(n, have, acc)
-
-def Vk8s.gz_head.fed(o: Result<&1, &1, U32 & String, List<&2, U32>>, +n: U32, +have: Nat, +want: Nat, acc: List<&2, List<&2, U32>>,
-  again: U32 -> Nat -> List<&2, List<&2, U32>> -> IO(List<&2, List<&2, U32>>)) -> IO(List<&2, List<&2, U32>>):
-  match o:
-    case Fail{e}:
-      IO.pure(List<&2, List<&2, U32>>, acc)
-    case Done{+out}:
-      +h : Nat = Nat.add(have, List.length(&2, U32, out))
-      Vk8s.gz_head.more(Bool.not(Nat.is_gt(want, h)), n, h, Con{out, acc}, again)
-
-def Vk8s.gz_head.feed(empty: Bool, +bs: List<&2, U32>, +id: U32, +have: Nat, +want: Nat, acc: List<&2, List<&2, U32>>,
-  again: U32 -> Nat -> List<&2, List<&2, U32>> -> IO(List<&2, List<&2, U32>>)) -> IO(List<&2, List<&2, U32>>):
-  match empty:
-    case True{}:
-      IO.pure(List<&2, List<&2, U32>>, acc)
-    case False{}:
-      IO.bind(Result<&1, &1, U32 & String, List<&2, U32>>, List<&2, List<&2, U32>>, Z.Unz.feed(id, bs, 33554432),
-        o => Vk8s.gz_head.fed(o, U32.from_nat(List.length(&2, U32, bs)), have, want, acc, again))
-
-def Vk8s.gz_head.read(r: O.Open.R(List<&2, U32>), +id: U32, +have: Nat, +want: Nat, acc: List<&2, List<&2, U32>>,
-  again: U32 -> Nat -> List<&2, List<&2, U32>> -> IO(List<&2, List<&2, U32>>)) -> IO(List<&2, List<&2, U32>>):
-  match r:
-    case Fail{m}:
-      IO.pure(List<&2, List<&2, U32>>, acc)
-    case Done{+bs}:
-      Vk8s.gz_head.feed(List.is_empty(&2, U32, bs), bs, id, have, want, acc, again)
-
-# The decompressed chunks so far (the last first), 16 KiB of the file at a
-# time (O_NOFOLLOW, Open.range), until want bytes came out, the file ended
-# or the stream went bad. A 16 KiB chunk inflates to at most about 17 MB
-# (deflate's 1032:1), under the 32 MiB a feed allows.
-def Vk8s.gz_head.loop(fuel: Nat, +path: String, +id: U32, +at: U32, +have: Nat, +want: Nat, acc: List<&2, List<&2, U32>>) -> IO(List<&2, List<&2, U32>>):
-  match fuel:
-    case 0n:
-      IO.pure(List<&2, List<&2, U32>>, acc)
-    case 1n+k:
-      do IO<List<&2, List<&2, U32>>>:
-        r : O.Open.R(List<&2, U32>) <- O.Open.range(path, at, 16384)
-        Vk8s.gz_head.read(r, id, have, want, acc, n => h => a => Vk8s.gz_head.loop(k, path, id, (at + n : U32), h, want, a))
-
-def Vk8s.gz_head.opened(r: Result<&1, &1, U32 & String, U32>, +path: String, +want: Nat) -> IO(List<&2, U32>):
-  match r:
-    case Fail{e}:
-      IO.pure(List<&2, U32>, Nil{})
-    case Done{+id}:
-      do IO<List<&2, U32>>:
-        acc : List<&2, List<&2, U32>> <- Vk8s.gz_head.loop(4096n, path, id, 0, 0n, want, Nil{})
-        _ : Result<&1, &1, U32 & String, Unit> <- Z.Unz.close(id)
-        return List.take(&2, U32, List.concat(&2, U32, List.reverse(&2, List<&2, U32>, acc)), want)
-
-# The first want bytes of a gzip file's decompressed stream, fewer when it
-# is shorter or goes bad (what gzip -dc | head -c printed), through
-# bend-kube-runtime's Unz (zlib), no gzip process.
-def Vk8s.gz_head(+path: String, +want: Nat) -> IO(List<&2, U32>):
-  IO.bind(Result<&1, &1, U32 & String, U32>, List<&2, U32>, Z.Unz.open(Z.Unz.gzip()), r => Vk8s.gz_head.opened(r, path, want))
-
 def Vk8s.snapshot.abort(+stage: String, +msg: String) -> IO(Unit):
   do IO<Unit>:
     _ : Bool <- Vk8s.fs.rm_rf([stage])
@@ -4682,6 +4624,9 @@ def Vk8s.snapshot.tar(+path: String, +stage: String) -> IO(Bool):
 def Vk8s.snapshot(+name: String, +path: String) -> IO(Unit):
   do IO<Unit>:
     +dir : String <- Vk8s.exists(name)
+    user : Bool <- Vk8s.fs.e(dir ++ "/vcluster.yaml")
+    current : String <- Vk8s.solo.read(dir)
+    marker : String = C.Cli.solo.snapshot(user, current)
     synced : Bool <- Vk8s.request.n(60n, dir, "sync")
     Vk8s.unless(synced, Vk8s.die("vCluster " ++ name ++ " did not flush its disk within 30 s, so a snapshot could miss its last writes; "
       ++ "if it is paused, run vk8s resume " ++ name ++ " and try again"))
@@ -4691,7 +4636,7 @@ def Vk8s.snapshot(+name: String, +path: String) -> IO(Unit):
     disk : Bool <- Vk8s.and_then(Bool.not(String.is_empty(stage)), Vk8s.clone(dir ++ "/data.img", stage ++ "/data.img"))
     +env : Sh <- Vk8s.read(dir ++ "/cluster.env")
     copied : Bool <- Vk8s.and_then(Bool.and(disk, Bool.and(Vk8s.sh_ok.of(env), Bool.not(String.is_empty(Vk8s.raw.out(env))))),
-      Vk8s.ctr.write(stage ++ "/cluster.env", Vk8s.raw.out(env)))
+      Vk8s.ctr.write(stage ++ "/cluster.env", marker ++ Vk8s.raw.out(env)))
     Vk8s.say("Resuming vCluster " ++ name ++ "...")
     Vk8s.pause(name, "resume", "resumed")
     Vk8s.unless(copied, Vk8s.snapshot.abort(stage, "could not copy the data disk of " ++ name))
@@ -4795,6 +4740,10 @@ def Vk8s.restore_vm(+name: String, +path: String, +assets: String, +dir: String)
     wrote : Bool <- Vk8s.and_then(pw, Vk8s.fs.env(dir ++ "/cluster.env", Vk8s.env_file(name, guest, port, c, m, etcd, n) ++ C.Cli.gvisor.keep(grec) ++ X.Extras.keep(env0)))
     kept : Bool <- Vk8s.and_then(wrote, Vk8s.set_workers(dir, ws))
     Vk8s.unless(kept, Vk8s.die("could not set up " ++ dir))
+    arch : String <- Vk8s.arch()
+    +version : String = M.Manifest.version_for(arch)
+    eligible : Bool = C.Cli.solo.enabled(True{}, etcd, n, String.eq(assets, A.Assets.dir(home, version)), version)
+    Vk8s.solo.write(dir, C.Cli.solo.restore(R.Ctr.setting(env0, "SOLO_V1"), store, R.Ctr.setting(env0, "KUBERNETES"), eligible))
     Vk8s.boot_ws(name, guest, dir, assets, port, c, m, etcd, ws, "", False{})
     Vk8s.restore.nodes(False{}, name, dir, guest, ws)
     Vk8s.say("Successfully restored vCluster " ++ name ++ " from snapshot")
@@ -4932,8 +4881,8 @@ def Vk8s.restore(+name: String, +path: String) -> IO(Unit):
     _ : Bool <- Vk8s.fs.mkdir(home ++ "/.vk8s/clusters")
     +stage : String <- Vk8s.mktemp(8n, home ++ "/.vk8s/clusters/.restore.")
     Vk8s.unless(Bool.not(String.is_empty(stage)), Vk8s.die("could not make a staging directory beside " ++ dir))
-    +pre : List<&2, U32> <- Vk8s.gz_head(path, 1048576n)
-    Vk8s.restore.pick(O.Open.fmt(pre), name, path, assets, dir, stage)
+    fmt : O.Open.Fmt <- SP.Probe.format(path)
+    Vk8s.restore.pick(fmt, name, path, assets, dir, stage)
 
 # vcluster create connects afterwards (--connect, default true): the
 # context is added to the kubeconfig and becomes current.

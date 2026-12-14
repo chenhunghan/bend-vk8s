@@ -332,6 +332,7 @@ archive_common() {
   local l=$1 a=$2
   eq "$l: the archive has mode 600" "$(mode "$a")" 600
   check "$l: the archive is gzip" gzip -t "$a"
+  eq "$l: restore recognizes the compressed archive" "$("$prog" probe "$a")" open
   gzip -dc "$a" > "$work/$l.tar"
   eq "$l: Open.fmt_file finds the open format" "$("$prog" fmt "$work/$l.tar")" open
 }
@@ -422,6 +423,23 @@ printf 'NAME=a\n' > "$work/vm/cluster.env"
 printf 'disk' > "$work/vm/data.img"
 tar -cf "$work/vm.tar" -C "$work/vm" metadata.json cluster.env data.img
 eq "a VM snapshot (metadata.json first)" "$("$prog" fmt "$work/vm.tar")" vm
+# End the first probe between a PAX extension and the real header, or
+# inside the extension. Both need the longer prefix. Exercise large
+# octal fields without writing a multi-gigabyte file.
+python3 -I - "$work" <<'PYTAR'
+import gzip, sys, tarfile
+for n in (0, 3520, 5000):
+    entry = tarfile.TarInfo("metadata.json")
+    entry.mtime = 1797285505
+    entry.size = 2 ** 32
+    if n:
+        entry.pax_headers = {"comment": "x" * n}
+    with gzip.open(f"{sys.argv[1]}/probe-{n}.tgz", "wb") as stream:
+        stream.write(entry.tobuf(format=tarfile.PAX_FORMAT))
+PYTAR
+for n in 0 3520 5000; do
+  eq "VM header with $n bytes of PAX comment" "$("$prog" probe "$work/probe-$n.tgz")" vm
+done
 tar -cf "$work/other.tar" -C "$work/vm" data.img metadata.json
 eq "another first entry" "$("$prog" fmt "$work/other.tar" | cut -c1-36)" "bad: the snapshot's first entry is \""
 

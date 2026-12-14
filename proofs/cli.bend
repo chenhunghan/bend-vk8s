@@ -1084,3 +1084,9 @@ def L.cli.solo.larger(mem):
 
 def L.cli.local_pods.unmanaged(flags):
   {==}
+
+def L.cli.solo.snapshot_custom(current):
+  {==}
+
+def L.cli.solo.restore_legacy(store, version, enabled):
+  {==}

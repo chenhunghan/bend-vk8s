@@ -156,6 +156,30 @@ The successful test used both changes. The published v1.36.6-0c159773
 guest lacks the early publication step. These local runs establish
 compatibility for the tested operations only.
 
+### VM snapshot restore on ARM64, 2026-12-15
+
+The host marks VM snapshots when the cluster uses the generated
+single-server settings and has no user values file. On restore it
+regenerates those settings only for a matching v1.36.6 SQLite snapshot
+without workers on the pinned guest. Older snapshots have no marker
+and keep the previous restore behavior.
+
+A guarded restore stopped when the CLI reached about 1.7 GiB RSS.
+The tar decoder multiplied an octal accumulator by eight through one
+recursive call per unit. A Unix timestamp alone caused hundreds of
+millions of calls. On the same archive with the same short gzip reads,
+switching to native natural-number multiplication reduced peak RSS
+of the standalone format check from 1,721 MiB to 7 MiB. The probe also
+limits decompression per call and checks the first 4 KiB before
+falling back to the original 1 MiB prefix for long headers.
+
+With a locally built ARM64 guest, a fresh cluster completed snapshot,
+delete and restore. The restore command peaked at 16.7 MiB RSS, excluding
+the VM and services. The ConfigMap UID and generated settings matched
+the originals. CoreDNS and the shared proxy were ready, the API passed
+readiness and Flannel remained deferred. This compatibility test does
+not measure production idle footprint.
+
 For release validation, use a fresh disposable default cluster with
 the new guest. Run `tests/local_network_e2e.sh /path/to/vk8s NAME`
 to check DNS, Service access, pod identity and connectivity across

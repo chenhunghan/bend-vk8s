@@ -1395,3 +1395,14 @@ law cli.solo.larger:
 law cli.local_pods.unmanaged:
   for +flags: +List<String>
   {C.Cli.local_pods(False{}, flags) == flags : +List<String>}
+
+# Proposed: preserve only generated settings across a VM snapshot.
+law cli.solo.snapshot_custom:
+  for current: String
+  {C.Cli.solo.snapshot(True{}, current) == "" : String}
+
+law cli.solo.restore_legacy:
+  for store: String
+  for version: String
+  for enabled: Bool
+  {C.Cli.solo.restore("", store, version, enabled) == "" : String}

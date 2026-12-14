@@ -1,4 +1,5 @@
 import Base
+import ../host/snapshot_probe.bend as SP
 import ../src/standalone/snapshot.bend as S
 import ../src/guest/plan.bend as P
 import ../host/snapshot_open.bend as O
@@ -19,6 +20,8 @@ import ../host/snapshot_open.bend as O
 #       shell line each (the guest's command lines, src/guest/plan.bend)
 #   snapshot_open_build export etcd|kine EXPORT_DIR STAGE OUT
 #       Open.export: the archive of the guest's dump, gzip -3, mode 0600
+#   snapshot_open_build probe TAR.GZ
+#       Detect the format as vk8s restore does.
 #   snapshot_open_build fmt TAR
 #       Open.fmt_file: vm, open or bad: MESSAGE
 #   snapshot_open_build place TAR DIR
@@ -155,7 +158,7 @@ def T.pure() -> IO(Unit):
 
 def Main.usage() -> IO(Unit):
   do IO<Unit>:
-    IO.print_err("usage: snapshot_open_build [plan export|restore etcd|kine NAME | export etcd|kine EXPORT_DIR STAGE OUT | fmt TAR | place TAR DIR]")
+    IO.print_err("usage: snapshot_open_build [plan export|restore etcd|kine NAME | export etcd|kine EXPORT_DIR STAGE OUT | fmt TAR | probe TAR.GZ | place TAR DIR]")
     IO.exit(2)
 
 def Main.fail(+m: String) -> IO(Unit):
@@ -258,6 +261,10 @@ def Main.run(args: +List<String>) -> IO(Unit):
   match args:
     case Nil{}:
       T.pure()
+    case Con{"probe", Con{t, Nil{}}}:
+      do IO<Unit>:
+        f : O.Open.Fmt <- SP.Probe.format(t)
+        IO.print(T.fmt(f))
     case Con{+m, rest}:
       Main.mode(String.eq(m, "plan"), String.eq(m, "export"), String.eq(m, "place"), String.eq(m, "fmt"), rest)
 

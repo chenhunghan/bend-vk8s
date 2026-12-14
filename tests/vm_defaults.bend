@@ -46,6 +46,17 @@ def main() -> IO(Unit):
     +enabled : Bool = C.Cli.solo.enabled(True{}, False{}, 0, True{}, version)
     +solo : String = C.Cli.solo.refresh(False{}, True{}, enabled, base)
     T.check("pinned standalone arguments through the guest parser", T.solo(Config.Config.parse(solo)))
+    T.check("snapshot marks the generated file only",
+      String.eq(C.Cli.solo.snapshot(False{}, solo), "SOLO_V1=1\n") &&
+      String.is_empty(C.Cli.solo.snapshot(False{}, base)) && String.is_empty(C.Cli.solo.snapshot(True{}, solo)) &&
+      String.is_empty(C.Cli.solo.snapshot(False{}, solo ++ "# edited")))
+    T.check("restore rebuilds compatible generated settings",
+      String.eq(C.Cli.solo.restore("1", "sqlite", "v1.36.6", enabled), solo))
+    T.check("restore leaves legacy, mismatched and ineligible snapshots alone",
+      String.is_empty(C.Cli.solo.restore("", "sqlite", "v1.36.6", enabled)) &&
+      String.is_empty(C.Cli.solo.restore("1", "etcd", "v1.36.6", enabled)) &&
+      String.is_empty(C.Cli.solo.restore("1", "sqlite", "v1.35.0", enabled)) &&
+      String.is_empty(C.Cli.solo.restore("1", "sqlite", "v1.36.6", False{})))
     T.check("unchanged generated file needs no write", String.is_empty(C.Cli.solo.refresh(False{}, True{}, enabled, solo)))
     T.check("other releases restore compatible arguments", String.eq(C.Cli.solo.refresh(False{}, False{}, False{}, solo), base))
     T.check("an explicit copy of generated settings stays untouched", String.is_empty(C.Cli.solo.refresh(True{}, True{}, enabled, base)))

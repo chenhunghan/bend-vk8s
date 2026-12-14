@@ -221,13 +221,10 @@ def Snap.Oct.add(o: Snap.Oct, n: Nat) -> Nat:
     case O7{}:
       7n+n
 
-# 8 * n.
+# Nat.mul compiles to native multiplication. Recursing once per unit
+# of n here made tar timestamps and large file sizes exhaust the stack.
 def Snap.n8(n: Nat) -> Nat:
-  match n:
-    case 0n:
-      0n
-    case 1n+p:
-      8n+Snap.n8(p)
+  Nat.mul(n, 8n)
 
 # The value of little-endian octal digits.
 def Snap.Oct.val(ds: List<&2, Snap.Oct>) -> Nat:

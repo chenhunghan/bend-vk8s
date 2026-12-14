@@ -15,7 +15,13 @@ vk8s create NAME2 --restore PATH               # the same restore
 
 PATH is a file path or a `file://` URL. Without `--format`, or with
 `--format vm`, the snapshot is the VM-level archive (pause, disk copy,
-resume). `--format open`:
+resume). If the VM uses shared image layers, keep the corresponding
+`~/.vk8s/layers` store available when restoring. The VM archive records
+references to those layers and omits the layer contents. In an empty
+home a restore can reach API readiness while pods such as CoreDNS fail
+to mount their filesystems.
+
+`--format open`:
 
 - refuses a classic-mode cluster (`--host-kubeconfig`); use `--format vm`
   for it (D4);

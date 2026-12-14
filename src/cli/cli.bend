@@ -588,6 +588,18 @@ def Cli.solo.managed(user: Bool, enabled: Bool, current: String, replacement: St
     case _ _ _:
       False{}
 
+# Archive only the fact that vk8s generated the settings. Reconstruct
+# them locally for a matching target, never copy YAML from an archive.
+def Cli.solo.snapshot(user: Bool, current: String) -> String:
+  Bool.pick(String, Cli.solo.managed(user, True{}, current, ""), "SOLO_V1=1\n", "")
+
+def Cli.solo.restore(marker: String, store: String, version: String, enabled: Bool) -> String:
+  match marker store version enabled:
+    case "1" "sqlite" "v1.36.6" True{}:
+      Cli.solo.values()
+    case _ _ _ _:
+      ""
+
 def Cli.solo.go_limit(managed: Bool, cpus: U32, mem: U32) -> String:
   match managed cpus mem:
     case True{} 2 2048:

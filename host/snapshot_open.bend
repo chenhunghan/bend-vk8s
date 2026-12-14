@@ -452,7 +452,7 @@ def Open.fmt.sized(short: Bool, +pre: List<&2, U32>) -> Open.Fmt:
       Open.fmt.first(S.Snap.Tar.heads(1n, pre), List.take(&2, U32, pre, 512n))
 
 # The format of a snapshot from a prefix of its tar stream (after gunzip;
-# host/vk8s.bend reads 1 MiB): the first record's name, read with the
+# snapshot_probe.bend reads up to 1 MiB): the first record's name, read with the
 # proven decoder (PAX and GNU names included). An etcd database does not
 # fit the prefix; then the first header alone decides. An archive with no
 # entry is a key/value archive with no keys (D2, getSnapshotArchiveKind).
