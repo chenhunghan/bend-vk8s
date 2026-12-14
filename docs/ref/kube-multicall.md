@@ -4,6 +4,29 @@ New ARM64 v1.36.6 guest builds use this layout by default. Existing
 vk8s binaries still download the published role disks. The [live measurements](production-footprint.md)
 use those downloads.
 
+## NetworkPolicy controller on ARM64
+
+The v1.36.6 ARM64 builder recognizes the stripped kube-router v2.12.0
+binary by SHA-256. It leaves other inputs, including symlinks, alone.
+Bend verifies the upstream archive and command source before adapting
+`pkg/cmd/kube-router.go` in a private build directory. Go 1.27.5 builds
+the Linux executable. The packer checks its digest on every use, including
+cache hits. See [the pins and line selections](../../src/guest/firewall.bend).
+
+vk8s already disables routing, service proxying, load balancing and CNI
+in kube-router. The adapted command rejects configurations that request
+those features. Cleanup covers only NetworkPolicy rules. The controller
+still looks up the local node directly and watches Pods, Namespaces
+and NetworkPolicies. It drops the unused Node, Service and EndpointSlice
+watches. The upstream controller packages stay unchanged.
+
+Replacing just kube-router in the 7012966 candidate reduced its executable
+from 71,821,760 to 30,867,616 bytes. The XZ node disk went from 42,252 to
+36,716 KiB (13.1% smaller). The three default SquashFS disks together
+occupy 73,160 KiB. These are unpublished image sizes. A fresh single-node
+ARM64 boot passed `tests/netpol_e2e.sh`, including deny-all, selective
+allow and Service traffic. This test measures neither CPU nor memory.
+
 ## ARM64 release candidate at 7012966
 
 The locally staged v1.36.6-e0c05fea guest uses the paired controller

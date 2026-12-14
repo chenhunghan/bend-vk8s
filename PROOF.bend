@@ -77,3 +77,4 @@ import ./proofs/controllers.bend as Proofs_controllers
 import ./proofs/cni.bend as Proofs_cni
 import ./proofs/containerd.bend as Proofs_containerd
 import ./proofs/kine.bend as Proofs_kine
+import ./proofs/firewall.bend as Proofs_firewall

@@ -59,6 +59,9 @@ points and adds dispatch by executable name.
 | kube-router | v2.12.0 | Apache-2.0 | https://github.com/cloudnativelabs/kube-router |
 | gVisor (runsc, containerd-shim-runsc-v1; the `gvisor` set) | release-20261109.0 | Apache-2.0 | https://github.com/google/gvisor |
 
+On ARM64 v1.36.6, vk8s [modifies kube-router's command](docs/ref/kube-multicall.md#networkpolicy-controller-on-arm64)
+in `pkg/cmd/kube-router.go` to run only its NetworkPolicy controller.
+
 ## Container images (the `images` set, when an asset build has it)
 
 | Image | License | Source |

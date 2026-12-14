@@ -76,3 +76,4 @@ import ./laws/controllers.bend as Laws_controllers
 import ./laws/cni.bend as Laws_cni
 import ./laws/containerd.bend as Laws_containerd
 import ./laws/kine.bend as Laws_kine
+import ./laws/firewall.bend as Laws_firewall

@@ -24,6 +24,10 @@ Larger Zstd blocks for five of the 28 system layers saved 2,052 KiB.
 An earlier change capped read-ahead on read-only disks and reduced host memory by
 142 MiB in one comparison. Existing assets and layers stay unchanged.
 
+A subsequent [NetworkPolicy build](ref/kube-multicall.md#networkpolicy-controller-on-arm64)
+saved another 5,536 KiB on the ARM64 node disk and passed a single-node
+policy test. The three unpublished disks total 73,160 KiB.
+
 The [staged ARM64 release at 7012966](ref/kube-multicall.md#arm64-release-candidate-at-7012966)
 reduces the three default SquashFS disks from 183,816 to 78,696 KiB.
 A macOS test upgraded from the published guest and back at Kubernetes

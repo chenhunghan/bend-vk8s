@@ -1,0 +1,65 @@
+import Base
+
+# Only the stripped ARM64 kube-router v2.12.0 from fetch-assets.sh.
+# Preserve custom binaries and every guest outside the multicall catalog.
+def Firewall.known(digest: String) -> Bool:
+  String.starts_with(digest, "819392fc4ad4574ce7239a57756a97473df282f78562f2615f19b2a1ef0a7b41 ")
+
+def Firewall.commit() -> String:
+  "6e325beb97be4c653d9a79b04c45c02ed44d84d9"
+
+def Firewall.archive() -> String:
+  "4f2dc17552eb95e16d9ce00f64f2db4d88e78874e20f763e0989432f26565567"
+
+def Firewall.command() -> String:
+  "e016580249965a7f5d3482059c56bb22704d3e5847a86c781ccb701009710c3b"
+
+def Firewall.output() -> String:
+  "7b067ea5d9254ce309cd7175a7f53cdd8f7e06130072d7223c930951845ac5ab"
+
+def Firewall.go() -> String:
+  "go1.27.5"
+
+def Firewall.build(env: +List<String>, src: String, exe: String) -> +List<String>:
+  +x : String = " -X github.com/cloudnativelabs/kube-router/v2/pkg/version."
+  List.append(&2, String, env, ["GOOS=linux", "GOARCH=arm64", "CGO_ENABLED=0",
+    "go", "-C", src, "build", "-p", "1", "-mod=readonly", "-buildvcs=false", "-trimpath",
+    "-ldflags=-s -w" ++ x ++ "Version=v2.12.0" ++ x ++ "BuildDate=2026-11-02T01:03:46Z",
+    "-o", exe, "./cmd/kube-router"])
+
+# The source hash fixes the line numbers in pkg/cmd/kube-router.go.
+# No controller implementation is changed. Remove the other controllers'
+# imports, cleanup, startup and EndpointSlice index. Keep only the three
+# caches in netpol.Informers. GetNodeObject still fetches the local node.
+def Firewall.omit(+n: U32) -> Bool:
+  U32.is_eq(n, 13) || U32.is_eq(n, 15) || U32.is_eq(n, 16) || U32.is_eq(n, 18)
+    || U32.is_eq(n, 49) || U32.is_eq(n, 50) || U32.is_eq(n, 52)
+    || U32.is_eq(n, 57) || U32.is_eq(n, 58) || U32.is_eq(n, 60)
+    || (U32.is_ge(n, 116) && U32.is_le(n, 121))
+    || U32.is_eq(n, 131) || U32.is_eq(n, 132)
+    || U32.is_eq(n, 157) || U32.is_eq(n, 158) || U32.is_eq(n, 160)
+    || (U32.is_ge(n, 165) && U32.is_le(n, 172))
+    || (U32.is_ge(n, 237) && U32.is_le(n, 273))
+    || (U32.is_ge(n, 301) && U32.is_le(n, 311))
+
+def Firewall.line(n: U32, original: String) -> String:
+  match n:
+    case 107:
+      "// CleanupConfigAndExit cleans the network policy controller's rules."
+    case 130:
+      "\tif !kr.Config.RunFirewall || kr.Config.RunRouter || kr.Config.RunServiceProxy || kr.Config.RunLoadBalancer || kr.Config.EnableCNI {\n"
+        ++ "\t\treturn errors.New(\"vk8s kube-router supports only the network policy controller\")"
+    case _:
+      original
+
+def Firewall.lines(xs: +List<String>, +n: U32) -> +List<String>:
+  match xs:
+    case Nil{}:
+      []
+    case Con{h, t}:
+      +rest = Firewall.lines(t, (n + 1 : U32))
+      Bool.pick(+List<String>, Firewall.omit(n), rest, Con{Firewall.line(n, h), rest})
+
+def Firewall.adapt(body: String) -> String:
+  "// Modified by vk8s for network policy only. See src/guest/firewall.bend.\n"
+    ++ String.join(Firewall.lines(String.lines(body), 1), "\n")

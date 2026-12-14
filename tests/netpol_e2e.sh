@@ -72,8 +72,6 @@ running() { [ "$(k -n "$ns" get pod "$1" -o 'jsonpath={.status.phase}' 2>/dev/nu
 ip=""
 # get FROM URL: FROM fetches the page
 get() { k -n "$ns" exec "$1" -- wget -q -T 3 -O - "$2" 2>/dev/null | grep -q vk8s-netpol-ok; }
-# the four paths, as "FROM URL" (ip is known once the server runs)
-paths() { printf '%s\n' "client http://$ip:8080/" "client http://web/" "local http://$ip:8080/" "other http://$ip:8080/"; }
 path_name() { case "$1 $2" in "client http://web/") echo "client to the Service (DNAT on $cli_node)" ;;
   client*) echo "client to the pod IP ($cli_node to $srv_node)" ;;
   local*) echo "local to the pod IP (on $srv_node)" ;;
@@ -178,7 +176,8 @@ t "the probe runs on $srv_node" until_ok 300 running probe-srv
 [ "$cli_node" = "$srv_node" ] || t "the probe runs on $cli_node" until_ok 300 running probe-cli
 ip=$(k -n "$ns" get pod web -o 'jsonpath={.status.podIP}')
 echo "netpol: server at $ip"
-mapfile -t all < <(paths)
+# The four paths as "FROM URL" pairs, also supported by macOS Bash 3.
+all=("client http://$ip:8080/" "client http://web/" "local http://$ip:8080/" "other http://$ip:8080/")
 
 # 1. no policy: every path gets through (the startup gate is open once
 #    kube-router synced)

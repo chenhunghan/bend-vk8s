@@ -1,4 +1,5 @@
 import Base
+import ../src/guest/firewall.bend as F
 import ../src/guest/containerd.bend as D
 import ../src/guest/cni.bend as C
 import ../src/guest/kine.bend as K
@@ -117,14 +118,17 @@ def MC.extract(done: Bool, +work: String, +archive: String) -> IO(Unit):
         _ : String <- MC.run("tar", ["-xzf", archive, "-C", work])
         IO.pure(Unit, Unit{})
 
-def MC.compiler(work: String) -> IO(+List<String>):
+def MC.compiler.for(+compiler: String, work: String) -> IO(+List<String>):
   do IO<+List<String>>:
     path : String <- IO.try(String, IO.get_env("PATH"))
-    goroot : String <- MC.run("env", ["GOENV=off", "GOWORK=off", "GOTOOLCHAIN=" ++ M.Multi.go(), "go", "env", "GOROOT"])
+    goroot : String <- MC.run("env", ["GOENV=off", "GOWORK=off", "GOTOOLCHAIN=" ++ compiler, "go", "env", "GOROOT"])
     +env : +List<String> = M.Multi.base_env(work, String.trim(goroot), path)
     +ver : String <- MC.run("env", List.append(&2, String, env, ["go", "version"]))
-    MC.check(String.starts_with(ver, "go version " ++ M.Multi.go() ++ " "), "unexpected compiler " ++ ver)
+    MC.check(String.starts_with(ver, "go version " ++ compiler ++ " "), "unexpected compiler " ++ ver)
     return env
+
+def MC.compiler(work: String) -> IO(+List<String>):
+  MC.compiler.for(M.Multi.go(), work)
 
 def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +exe: String) -> IO(Unit):
   do IO<Unit>:
@@ -197,7 +201,7 @@ def MC.all(names: +List<String>, +root: String) -> IO(Bool):
         rest : Bool <- MC.all(t, root)
         return ok && rest
 
-def MC.kine.adapt(+path: String, hash: String, adapt: String -> String) -> IO(Unit):
+def MC.adapt(+path: String, hash: String, adapt: String -> String) -> IO(Unit):
   do IO<Unit>:
     MC.verify(path, hash, path)
     body : String <- MC.run("cat", [path])
@@ -210,11 +214,11 @@ def MC.kine.source(+work: String, +archive: String) -> IO(Unit):
     MC.verify(archive, K.Kine.source_hash(), archive)
     _ : String <- MC.run("tar", ["-xzf", archive, "-C", work])
     MC.write(src ++ "/pkg/endpoint/init.go", K.Kine.registration())
-    MC.kine.adapt(src ++ "/pkg/drivers/generic/generic.go", K.Kine.generic_hash(), K.Kine.generic)
-    MC.kine.adapt(src ++ "/pkg/drivers/sqlite/sqlite.go", K.Kine.sqlite_hash(), K.Kine.sqlite)
-    MC.kine.adapt(src ++ "/pkg/server/watch.go", K.Kine.watch_hash(), K.Kine.watch)
-    MC.kine.adapt(src ++ "/pkg/broadcaster/broadcaster.go", K.Kine.broadcaster_hash(), K.Kine.broadcaster)
-    MC.kine.adapt(src ++ "/pkg/logstructured/sqllog/sql.go", K.Kine.sqllog_hash(), K.Kine.sqllog)
+    MC.adapt(src ++ "/pkg/drivers/generic/generic.go", K.Kine.generic_hash(), K.Kine.generic)
+    MC.adapt(src ++ "/pkg/drivers/sqlite/sqlite.go", K.Kine.sqlite_hash(), K.Kine.sqlite)
+    MC.adapt(src ++ "/pkg/server/watch.go", K.Kine.watch_hash(), K.Kine.watch)
+    MC.adapt(src ++ "/pkg/broadcaster/broadcaster.go", K.Kine.broadcaster_hash(), K.Kine.broadcaster)
+    MC.adapt(src ++ "/pkg/logstructured/sqllog/sql.go", K.Kine.sqllog_hash(), K.Kine.sqllog)
 
 def MC.kine.unpack(+work: String, archive: String) -> IO(Unit):
   do IO<Unit>:
@@ -232,27 +236,46 @@ def MC.kine.build(+work: String, exe: String) -> IO(Unit):
     _ : String <- MC.run("env", K.Kine.build(env, src, exe))
     IO.pure(Unit, Unit{})
 
-def MC.kine.prepare(hit: Bool, +work: String, +bin: String, hash: String) -> IO(Unit):
+def MC.firewall.source(+work: String, +archive: String) -> IO(Unit):
+  do IO<Unit>:
+    MC.verify(archive, F.Firewall.archive(), archive)
+    _ : String <- MC.run("tar", ["-xzf", archive, "-C", work])
+    +src : String = work ++ "/kube-router-" ++ F.Firewall.commit()
+    MC.adapt(src ++ "/pkg/cmd/kube-router.go", F.Firewall.command(), F.Firewall.adapt)
+
+def MC.firewall.build(+work: String, exe: String) -> IO(Unit):
+  do IO<Unit>:
+    +archive : String = work ++ "/kube-router.tgz"
+    +src : String = work ++ "/kube-router-" ++ F.Firewall.commit()
+    _ : String <- MC.run("curl", ["-fsSL", "--retry", "3", "-o", archive,
+      "https://codeload.github.com/cloudnativelabs/kube-router/tar.gz/" ++ F.Firewall.commit()])
+    MC.firewall.source(work, archive)
+    env : +List<String> <- MC.compiler.for(F.Firewall.go(), work)
+    _ : String <- MC.run("env", F.Firewall.build(env, src, exe))
+    IO.pure(Unit, Unit{})
+
+# Single-command replacements verify the staged executable on both paths.
+def MC.single.prepare(hit: Bool, +work: String, +bin: String, hash: String, +name: String, dir: String, build: @+dir0:String -> String -> IO(Unit)) -> IO(Unit):
   match hit:
     case True{}:
-      MC.stage(["kine"], bin, work ++ "/bin/control-plane", hash)
+      MC.stage([name], bin, dir, hash)
     case False{}:
       do IO<Unit>:
-        +exe : String = work ++ "/kine.exe"
-        MC.kine.build(work, exe)
-        MC.stage(["kine"], exe, work ++ "/bin/control-plane", hash)
+        +exe : String = work ++ "/" ++ name ++ ".exe"
+        build(work, exe)
+        MC.stage([name], exe, dir, hash)
         _ : String <- MC.run("mv", [exe, bin])
         IO.pure(Unit, Unit{})
 
-def MC.kine.known(known: Bool, cache: String, work: String, +hash: String) -> IO(Unit):
+def MC.single(known: Bool, cache: String, +work: String, +hash: String, +name: String, role: String, build: @+dir0:String -> String -> IO(Unit)) -> IO(Unit):
   match known:
     case False{}:
       IO.pure(Unit, Unit{})
     case True{}:
       do IO<Unit>:
-        +bin : String = cache ++ "/kine-arm64-" ++ hash
+        +bin : String = cache ++ "/" ++ name ++ "-arm64-" ++ hash
         hit : Bool <- MC.exists(bin)
-        MC.kine.prepare(hit, work, bin, hash)
+        MC.single.prepare(hit, work, bin, hash, name, work ++ "/bin/" ++ role, build)
 
 def MC.kine(ready: Bool, input: String, cache: String, work: String, hash: String) -> IO(Unit):
   match ready:
@@ -261,7 +284,17 @@ def MC.kine(ready: Bool, input: String, cache: String, work: String, hash: Strin
     case True{}:
       do IO<Unit>:
         original : String <- MC.hash(input)
-        MC.kine.known(String.starts_with(original, K.Kine.input() ++ " "), cache, work, hash)
+        MC.single(String.starts_with(original, K.Kine.input() ++ " "), cache, work, hash, "kine", "control-plane", MC.kine.build)
+
+def MC.firewall(ready: Bool, +input: String, cache: String, work: String) -> IO(Unit):
+  match ready:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
+      do IO<Unit>:
+        links : String <- MC.run("find", [input, "-type", "l", "-print"])
+        original : String <- MC.hash(input)
+        MC.single(String.is_empty(links) && F.Firewall.known(original), cache, work, F.Firewall.output(), "kube-router", "node", MC.firewall.build)
 
 def MC.pinned(skip: Bool, node: Bool, cache: String, work: String, +hash: String) -> IO(Unit):
   match skip:
@@ -434,6 +467,9 @@ def MC.guest(ok: Bool, +inputs: String, +cache: String, +work: String) -> IO(Uni
         node : Bool <- MC.all(M.Multi.commands(True{}), inputs)
         +worker : String = M.Multi.node_hash(zig)
         MC.pinned(Bool.not(node) || String.is_empty(worker), True{}, cache, work, worker)
+        +router : String = inputs ++ "/kube-router"
+        firewall : Bool <- MC.exists(router)
+        MC.firewall(firewall, router, cache, work)
         cni : Bool <- MC.all(C.Cni.commands(), inputs ++ "/cni/bin")
         runtime : Bool <- MC.all(D.Containerd.commands(), inputs)
         +hash : String = D.Containerd.output(zig)
@@ -475,12 +511,17 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
   match args:
     case [p, "guest", version, arch, inputs, cache, work]:
       MC.guest(M.Multi.supported(version, arch), M.Multi.path(cwd, inputs), M.Multi.path(cwd, cache), M.Multi.path(cwd, work))
+    case [p, "firewall-source", archive, work]:
+      do IO<Unit>:
+        +dir : String = M.Multi.path(cwd, work)
+        _ : String <- MC.run("mkdir", [dir])
+        MC.firewall.source(dir, M.Multi.path(cwd, archive))
     case [p, "kine-source", archive, work]:
       MC.kine.unpack(M.Multi.path(cwd, work), M.Multi.path(cwd, archive))
     case [p, "build", arch, archive, work]:
       MC.standalone(M.Multi.commands(False{}), arch, M.Multi.path(cwd, archive), M.Multi.path(cwd, work))
     case _:
-      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | kine-source ARCHIVE WORK")
+      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | kine-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
 
 def main() -> IO(Unit):
   do IO<Unit>:

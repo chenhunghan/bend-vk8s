@@ -71,6 +71,14 @@ listed in its go.mod and go.sum. Check the source, original executable
 and per-toolchain hashes in `src/guest/kine.bend` when changing the
 bundle. Record the exact Zig version for reproducibility.
 
+For the stripped ARM64 kube-router v2.12.0 input, the builder fetches
+the pinned codeload archive and Go modules and selects Go 1.27.5.
+Review the hashes and line numbers in `src/guest/firewall.bend` together
+when upgrading. Run `python3 tests/firewall.py BUILDER ARCHIVE ORIGINAL BUILT`
+with the compiled `host/multicall.bend`, source tarball, stripped input
+and resulting executable. Run `tests/netpol_e2e.sh` against a fresh guest.
+See the [controller scope](ref/kube-multicall.md#networkpolicy-controller-on-arm64).
+
 The same ARM64 builds also fetch the pinned CNI plugins source from
 GitHub codeload for the matching stripped v1.9.1 binaries. On updates,
 review the source revision, file list, original hashes and combined
