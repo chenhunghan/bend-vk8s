@@ -1,7 +1,7 @@
 import Base
 import ./multicall.bend as M
 
-# The exact v1.9.1 bundle from fetch-assets.sh after llvm-strip.
+# The exact v1.9.1 bundle from fetch-assets.sh.
 # Only this set can be replaced as a unit. Names determine argv[0].
 def Cni.commands() -> +List<String>:
   ["bridge", "host-local", "loopback", "portmap"]
@@ -18,6 +18,26 @@ def Cni.input(name: String) -> String:
       "d984cfd1a42483e230f57cd74c62db33204f042fa6eabfdd611c6f08496a4bf9"
     case _:
       ""
+
+# Earlier fetches kept the upstream binaries before llvm-strip. Match
+# each by name and digest from kubernetes-v1.36.6-arm64-full.tar.gz.
+def Cni.unstripped(name: String) -> String:
+  match name:
+    case "bridge":
+      "35132ed8c8487372ae808e47cf751978879882834c6d5875a1a6c626a0bc05ba"
+    case "host-local":
+      "b1d68ea8f0bbd89bf66d1ae413f20fcf78e954a85397d1638d1ee864807cf405"
+    case "loopback":
+      "4234e86e220b3e011796e167f049827ddcbd882e21e1cd88b25521d1753b9f64"
+    case "portmap":
+      "9d41b9e34eed0dbe0e99763c4b56297430c3c61127120d645b61ddc49dee64ca"
+    case _:
+      ""
+
+def Cni.known(+name: String, +digest: String) -> Bool:
+  +stripped +raw = Cni.input(name) Cni.unstripped(name)
+  (Bool.not(String.is_empty(stripped)) && String.starts_with(digest, stripped ++ " ")) ||
+    (Bool.not(String.is_empty(raw)) && String.starts_with(digest, raw ++ " "))
 
 def Cni.commit() -> String:
   "adc3e6b5b581638afbd194cf2e9319ecbb0151a1"

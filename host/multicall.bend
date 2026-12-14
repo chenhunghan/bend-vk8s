@@ -452,7 +452,7 @@ def MC.cni.known(names: +List<String>, +dir: String) -> IO(Bool):
       do IO<Bool>:
         hash : String <- MC.hash(dir ++ "/" ++ name)
         rest : Bool <- MC.cni.known(t, dir)
-        return String.starts_with(hash, C.Cni.input(name) ++ " ") && rest
+        return C.Cni.known(name, hash) && rest
 
 def MC.cni.stage(known: Bool, +work: String, cache: String) -> IO(Unit):
   match known:

@@ -1,9 +1,12 @@
 import Base
 
-# Only the stripped ARM64 kube-router v2.12.0 from fetch-assets.sh.
+# The ARM64 kube-router v2.12.0 release member, before or after
+# fetch-assets.sh runs llvm-strip. Older input directories have the former.
 # Preserve custom binaries and every guest outside the multicall catalog.
 def Firewall.known(digest: String) -> Bool:
-  String.starts_with(digest, "819392fc4ad4574ce7239a57756a97473df282f78562f2615f19b2a1ef0a7b41 ")
+  +line = digest
+  String.starts_with(line, "819392fc4ad4574ce7239a57756a97473df282f78562f2615f19b2a1ef0a7b41 ")
+    || String.starts_with(line, "17a19f5f3cb3ab840918cd9365e2bd8675eb20833e5a48a3d531317478abc324 ")
 
 def Firewall.commit() -> String:
   "6e325beb97be4c653d9a79b04c45c02ed44d84d9"

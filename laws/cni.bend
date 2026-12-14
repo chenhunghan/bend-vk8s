@@ -10,3 +10,8 @@ law cni.extra:
 
 law cni.unknown:
   {C.Cni.input("flannel") == "" : String}
+
+# Proposed: even a matching plugin digest cannot authorize another name.
+law cni.unknown_digest:
+  for digest: String
+  {C.Cni.known("flannel", digest) == False{} : Bool}

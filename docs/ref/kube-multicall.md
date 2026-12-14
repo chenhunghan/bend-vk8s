@@ -506,8 +506,9 @@ for independent heap measurements.
 
 ## NetworkPolicy controller on ARM64
 
-The v1.36.6 ARM64 builder recognizes the stripped kube-router v2.12.0
-binary by SHA-256. It leaves other inputs, including symlinks, alone.
+The v1.36.6 ARM64 builder recognizes kube-router v2.12.0 by SHA-256
+both as shipped and after `llvm-strip`. It leaves other inputs,
+including symlinks, alone.
 Bend verifies the upstream archive and command source before adapting
 `pkg/cmd/kube-router.go` in a private build directory. Go 1.27.5 builds
 the Linux executable. The packer checks its digest on every use, including
@@ -668,10 +669,18 @@ used 84.7 MiB PSS versus 111.8 MiB for separate services.
 
 ## Sharing the CNI plugins
 
-The ARM64 v1.36.6 node build checks the four stripped v1.9.1 plugin
-hashes, directory contents and supported Zig version before replacing
+The ARM64 v1.36.6 node build checks each v1.9.1 plugin name against
+the SHA-256 of its original and stripped binaries. It checks all four
+plugins, directory contents and supported Zig version before replacing
 any plugin. A custom build, extra entry, symlink or missing plugin keeps
 the original directory. Flannel can still install its own plugin later.
+
+Older build caches contain the original network binaries. Repacking
+one such cache with the same Kubernetes binary and XZ settings reduced
+`node.img` from 78,088 to 44,512 KiB (43%). The result matched the
+compact node image byte for byte. Fresh builds that already recognized
+the stripped inputs get no additional savings. These sizes describe
+the role disk alone, before installation.
 
 `src/guest/cni.bend` defines the inputs, Go entry points, launcher
 and build flags. `host/multicall.bend` fetches the pinned
@@ -706,6 +715,28 @@ covered host port allocation and reuse. It did not send traffic to the port.
 The size measurements cover files. Guest page cache, tmpfs metadata and host memory reclamation
 also affect the physical footprint. The plugins exit after each request,
 so combining them does not remove any idle Go runtimes.
+
+## Local ARM64 installer check
+
+On December 15 we packaged all six role disks in a private release
+directory and verified the twelve archive checksums. Using its generated
+manifest, we ran the Bend installer from a local mirror in an empty
+directory. The standalone role with the image cache selected just the
+node and control-plane disks. The installed files matched their inputs
+and the sparse data template passed `e2fsck -fn`.
+
+| Files | Allocated KiB on APFS |
+| --- | ---: |
+| Kernel and initramfs | 10,992 |
+| Base and sparse data template | 9,620 |
+| Node and control plane | 53,008 |
+| OpenSSL host libraries | 2,784 |
+| Total | 76,404 |
+
+This checks packaging only. The [published guest](production-footprint.md)
+used 202,244 KiB for assets. The difference combines the guest changes
+since publication. Both asset totals exclude the host executable, image
+layers and writable cluster state.
 
 ## Sharing containerd and ctr
 

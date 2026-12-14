@@ -10,3 +10,6 @@ def L.cni.extra():
 
 def L.cni.unknown():
   {==}
+
+def L.cni.unknown_digest(digest):
+  {==}
