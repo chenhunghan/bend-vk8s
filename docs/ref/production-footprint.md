@@ -68,6 +68,53 @@ API server CPU from 1.33 to 1.24 seconds. PID 1 also varied from
 2.64 to 2.05 seconds, so the change in overall CPU cannot be
 attributed entirely to these requests.
 
+### Executable residency at 871f6da
+
+We started another default cluster on the same host and guest, waited
+two minutes after rollout and added a sleeping hostPID observer with
+SYS_PTRACE to read process memory statistics. We sampled 20 seconds
+later and again after 180 seconds. This diagnostic is outside the
+production table. The observer itself starts a sandbox, runs runc
+and invokes CNI.
+
+On the guest, a helper mapped the root-owned executable files with
+PROT_NONE and counted resident pages with mincore. We counted each
+named binary once, including when both /proc/PID/exe and the guest
+binary directory referred to it. We summed Pss from /proc/PID/smaps
+for mappings of the same executable across processes. Overlay
+mounts can report different device numbers for the same file, so
+we matched the unique executable names below. Values are KiB.
+
+| Executables | Resident at start | Mapped PSS at start | Resident at end | Mapped PSS at end |
+| --- | ---: | ---: | ---: | ---: |
+| API server | 61,380 | 42,596 | 62,404 | 43,808 |
+| Controller manager and scheduler | 76,820 | 47,760 | 77,588 | 48,988 |
+| Kubelet | 44,488 | 40,288 | 44,680 | 40,576 |
+| Flannel daemon, kube-proxy and CoreDNS | 111,748 | 53,644 | 111,872 | 54,412 |
+| Kine, containerd and kube-router | 96,492 | 70,412 | 96,492 | 70,832 |
+| runc | 11,232 | 0 | 11,232 | 0 |
+| Five CNI executables in /opt/cni/bin | 21,472 | 0 | 21,472 | 0 |
+
+The guest reported 480,500 KiB cached and 353,612 KiB anonymous
+at the end. Even the anonymous total alone exceeds the 263.7 MiB
+host target. The two columns measure overlapping memory. Their
+difference is only a guide to what to investigate. Mappings can
+include private dirty pages, tmpfs retains files without mappings,
+and discarding a page may trigger a later fault. In particular,
+the 21,472 KiB of CNI files are copies in the guest root tmpfs.
+The [shared CNI build](kube-multicall.md#sharing-the-cni-plugins)
+reduces those copies in future guests.
+
+For a separate view of anonymous memory, we summed Pss for mappings
+with device 00:00 and inode 0, grouped by the process name. This
+includes stacks and excludes private pages in file mappings. The two
+samples gave 159,664 and 159,732 KiB for the API server. The controller
+manager and scheduler together used 54,060 and 53,808 KiB. Across all
+processes we measured 348,036 and 345,868 KiB. Even eliminating the
+entire controller and scheduler share would leave about 285 MiB in
+these mappings alone. The API server accounts for 46% of this total
+and warrants a live heap profile before changing process boundaries.
+
 ## vCPU exits and pause accounting
 
 The signed macOS ARM64 host built from c8a0b0b with the

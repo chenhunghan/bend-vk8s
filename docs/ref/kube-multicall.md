@@ -102,6 +102,22 @@ server in that process would kill open watches and require restarting
 the API on every such wake. Sharing a PID would first require a way to
 stop and recreate the controller loops independently.
 
+There are two more constraints in upstream v1.36.6.
+
+* The [scheduler's pod informer](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/pkg/scheduler/scheduler.go#L655-L664)
+  excludes Succeeded and Failed pods. The [controller manager](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/cmd/kube-controller-manager/app/controllermanager.go#L532-L563)
+  sets up its own client, transform and randomized resync interval.
+  Using the scheduler factory for both would hide terminal pods from
+  controllers. A replacement must preserve each consumer's visibility,
+  permissions, resync and event delivery.
+* [Controller manager startup](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/cmd/kube-controller-manager/app/controllermanager.go#L199-L224)
+  registers its configuration by name. That function does not remove
+  the registration on return. A second call in the same process would
+  hit the [duplicate registration error](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/staging/src/k8s.io/component-base/configz/configz.go#L86-L105).
+  Cancelling a context and calling Run again is insufficient. An
+  integrated process would need to separate one-time setup from the
+  controller lifetime and keep the API serving during lease renewal.
+
 A fresh ARM64 guest on macOS ran both listeners in one PID. A hibernation
 and resume produced one new shared PID. Certificate rotation produced
 another. The API server took about a minute to drain during rotation.
