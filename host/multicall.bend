@@ -1,4 +1,5 @@
 import Base
+import ../src/guest/proxy_entry.bend as PX
 import ../src/guest/firewall.bend as F
 import ../src/guest/containerd.bend as D
 import ../src/guest/cni.bend as C
@@ -582,10 +583,33 @@ def MC.standalone(names: +List<String>, +arch: String, archive: String, +work: S
         MC.links(t, dir, name)
         MC.smoke(Bool.pick(+List<String>, String.eq(arch, "native"), Con{name, t}, []), dir)
 
+# Prepare the combined proxy candidate in a fresh source tree. No release
+# cache or guest role is changed by this source-only build.
+def MC.proxy_source(+dir: String, archive: String) -> IO(Unit):
+  do IO<Unit>:
+    _ : String <- MC.run("mkdir", [dir])
+    MC.extract(False{}, dir, archive)
+    +src : String = dir ++ "/kubernetes-" ++ M.Multi.commit()
+    +cmd : String = src ++ "/cmd/vk8s-multicall"
+    +addon : String = src ++ "/cmd/kubeadm/app/phases/addons/proxy/"
+    +names : +List<String> = List.append(&2, String, M.Multi.entries(True{}, True{}), ["kube-proxy"])
+    _ : String <- MC.run("mkdir", [cmd])
+    MC.entries(names, 0, src, cmd)
+    MC.write(cmd ++ "/main.go", M.Multi.dispatch(False{}, names))
+    MC.verify(addon ++ "manifests.go", PX.Proxy.manifest_hash(), "kubeadm proxy template")
+    MC.verify(addon ++ "proxy.go", PX.Proxy.source_hash(), "kubeadm proxy installer")
+    body : String <- MC.run("cat", [addon ++ "proxy.go"])
+    manifest : String <- MC.run("cat", [addon ++ "manifests.go"])
+    MC.write(addon ++ "proxy.go", PX.Proxy.source(body, manifest))
+    MC.write(dir ++ "/ldflags", M.Multi.ldflags(True{}))
+    MC.control_sources(False{}, False{}, src)
+
 def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
   match args:
     case [p, "guest", version, arch, inputs, cache, work]:
       MC.guest(M.Multi.supported(version, arch), M.Multi.path(cwd, inputs), M.Multi.path(cwd, cache), M.Multi.path(cwd, work))
+    case [p, "proxy-source", archive, work]:
+      MC.proxy_source(M.Multi.path(cwd, work), M.Multi.path(cwd, archive))
     case [p, "node-source", archive, work]:
       do IO<Unit>:
         +dir : String = M.Multi.path(cwd, work)
@@ -609,7 +633,7 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
     case [p, "build", arch, archive, work]:
       MC.standalone(M.Multi.commands(False{}), arch, M.Multi.path(cwd, archive), M.Multi.path(cwd, work))
     case _:
-      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | node-source ARCHIVE WORK | storage-source ARCHIVE WORK | kine-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
+      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | proxy-source ARCHIVE WORK | node-source ARCHIVE WORK | storage-source ARCHIVE WORK | kine-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
 
 def main() -> IO(Unit):
   do IO<Unit>:

@@ -229,10 +229,13 @@ def Multi.entries(node: Bool, shared: Bool) -> +List<String>:
     case True{}:
       List.append(&2, String, Multi.commands(False{}), Multi.commands(True{}))
 
-def Multi.source(+name: String) -> String:
+def Multi.standard_source(+name: String) -> String:
   Bool.pick(String, String.eq(name, "kube-apiserver"), "apiserver.go",
     Bool.pick(String, String.eq(name, "kube-controller-manager"), "controller-manager.go",
       Bool.pick(String, String.eq(name, "kube-scheduler"), "scheduler.go", name ++ ".go")))
+
+def Multi.source(+name: String) -> String:
+  Bool.pick(String, String.eq(name, "kube-proxy"), "proxy.go", Multi.standard_source(name))
 
 def Multi.entry(i: U32) -> String:
   "entry" ++ U32.show(i)
@@ -297,14 +300,15 @@ def Multi.paired(node: Bool) -> String:
     case False{}:
       "if filepath.Base(os.Args[0]) == \"kube-controller-manager\" && len(os.Args)>1 && os.Args[1]==\"--vk8s-paired-v1\" { controllers(os.Args[2:]); return }\n"
 
-def Multi.launcher_for(+node: Bool, +shared: Bool) -> String:
-  +worker = node && Bool.not(shared)
-  +names = Multi.entries(node, shared)
+def Multi.dispatch(+worker: Bool, +names: +List<String>) -> String:
   imports cases = Multi.imports("k8s.io/kubernetes/cmd/vk8s-multicall", names, 0) Multi.cases(names, 0)
   "package main\nimport (\n\"os\"\n\"path/filepath\"\n" ++ imports
     ++ ")\n" ++ Multi.controllers(worker) ++ "func main(){\n" ++ Multi.paired(worker)
     ++ "switch filepath.Base(os.Args[0]) {\n" ++ cases
     ++ "default: os.Exit(64)\n}\n}\n"
+
+def Multi.launcher_for(+node: Bool, +shared: Bool) -> String:
+  Multi.dispatch(node && Bool.not(shared), Multi.entries(node, shared))
 
 def Multi.launcher(node: Bool) -> String:
   Multi.launcher_for(node, False{})

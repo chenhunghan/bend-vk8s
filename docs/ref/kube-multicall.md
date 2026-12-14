@@ -49,6 +49,39 @@ standalone control-plane build retains its previous four entries.
 The files above exclude the guest root, kernel, host, shared layers
 and cluster state. The new images have yet to boot in a VM.
 
+## kube-proxy build experiment on ARM64
+
+The source builder has a separate `proxy-source ARCHIVE WORK` command.
+It verifies the Kubernetes archive and both kubeadm source files before
+adapting the proxy installer. Run `tests/proxy_multicall.sh KUBERNETES_SOURCE.tgz`
+with Go 1.26.10 to build the seven commands natively and compare kubeadm's
+printed manifests offline. The test uses an internal environment variable
+only for the candidate addon invocation. A custom image repository or an
+unknown selector keeps the upstream image.
+
+The candidate keeps kubeadm's DaemonSet, service account, RBAC, ConfigMap
+and command. It uses the already imported pause image with pulling disabled.
+The pod overrides that image's non-root user and group to run the privileged
+proxy as root. Four read-only mounts supply the executable, networking
+tools, loader and ARM64 libraries. The name inside the pod selects the
+kube-proxy entry point even though the file on the guest is called kubelet.
+
+With Zig 0.17.1 and Go 1.26.10 the ARM64 executable grew from
+147,587,337 to 149,815,561 bytes. We replaced just the executable
+in the OpenAPI v2 candidate and packed the same files with 1 MiB XZ blocks.
+The node disk grew from 44,044 to 44,520 KiB. The control-plane disk
+stayed at 8,496 KiB. In the archived [Zstd layer comparison](footprint-2026-12-11.md#arm64-xz-shared-layers-2026-12-13),
+the kube-proxy image accounted for 24,460 KiB of SquashFS files unique
+to that image among the four addons. This is potential disk space to
+recover on a fresh machine. Existing cached layers can remain on disk.
+
+The guest build still uses six entries. Enabling the candidate requires
+checking the guest mounts, Service traffic and NetworkPolicy in a VM,
+including after a restart. Before adding a worker without those files,
+restore the upstream DaemonSet and wait for its rollout. Verify the same
+fallback on upgrade and restore. The offline checks give no production
+CPU, memory or disk result.
+
 ## Built-in OpenAPI v3 discovery on ARM64
 
 The v1.36.6 builder adapts two hash-checked files in the private source
