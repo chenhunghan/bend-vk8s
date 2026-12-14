@@ -97,6 +97,33 @@ executable the XZ control-plane disk grew by 4 KiB to 27,868 KiB.
 All extracted files and links matched the inputs. This guest build
 has yet to boot in a VM.
 
+### Built-in OpenAPI v2 candidate
+
+The local ARM64 macOS six-command build served a temporary, empty
+Kine store over a Unix socket. A Go heap profile after discovery
+attributed about 15.5 MiB of live allocations to InstallV2. The
+temporary socket used a different path from the guest. The profile
+includes the ordinary storage clients and is only a diagnostic.
+
+The candidate in `Multi.v2_routes` and `Multi.v2_handler` lets the
+delegate serving `/api/v1` drop its Swagger tree after the first
+successful JSON serialization. The cache keeps the bytes and ETag.
+Protobuf still uses the upstream conversion of the cached JSON.
+The CRD and aggregation delegates keep mutable services and their
+original update paths.
+
+On the Kubernetes v1.36.6 `api/openapi-spec/swagger.json` fixture,
+Go 1.26.10 retained 16,824 KiB with the original handler and 2,938 KiB
+with the candidate after a JSON request and two garbage collections.
+The test holds the mux live and checks the tree using a weak pointer.
+The 13.6 MiB difference measures one handler. It excludes the separate
+schema parsed by the aggregator and cannot predict whole-VM savings.
+
+`tests/storage.sh` exercises the candidate in the disposable source
+tree after testing the pinned build. Pass `-v -run '^TestV2'` to see
+the wire, retention and delegate checks. The production guest build
+still uses the existing hashes pending ARM64 builds and validation.
+
 ## Fake client initialization in the separate control-plane build
 
 Two v1.36.6 test helpers have ordinary Go filenames. They pull in

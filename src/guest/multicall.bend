@@ -62,6 +62,46 @@ def Multi.static_hash() -> String:
 def Multi.static_routes(body: String) -> String:
   String.join(K.Kine.splice(String.lines(body), 82n, 82n, "\t\topenAPIVersionedService.InstallStaticGroup(gv, spec)"), "\n")
 
+# The core /api/v1 delegate in v1.36.6 has no runtime V2 updates.
+# The extension server needs both return values for its CRD controller.
+# The V3 rewrite above changes only lines below InstallV2.
+def Multi.v2_routes(body: String) -> String:
+  routes = K.Kine.splice(String.lines(Multi.static_routes(body)), 49n, 48n,
+    "\tfor _, ws := range c.RegisteredWebServices() {\n"
+    ++ "\t\tif ws.RootPath() == \"/api/v1\" {\n"
+    ++ "\t\t\thandler.RegisterStaticV2(spec, \"/openapi/v2\", mux)\n"
+    ++ "\t\t\treturn nil, nil\n"
+    ++ "\t\t}\n"
+    ++ "\t}")
+  String.join(routes, "\n")
+
+def Multi.v2_path() -> String:
+  "/vendor/k8s.io/kube-openapi/pkg/handler/handler.go"
+
+def Multi.v2_hash() -> String:
+  "f17111d3c7d11141633acd564e95c18eac76339cef0f4c066c330bac263c6abc"
+
+def Multi.v2_handler(body: String) -> String:
+  adapter = "\treturn o.withProto()\n"
+    ++ "}\n"
+    ++ "\n"
+    ++ "// RegisterStaticV2 is for the built-in API delegate only. Transform\n"
+    ++ "// serializes calls, retries failed conversions and caches the result.\n"
+    ++ "// Keep the tree out of the input cache so GC can reclaim it.\n"
+    ++ "func RegisterStaticV2(source *spec.Swagger, path string, mux common.PathHandler) {\n"
+    ++ "\to := &OpenAPIService{}\n"
+    ++ "\to.jsonCache = cached.Transform(func(_ bool, _ string, _ error) (timedSpec, string, error) {\n"
+    ++ "\t\tdata, err := source.MarshalJSON()\n"
+    ++ "\t\tif err != nil { return timedSpec{}, \"\", err }\n"
+    ++ "\t\tsource = nil\n"
+    ++ "\t\treturn timedSpec{spec: data, lastModified: time.Now()}, computeETag(data), nil\n"
+    ++ "\t}, cached.Static(true, \"builtin\"))\n"
+    ++ "\to.withProto().RegisterOpenAPIVersionedService(path, mux)\n"
+    ++ "}\n"
+    ++ "\n"
+    ++ "func (o *OpenAPIService) withProto() *OpenAPIService {"
+  String.join(K.Kine.splice(String.lines(body), 88n, 87n, adapter), "\n")
+
 def Multi.schema_path() -> String:
   "/vendor/k8s.io/kube-openapi/pkg/handler3/handler.go"
 
