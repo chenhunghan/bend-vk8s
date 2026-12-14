@@ -194,6 +194,44 @@ and left the gate 500,000 times. With one thread median process CPU
 fell from 5.29 to 3.28 ms and with two threads from 88.57 to 27.61 ms.
 These loops deliberately maximize contention and execute no guest code.
 
+### Per-vCPU pause gate after the last production run
+
+The default host build backports bend-vmm e7e23dc. Each vCPU now
+marks itself active with a compare-and-exchange and clears that bit
+on exit. A pause or snapshot sets a separate bit on every vCPU,
+including idle CPUs. A racing entry either succeeds before that
+mark and counts as active, or takes the mutex and checks for work.
+Exit preserves the mark. On the next entry the owner services any
+pending snapshot, waits for resume if necessary and applies the
+accumulated timer offset. Routine entries no longer take the shared
+mutex or update a shared count.
+
+The tradeoff is that pause and snapshot requests mark all 64 slots.
+Status reads scan them to count active vCPUs. During a pause the
+count can only fall. While running it is a sample across slots.
+
+We compiled the previous and current pinned gate functions with
+Clang `-Oz` on macOS ARM64. Each thread ran 500,000 entry and exit
+pairs on its own simulated CPU. The table shows median process CPU
+time over 13 pairs, alternating order.
+
+| Threads | Previous, ms | Per-vCPU, ms |
+| --- | ---: | ---: |
+| 1 | 2.752 | 2.157 |
+| 2 | 25.804 | 4.249 |
+
+These tight loops emphasize contention. They exclude the hypervisor,
+guest execution and pause requests. They cannot establish a change
+in production idle CPU. A separate prototype with one shared atomic
+word took 53.3 ms with two threads and was discarded.
+
+`tests/vcpu_wait.py` races two simulated vCPUs against 500 pauses,
+checks that both can enter while the control mutex is held and
+exercises missed notifications, snapshots and timer correction.
+The pinned effect and upstream harness passed under ThreadSanitizer
+and under AddressSanitizer with UndefinedBehaviorSanitizer.
+Live hibernation and resume remain unverified for this change.
+
 ## Small file reads during layer creation
 
 The signed macOS ARM64 host built from c79c9ab with

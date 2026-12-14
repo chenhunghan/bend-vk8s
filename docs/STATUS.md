@@ -37,7 +37,12 @@ for ordinary API paths. In a native test with 1,096 route expressions,
 retained heap fell by 6.05 MiB. The control-plane disk stayed at
 27,864 KiB. The published guest still compiles every route eagerly.
 
-The [pause counter](ref/production-footprint.md#pause-counter) uses an
+The [per-vCPU pause gate](ref/production-footprint.md#per-vcpu-pause-gate-after-the-last-production-run)
+now avoids a shared mutex and counter on routine guest entries and
+exits. Simulated pause races and timer checks passed. The latest
+production measurement predates this change.
+
+The earlier [pause counter](ref/production-footprint.md#pause-counter) used an
 atomic decrement on vCPU exit. Hibernation and resume preserved the
 three system pods. Only 52 MMIO exits per second occurred during the
 idle sample. The vCPU threads accounted for 42.93 of 45.14 VMM CPU

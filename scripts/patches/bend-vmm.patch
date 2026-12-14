@@ -55,7 +55,13 @@
  #else
    (void)p;
    (void)n;
-@@ -275,6 +294,9 @@
+@@ -269,4 +288,5 @@
+   int             nqueue;   // under mu
+   int             created;  // the hv vCPU exists
++  _Atomic int     gate;     // ACTIVE while running, SYNC after pause or snapshot
+   int             saved_gen;
+   uint64_t        pause_applied; // the part of hvf_pause_total in this vCPU's vtimer offset
+@@ -275,6 +295,9 @@
    const uint8_t*  icc;      // GIC CPU registers to restore before the first run
    size_t          nicc;
    _Atomic uint32_t exits[128]; // exits by hvf_exit_bucket, for Hvf.exit_counts
@@ -65,12 +71,48 @@
  #ifdef __APPLE__
    hv_vcpu_t       vcpu;
    hv_vcpu_exit_t* exit;
-@@ -887,3 +909,3 @@
+@@ -886,9 +909,29 @@
+ static pthread_cond_t  hvf_gate_cv = PTHREAD_COND_INITIALIZER;
  static int             hvf_paused;
 -static int             hvf_running;     // vCPUs inside hv_vcpu_run
-+static _Atomic int     hvf_running;     // vCPUs inside hv_vcpu_run
  static uint64_t        hvf_pause_start; // the host clock at pause (mach_absolute_time on macOS)
-@@ -1476,7 +1498,8 @@
+ static uint64_t        hvf_pause_total; // the length of every pause so far, in the same units
+ static int             hvf_save_gen;    // bumped by each snapshot
+ static int             hvf_saving;      // vCPU threads still to save
++
++// Each vCPU owns its fast path. While holding hvf_gate_mu, pause and
++// snapshot set SYNC even on idle and not-yet-created vCPUs. Entry either
++// wins the CAS first and is counted, or must take the lock. Only the
++// owner can clear SYNC, under the lock after servicing pending work.
++enum { HVF_GATE_ACTIVE = 1, HVF_GATE_SYNC = 2 };
++
++static void hvf_gate_sync(void) {
++  for (int i = 0; i < HVF_MAX_CPUS; i++) {
++    atomic_fetch_or(&hvf_cpus[i].gate, HVF_GATE_SYNC);
++  }
++}
++
++// Once paused, no new entries are possible and the count only falls.
++static uint32_t hvf_running(void) {
++  uint32_t running = 0;
++  for (int i = 0; i < HVF_MAX_CPUS; i++) {
++    running += atomic_load(&hvf_cpus[i].gate) & HVF_GATE_ACTIVE;
++  }
++  return running;
++}
+
+ // What a snapshot keeps, as the VMM hands it over at startup
+@@ -1470,19 +1513,21 @@
+     hvf_restore_icc(c);
+   }
++  int open = 0;
++  if (atomic_compare_exchange_strong(&c->gate, &open, HVF_GATE_ACTIVE)) {
++    return;
++  }
+   pthread_mutex_lock(&hvf_gate_mu);
+-  int waited = 0;
+   while (hvf_paused || c->saved_gen != hvf_save_gen) {
+-    waited = 1;
      pthread_mutex_unlock(&hvf_gate_mu);
      hvf_service(c);
      pthread_mutex_lock(&hvf_gate_mu);
@@ -80,23 +122,48 @@
        pthread_cond_wait(&hvf_gate_cv, &hvf_gate_mu);
      }
    }
-@@ -1483,3 +1506,3 @@
    uint64_t total = hvf_pause_total;
 -  hvf_running++;
-+  atomic_fetch_add(&hvf_running, 1);
++  atomic_store(&c->gate, HVF_GATE_ACTIVE);
    pthread_mutex_unlock(&hvf_gate_mu);
-@@ -1499,6 +1522,6 @@
- static void hvf_ungate(void) {
+-  (void)waited;
+ #ifdef __APPLE__
+   if (total != c->pause_applied) {
+@@ -1497,9 +1542,7 @@
+ }
+
+-static void hvf_ungate(void) {
 -  pthread_mutex_lock(&hvf_gate_mu);
 -  hvf_running--;
 -  pthread_cond_broadcast(&hvf_gate_cv);
 -  pthread_mutex_unlock(&hvf_gate_mu);
-+  // Only Hvf.pause_state polls this count. Entry increments under
-+  // the gate lock, so the count can only fall while paused. Publish
-+  // completion before a status reader observes the last vCPU leave.
-+  atomic_fetch_sub(&hvf_running, 1);
++static void hvf_ungate(HvfCpu* c) {
++  // Preserve a pause or snapshot that raced this exit.
++  atomic_fetch_and(&c->gate, ~HVF_GATE_ACTIVE);
  }
-@@ -1733,8 +1756,8 @@
+
+@@ -1512,5 +1555,5 @@
+   hvf_gate(c);
+   hv_return_t r = hv.vcpu_run(c->vcpu);
+-  hvf_ungate();
++  hvf_ungate(c);
+   if (r != HV_SUCCESS) {
+     c->out[c->nout++] = 1000 + (uint32_t)(r & 0xffff);
+@@ -1565,5 +1608,5 @@
+   int r   = ioctl(c->fd, KVM_RUN, 0);
+   int err = errno;
+-  hvf_ungate();
++  hvf_ungate(c);
+   c->run->immediate_exit = 0;
+   if (r < 0) {
+@@ -1644,5 +1687,5 @@
+   int r   = ioctl(c->fd, KVM_RUN, 0);
+   int err = errno;
+-  hvf_ungate();
++  hvf_ungate(c);
+   c->run->immediate_exit = 0;
+   if (r < 0) {
+@@ -1733,8 +1776,8 @@
        }
        int r = vmb_vcpu_create(c, cpu);
        if (r == 0) {
@@ -106,7 +173,7 @@
          c->saved_gen = hvf_save_gen;
          pthread_mutex_unlock(&hvf_gate_mu);
          hvf_restore_cpu(c, cpu);
-@@ -1791,33 +1814,38 @@
+@@ -1791,33 +1834,38 @@
  static void* hvf_thread(void* arg) {
    int     cpu = (int)(intptr_t)arg;
    HvfCpu* c   = &hvf_cpus[cpu];
@@ -159,7 +226,7 @@
        char b = 1;
        (void)!write(c->pipe[1], &b, 1);
      }
-@@ -2122,12 +2150,17 @@
+@@ -2122,12 +2170,17 @@
  static Term hvf_vcpu_more(Env e, IoWork* w) {
    HvfCpu* c = &hvf_cpus[w->hand];
    char    b[16];
@@ -178,7 +245,7 @@
    atomic_store(&c->parked, 0);
    atomic_store(&c->state, 0);
    return hvf_words(e, c->out, c->nout);
-@@ -2156,20 +2189,30 @@
+@@ -2156,20 +2209,30 @@
    c->op = (int)(u32)f[1];
    c->a  = hvf_u64(f[2], f[3]);
    c->b  = hvf_u64(f[4], f[5]);
@@ -217,7 +284,7 @@
    }
    atomic_store(&c->parked, 1);
    if (atomic_load(&c->state) == 2) {
-@@ -2177,6 +2220,7 @@
+@@ -2177,6 +2240,7 @@
      atomic_store(&c->state, 0);
      return hvf_words(e, c->out, c->nout);
    }
@@ -225,7 +292,7 @@
    w->hand = (intptr_t)cpu;
    return io_wait_on(w, c->pipe[0], POLLIN, 0, hvf_vcpu_more);
  }
-@@ -2847,13 +2891,69 @@
+@@ -2847,13 +2911,69 @@
  }
  #define HVF_MAX_IOVS 1024
 -
@@ -300,7 +367,7 @@
    int64_t done = 0, skip = 0;
    int     eof  = 0;
    // several pieces (a request of many segments) go in one call; what it
-@@ -2862,16 +2962,17 @@
+@@ -2862,16 +2982,17 @@
    if (n > 1) {
      struct iovec v[HVF_MAX_IOVS];
      u64          total = 0;
@@ -321,7 +388,7 @@
        return k;
      }
      skip = k > 0 ? k : 0;
-@@ -2884,8 +2985,8 @@
+@@ -2884,8 +3005,8 @@
        done += (int64_t)got;
      }
      while (!eof && got < len[i]) {
@@ -332,7 +399,7 @@
        if (k < 0 && errno == EINTR) {
          continue;
        }
-@@ -2902,6 +3003,7 @@
+@@ -2902,6 +3023,7 @@
      if (fill && got < len[i]) {
        memset(hva[i] + got, 0, len[i] - got);
      }
@@ -340,7 +407,7 @@
    }
    return done;
  }
-@@ -2913,7 +3015,7 @@
+@@ -2913,7 +3035,7 @@
  #define HVF_PACK_SLOTS 64
  static struct {
    uint32_t key;
@@ -350,7 +417,7 @@
 -
 +
  static void hvf_pack_drop(u32 slot) {
-@@ -2957,7 +3059,10 @@
+@@ -2957,7 +3079,10 @@
    }
    hvf_pack[slot].key = key;
    hvf_pack[slot].fd  = fd;
@@ -361,7 +428,7 @@
    uint64_t ms = (uint64_t)st.st_mtimespec.tv_sec, mn = (uint64_t)st.st_mtimespec.tv_nsec;
  #else
    uint64_t ms = (uint64_t)st.st_mtim.tv_sec, mn = (uint64_t)st.st_mtim.tv_nsec;
-@@ -2983,6 +3088,6 @@
+@@ -2983,6 +3108,6 @@
    char* b = io_cbuf(e, f[4], &nb, CID_Con);
    int   n = hvf_iovs(b, nb, hva, len, HVF_MAX_IOVS);
    free(b);
@@ -369,7 +436,7 @@
 +  int64_t k = n < 0 ? -1 : hvf_iov_io(hvf_pack[slot].fd, 0, (off_t)hvf_u64(f[2], f[3]), hva, len, n, 0, &hvf_pack[slot].hint);
    return (Term)(k < 0 || k >= 0xFFFFFFFEll ? 0xFFFFFFFEu : (uint32_t)k);
  }
-@@ -3010,4 +3115,36 @@ static struct {
+@@ -3010,4 +3135,36 @@ static struct {
  } hvf_dshort __attribute__((aligned(128))) = {{0}, {0}, -1, 0};
  static u64 hvf_short_cap(void);
 +
@@ -406,7 +473,7 @@
 +
  Term hvf_disk_copy_run(Env e, Term* f, IoWork* w) {
    static uint8_t* hva[HVF_MAX_IOVS];
-@@ -3022,17 +3159,16 @@ Term hvf_disk_copy_run(Env e, Term* f, IoWork* w) {
+@@ -3022,17 +3179,16 @@ Term hvf_disk_copy_run(Env e, Term* f, IoWork* w) {
    ssize_t k   = -1;
    int     err = fd < 0 ? EBADF : EINVAL;
 -  for (int i = 0; i < n && !out; i++) {
@@ -429,7 +496,7 @@
 +    if (out && cap0 == UINT64_MAX && hvf_sparse_write(fd, off, v, count, want)) return (Term)0;
      // a :nocache image on Linux: an aligned transfer skips the page cache
      // (O_DIRECT); one it refuses goes through the cache
-@@ -3043,11 +3179,12 @@ Term hvf_disk_copy_run(Env e, Term* f, IoWork* w) {
+@@ -3043,11 +3199,12 @@ Term hvf_disk_copy_run(Env e, Term* f, IoWork* w) {
      if (dfd >= 0 && cap0 != 0) {
        do {
 -        k = out ? pwritev(dfd, v, n, off) : preadv(dfd, v, n, off);
@@ -444,7 +511,7 @@
 +    if (!out) hvf_iov_wrote(v, count, k);
      if (k >= 0 && (u64)k == want) {
        return (Term)0;
-@@ -4833,7 +4970,7 @@
+@@ -4833,7 +4990,7 @@
      } else {
        struct stat b0, b1;
        int         acc = op == 14 && hvf_share_quota_b[sh] && fstat(fd, &b0) == 0;
@@ -453,12 +520,22 @@
        if (acc && fstat(fd, &b1) == 0) {
          hvf_share_add(sh, (int64_t)b1.st_size - (int64_t)b0.st_size);
        }
-@@ -4987,3 +5124,3 @@
+@@ -4925,5 +5082,6 @@
+   int was = hvf_paused;
+   if (!was) {
+-    hvf_paused      = 1;
++    hvf_paused = 1;
++    hvf_gate_sync();
+ #ifdef __APPLE__
+     hvf_pause_start = mach_absolute_time();
+@@ -4986,5 +5144,5 @@
+ Term hvf_pause_state_run(Env e, Term* f, IoWork* w) {
    pthread_mutex_lock(&hvf_gate_mu);
 -  uint32_t ws[2] = {(uint32_t)hvf_paused, (uint32_t)hvf_running};
-+  uint32_t ws[2] = {(uint32_t)hvf_paused, (uint32_t)atomic_load(&hvf_running)};
++  uint32_t ws[2] = {(uint32_t)hvf_paused, hvf_running()};
    pthread_mutex_unlock(&hvf_gate_mu);
-@@ -4997,6 +5134,8 @@
+   if (ws[0] && ws[1]) {
+@@ -4997,6 +5155,8 @@
    const uint8_t* b = p;
    while (n) {
      ssize_t k = pwrite(fd, b, n, at);
@@ -467,7 +544,7 @@
      if (k <= 0) {
        return -1;
      }
-@@ -5022,97 +5161,124 @@ static int hvf_pread_all(int fd, void* p, size_t n, off_t at) {
+@@ -5022,97 +5182,124 @@ static int hvf_pread_all(int fd, void* p, size_t n, off_t at) {
  }
 -
 +
@@ -661,7 +738,13 @@
 +  if (hvf_ram_flush(fd, at, &run) != 0) return -1;
    return ftruncate(fd, at + (off_t)hvf_ram_size);
  }
-@@ -5163,6 +5329,7 @@
+@@ -5154,4 +5341,5 @@
+   int live = 0;
+   pthread_mutex_lock(&hvf_gate_mu);
++  hvf_gate_sync();
+   hvf_save_gen++;
+   for (int i = 0; i < HVF_MAX_CPUS; i++) {
+@@ -5163,6 +5351,7 @@
    for (int i = 0; i < HVF_MAX_CPUS; i++) {
      if (hvf_cpus[i].live) {
        pthread_mutex_lock(&hvf_cpus[i].mu);
@@ -669,7 +752,7 @@
        pthread_cond_signal(&hvf_cpus[i].cv);
        pthread_mutex_unlock(&hvf_cpus[i].mu);
      }
-@@ -7059,4 +7226,21 @@
+@@ -7059,4 +7248,21 @@
  // call again onto itself (hvf_wrote: the second charge for it goes); the
 -// KiB it covered, or 0xFFFFFFFF where nothing needs it (Linux: KVM's memory
 +// KiB successfully remapped, or 0xFFFFFFFF where nothing needs it (Linux: KVM's memory
@@ -692,7 +775,7 @@
 +#endif
 +
  Term hvf_ram_settle_run(Env e, Term* f, IoWork* w) {
-@@ -7067,29 +7251,25 @@
+@@ -7067,29 +7273,25 @@
    uint64_t pages = hvf_ram_size >> HVF_HW_SHIFT, words = (pages + 63) / 64, done = 0;
 -  uint64_t run = 0, len = 0;
 +  uint64_t first = 0, end = 0;
@@ -743,7 +826,7 @@
 +  }
 +  if (end) done += hvf_settle_pages(first, end);
    pthread_mutex_unlock(&hvf_ram_lock);
-@@ -7247,45 +7427,25 @@
+@@ -7247,45 +7449,25 @@
    uint64_t pages = hvf_ram_size / ps;
    uint64_t first = (uint64_t)(uintptr_t)hvf_ram / ps;
    uint64_t ents[512];
@@ -801,7 +884,7 @@
    close(pm);
    if (!err) {
      // the file holds all of RAM now: every page leaves the mapping, the
-@@ -7359,8 +7519,7 @@ Term hvf_disk_zero_run(Env e, Term* f, IoWork* w) {
+@@ -7359,8 +7541,7 @@ Term hvf_disk_zero_run(Env e, Term* f, IoWork* w) {
    }
  #endif
 -  static const char z[65536];
@@ -812,7 +895,7 @@
 +    ssize_t k = pwrite(fd, hvf_zero, n, off + (off_t)at);
      if (k < 0 && errno == EINTR) {
        continue;
-@@ -7393,8 +7552,7 @@ Term hvf_disk_zero_keep_run(Env e, Term* f, IoWork* w) {
+@@ -7393,8 +7574,7 @@ Term hvf_disk_zero_keep_run(Env e, Term* f, IoWork* w) {
    }
  #endif
 -  static const char z[65536];
@@ -823,7 +906,7 @@
 +    ssize_t k = pwrite(fd, hvf_zero, n, off + (off_t)at);
      if (k < 0 && errno == EINTR) {
        continue;
-@@ -7409,7 +7567,7 @@
+@@ -7409,7 +7589,7 @@
 -
 +
  // Hvf.ram_release(iovs) -> U32: lets go of the host memory behind pieces of
@@ -833,7 +916,7 @@
  // guest does not touch a range while it reports it. On macOS the range is
  // unmapped from the guest, replaced by fresh anonymous pages and mapped
  // again: its memory leaves the process at once and the guest reads zeros
-@@ -7439,6 +7597,8 @@
+@@ -7439,6 +7619,8 @@
        fprintf(stderr, "[trace] balloon: fresh pages at 0x%llx refused\n", (unsigned long long)gpa);
      }
      madvise(a, n, MADV_FREE_REUSABLE);
@@ -842,7 +925,7 @@
    }
    if (vmb_map(a, gpa, n, VMB_R | VMB_W | VMB_X) != 0) {
      fprintf(stderr, "bend-vmm: cannot map guest RAM back at 0x%llx after a balloon release\n", (unsigned long long)gpa);
-@@ -7449,7 +7609,54 @@
+@@ -7449,7 +7631,54 @@
    madvise(a, n, MADV_DONTNEED);
  }
  #endif
@@ -898,7 +981,7 @@
  Term hvf_ram_release_run(Env e, Term* f, IoWork* w) {
    static uint8_t* hva[HVF_MAX_IOVS];
    static u64      len[HVF_MAX_IOVS];
-@@ -7457,18 +7664,8 @@
+@@ -7457,18 +7686,8 @@
    char*           b = io_cbuf(e, f[0], &nb, CID_Con);
    int             n = hvf_iovs(b, nb, hva, len, HVF_MAX_IOVS);
    free(b);
