@@ -202,3 +202,9 @@ def L.assets.compact.crypto():
 
 def L.assets.compact.sparse():
   {==}
+
+def L.assets.boot.custom():
+  {==}
+
+def L.assets.boot.other_member(arm, amd):
+  {==}

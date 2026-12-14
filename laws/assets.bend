@@ -211,3 +211,13 @@ law assets.compact.crypto:
   {A.Assets.compressible("libcrypto.3.dylib") == True{} : Bool}
 law assets.compact.sparse:
   {A.Assets.compress_sh("data.img") == "" : String}
+
+# Proposed: only the pinned early boot archives need the read-ahead
+# backport. Never apply the release's byte offsets to a custom build.
+law assets.boot.custom:
+  {A.Assets.boot_patch("vk8s.cpio", "v1.36.6-0c159773", "custom") == "" : String}
+
+law assets.boot.other_member:
+  for +arm: Bool
+  for +amd: Bool
+  {A.Assets.boot.select(False{}, arm, amd) == "" : String}

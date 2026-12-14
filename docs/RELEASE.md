@@ -12,6 +12,18 @@ release (docs/ref/explore-linux-hosts.md D2 a). Each binary pins its
 arch's version and SHA-256 hashes in `src/cli/manifest_<arch>.bend` and
 downloads its assets from the release of that version.
 
+On a fresh download of v1.36.6-0c159773 (arm64) or v1.36.6-fe20fbe1
+(amd64), the installer backports the read-only disk read-ahead limit
+from `scripts/guest/stage0.sh` into `vk8s.cpio`. It verifies the archive
+against the manifest first. It replaces the staged image only if the
+entire result matches the second SHA-256 in `Assets.boot.select`.
+Otherwise it keeps the original. Existing installs and local guest
+directories stay unchanged.
+
+When updating the pins to guests built with the current stage0 script,
+retire the corresponding backport. The offsets and output digests apply
+only to those two archives.
+
 | Release | Binaries | Guest assets |
 |---|---|---|
 | arm64 (`manifest_arm64.bend`) | `vk8s-darwin-arm64`, `vk8s-linux-arm64` | arm64 base files and role sets |

@@ -1,5 +1,37 @@
 # Production defaults on macOS arm64, 2026-12-14
 
+## Read-ahead on fresh installs
+
+On macOS ARM64, plain `vk8s create one` downloaded the pinned
+v1.36.6-0c159773 release and OpenSSL. The signed host based on a83c64b
+had SHA-256 `a6fa5768d23b0542ef52a3ae5ce1c2953da3ddd3f0bb0226d0bcd31618a81585`.
+Only the home and service ports were isolated. The installer applied the
+[boot script backport](../RELEASE.md#one-release-per-asset-arch).
+This run used the published VMM and separate Kubernetes executables.
+The node and three system pods were ready after 53 seconds including
+downloads. We waited two minutes and measured ten awake minutes with
+default idle sleep.
+
+| Metric | Baseline mean at 75863d7 | This run | Reduction | 80% target |
+| --- | ---: | ---: | ---: | ---: |
+| Physical memory, MiB | 1,318.5 | 1,086 | 17.6% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.258 | 17.1% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 307.87 | 29.9% | 87.83 |
+
+The VM used 1,050 MiB and 43.51 of 43.55 CPU seconds. The home
+occupied 310,496 KiB and the executable 4,764 KiB. Compared with the
+previous run below, physical memory fell 142 MiB. Guest Cached fell
+from 615,904 to 503,104 KiB and Buffers from 74,684 to 49,284 KiB.
+Anonymous pages rose from 340,496 to 345,176 KiB. The savings came
+primarily from loading fewer disk pages. The small differences in CPU
+and disk use are inconclusive with one run per build.
+
+After sampling, sysfs showed 256 KiB read-ahead on vda, vdc, vdd and
+vde and 8,192 KiB on writable vdb. The node passed readiness, new pod
+IPv4 and DNS, snapshot usage, watches and a 300-ConfigMap workload.
+The cluster and image cache stopped cleanly. The AMD64 archive passed
+an offline installation and byte comparison only.
+
 ## Default cluster with compact tar header reads
 
 One fresh macOS ARM64 run used the default signed host from 98f4e14

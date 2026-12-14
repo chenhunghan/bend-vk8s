@@ -6,10 +6,13 @@ conformance archive. Known divergences from vcluster are listed at the end.
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
-for the 80% target. The December 14 run with compact tar header
-reads used 1,228 MiB physical memory, 7.286% of one core and
-308.03 MiB allocated disk. The VM accounted for 1,193 MiB and
-43.69 of 43.72 CPU seconds. In [offline comparisons](ref/layers-compress.md),
+for the 80% target. The December 14 fresh install with capped read-ahead
+on read-only disks used 1,086 MiB physical memory, 7.258% of one core
+and 307.87 MiB allocated disk. That is 17.6%, 17.1% and 29.9% below
+the baseline. Host memory fell 142 MiB from the preceding run, mostly
+in guest cache and buffers. Existing asset installs stay unchanged.
+
+In [offline comparisons](ref/layers-compress.md),
 omitting trailing zeros from the header lists saved 3.8% of writer
 CPU over 98f4e14. Peak RSS and all 28 images were unchanged.
 
