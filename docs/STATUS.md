@@ -16,6 +16,12 @@ In [three-minute probes](ref/production-footprint.md#idle-requests-over-three-mi
 storage requests fell from 223 to 144 and watch events from 53 to 17.
 The node Lease still renews. Older clusters keep their existing settings.
 
+The ARM64 v1.36.6 guest builder now [shares a local connection to Kine](ref/kube-multicall.md#sharing-the-api-server-connection-to-kine)
+across API server resources. In a native client test with 96 resources,
+the median heap increase fell by 8.15 MiB and additional goroutines
+fell from 576 to 6. The published guest and production measurements
+above still use separate connections.
+
 The [pause counter](ref/production-footprint.md#pause-counter) uses an
 atomic decrement on vCPU exit. Hibernation and resume preserved the
 three system pods. Only 52 MMIO exits per second occurred during the

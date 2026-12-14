@@ -23,7 +23,7 @@ def Multi.go() -> String:
   "go1.26.10"
 
 def Multi.control_hash() -> String:
-  "e9721574261946208bd1da282d9eac4bb5eff042695db256a979baedf407ea35"
+  "0f49b99fba42c08d0329b4603ab1baf972ab344f15a87e95c935b276d4b11fa9"
 
 def Multi.node_hash(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),

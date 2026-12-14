@@ -33,3 +33,7 @@ law kine.splice_one:
   for +after: String
   for +body: String
   {K.Kine.splice([before, old, after], 2n, 2n, body) == [before, body, after] : +List<String>}
+
+# Proposed: only the local SQLite address in Plan.kine_sock is eligible.
+law kine.factory_socket:
+  {K.Kine.factory_socket() == "unix:///var/lib/vcluster/kine.sock" : String}

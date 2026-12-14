@@ -4,6 +4,59 @@ New ARM64 v1.36.6 guest builds use this layout by default. Existing
 vk8s binaries still download the published role disks. The [live measurements](production-footprint.md)
 use those downloads.
 
+## Sharing the API server connection to Kine
+
+The [v1.36.6 storage factory](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/staging/src/k8s.io/apiserver/pkg/storage/storagebackend/factory/etcd3.go#L429-L488)
+opens an etcd client for each resource. With the embedded SQLite
+store they all dial the same Unix socket. New ARM64 control-plane
+builds share a gRPC connection for that socket. Each resource has
+its own context, watcher, lease client and latency wrapper. The
+last release closes the connection, including when setup fails.
+Resource cleanup can be called more than once.
+
+The connection also supplies the endpoint list for database size
+monitoring and the [watch progress capability check](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/staging/src/k8s.io/apiserver/pkg/storage/etcd3/store.go#L206-L208).
+Compaction and health probes retain their own connections. Any
+different endpoint, TLS credentials, egress selector or custom
+tracer provider keeps upstream per-resource clients. A transport
+interruption can now affect all local resources at once. The shared
+connection does not change the on-disk database or the Kubernetes
+client credentials used by controllers.
+
+We ran five alternating pairs of native Go 1.26.10 tests on macOS
+ARM64. Each used a fresh test process, one SQLite-only Kine process,
+a private Unix socket and 96 client views. We selected the original
+or shared path before redirecting the dial to the private socket.
+Each client read a distinct key. The table shows median changes in
+the client process between two forced collections, before and after
+the reads with all clients still open.
+
+| Metric | Separate | Shared |
+| --- | ---: | ---: |
+| Client factory dials | 96 | 1 |
+| Additional goroutines | 576 | 6 |
+| Additional allocated heap, bytes | 9,040,584 | 496,296 |
+
+This saved 8.15 MiB in this client test. The test excludes Kine
+memory and the rest of the API server. It gives no whole-cluster
+footprint estimate. Each test then started two watches on the same
+key, closed one and verified delivery to the other. Embedded etcd
+tests also exercised concurrent store creation and teardown, dial
+and initialization failures, a lease-backed transaction, watch
+progress detection and final connection closure.
+
+Two ARM64 builds produced the same 118,816,930-byte executable,
+SHA-256 `0f49b99fba42c08d0329b4603ab1baf972ab344f15a87e95c935b276d4b11fa9`.
+Keeping Kine and etcdctl from the 7012966 candidate, the XZ control
+plane disk changed from 27,868 to 27,860 KiB. All files and command
+links matched the staged input after extraction. This disk has not
+been published or booted in a VM.
+
+To reproduce, run `tests/storage.sh KUBERNETES_SOURCE.tgz KINE_SOURCE.tgz -v`
+with the two pinned source archives. Use separate invocations with
+`-run '^TestVK8SKine$/^separate$'` and `-run '^TestVK8SKine$/^shared$'`
+for independent heap measurements.
+
 ## NetworkPolicy controller on ARM64
 
 The v1.36.6 ARM64 builder recognizes the stripped kube-router v2.12.0
@@ -544,9 +597,10 @@ but [does not support importing its internal packages as libraries](https://gith
 [K3s embeds the commands](https://github.com/k3s-io/k3s/blob/main/pkg/executor/embed/embed.go)
 using [its own Kubernetes fork](https://github.com/k3s-io/k3s/blob/main/go.mod).
 For vk8s the smaller maintenance commitment is to build inside the
-upstream tree. The build adapts only the package and function names
-of the entry points in a temporary directory. No Kubernetes Go source
-is vendored into vk8s.
+upstream tree. The build adapts command entry points and the pinned
+storage factory in a temporary directory. It restores the original
+factory before reusing the source tree for the worker. No Kubernetes
+Go source is vendored into vk8s.
 
 The packer compiles `host/multicall.bend` for the build machine.
 `src/guest/multicall.bend` defines the pins, entry transformations,

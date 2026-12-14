@@ -22,3 +22,6 @@ def L.kine.watch_capacity():
 
 def L.kine.splice_one(before, old, after, body):
   {==}
+
+def L.kine.factory_socket():
+  {==}

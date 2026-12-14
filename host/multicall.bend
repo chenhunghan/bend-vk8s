@@ -130,6 +130,29 @@ def MC.compiler.for(+compiler: String, work: String) -> IO(+List<String>):
 def MC.compiler(work: String) -> IO(+List<String>):
   MC.compiler.for(M.Multi.go(), work)
 
+def MC.adapt(+path: String, hash: String, adapt: String -> String) -> IO(Unit):
+  do IO<Unit>:
+    MC.verify(path, hash, path)
+    body : String <- MC.run("cat", [path])
+    MC.write(path, adapt(body))
+
+# The worker build can reuse this tree. Restore the original factory
+# immediately after compiling the control plane.
+def MC.storage(node: Bool, restore: Bool, +src: String) -> IO(Unit):
+  match node restore:
+    case True{} _:
+      IO.pure(Unit, Unit{})
+    case False{} False{}:
+      do IO<Unit>:
+        +path : String = src ++ K.Kine.factory_path()
+        _ : String <- MC.run("cp", [path, path ++ ".original"])
+        MC.adapt(path, K.Kine.factory_hash(), K.Kine.factory)
+    case False{} True{}:
+      do IO<Unit>:
+        +path : String = src ++ K.Kine.factory_path()
+        _ : String <- MC.run("mv", [path ++ ".original", path])
+        IO.pure(Unit, Unit{})
+
 def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +exe: String) -> IO(Unit):
   do IO<Unit>:
     +src : String = work ++ "/kubernetes-" ++ M.Multi.commit()
@@ -141,7 +164,9 @@ def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +exe: 
     MC.write(cmd ++ "/main.go", M.Multi.launcher(node))
     base : +List<String> <- MC.compiler(work)
     env : +List<String> = M.Multi.tool_env(base, arch, node)
+    MC.storage(node, False{}, src)
     _ : String <- MC.run("env", M.Multi.build(env, src, exe, node))
+    MC.storage(node, True{}, src)
     _ : String <- MC.run("mv", [cmd, work ++ "/entry-" ++ M.Multi.role(node)])
     IO.pure(Unit, Unit{})
 
@@ -200,12 +225,6 @@ def MC.all(names: +List<String>, +root: String) -> IO(Bool):
         ok : Bool <- MC.exists(root ++ "/" ++ name)
         rest : Bool <- MC.all(t, root)
         return ok && rest
-
-def MC.adapt(+path: String, hash: String, adapt: String -> String) -> IO(Unit):
-  do IO<Unit>:
-    MC.verify(path, hash, path)
-    body : String <- MC.run("cat", [path])
-    MC.write(path, adapt(body))
 
 # Both the package builder and the native watch tests use this exact tree.
 def MC.kine.source(+work: String, +archive: String) -> IO(Unit):
@@ -511,6 +530,12 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
   match args:
     case [p, "guest", version, arch, inputs, cache, work]:
       MC.guest(M.Multi.supported(version, arch), M.Multi.path(cwd, inputs), M.Multi.path(cwd, cache), M.Multi.path(cwd, work))
+    case [p, "storage-source", archive, work]:
+      do IO<Unit>:
+        +dir : String = M.Multi.path(cwd, work)
+        _ : String <- MC.run("mkdir", [dir])
+        MC.extract(False{}, dir, M.Multi.path(cwd, archive))
+        MC.storage(False{}, False{}, dir ++ "/kubernetes-" ++ M.Multi.commit())
     case [p, "firewall-source", archive, work]:
       do IO<Unit>:
         +dir : String = M.Multi.path(cwd, work)
@@ -521,7 +546,7 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
     case [p, "build", arch, archive, work]:
       MC.standalone(M.Multi.commands(False{}), arch, M.Multi.path(cwd, archive), M.Multi.path(cwd, work))
     case _:
-      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | kine-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
+      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | storage-source ARCHIVE WORK | kine-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
 
 def main() -> IO(Unit):
   do IO<Unit>:

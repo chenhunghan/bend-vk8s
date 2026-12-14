@@ -104,6 +104,13 @@ time and reopens a SQLite database with the upstream indexes. Verify
 the new driver before repinning. The [watch benchmark](ref/kube-multicall.md#filtering-sqlite-watch-batches)
 also checks delivery as it runs.
 
+For the [local storage connection](ref/kube-multicall.md#sharing-the-api-server-connection-to-kine),
+review the pinned Kubernetes storage factory, the client methods
+used by the etcd3 store and the watch progress gates when changing
+versions. Verify the SHA-256 and line ranges in `Kine.factory` and
+run `tests/storage.sh KUBERNETES_SOURCE.tgz KINE_SOURCE.tgz -race`.
+Check that watches recover after Kine restarts in a test guest.
+
 The verified ARM64 control-plane image includes `vk8s-paired-v1`.
 Check that both listeners start under one PID in the controller manager
 log and that scheduler overrides start a separate scheduler. Repeat a

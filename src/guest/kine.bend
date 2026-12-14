@@ -150,3 +150,93 @@ def Kine.generic(body: String) -> String:
   current = Kine.splice(start, 348n, 348n, "\tsql = d.pointQuery(sql, prefix)\n\tif limit > 0 {")
   helper = Kine.splice(current, 340n, 340n, "\n" ++ Kine.point_lookup() ++ "\n")
   String.join(Kine.splice(helper, 81n, 81n, "\tSQLitePointQueries map[string]string"), "\n")
+
+# Kubernetes v1.36.6 storagebackend/factory/etcd3.go. Only edit the
+# resource client, endpoint checks and cleanup paths in newETCD3Storage.
+def Kine.factory_hash() -> String:
+  "411f42eea548b4e91a974b712cbdd98c89b2f7a00f4664e5d795770bb30ee2a7"
+
+def Kine.factory_path() -> String:
+  "/staging/src/k8s.io/apiserver/pkg/storage/storagebackend/factory/etcd3.go"
+
+def Kine.factory_socket() -> String:
+  "unix:///var/lib/vcluster/kine.sock"
+
+def Kine.factory_adapter() -> String:
+  "// Only the local, uncredentialed Kine endpoint with default tracing.\n"
+    ++ "// Probes, the compactor and all other transports keep their own clients.\n"
+    ++ "func vk8sLocal(c storagebackend.TransportConfig) bool {\n"
+    ++ "\treturn len(c.ServerList) == 1 && c.ServerList[0] == \"" ++ Kine.factory_socket() ++ "\" &&\n"
+    ++ "\t\tc.CertFile == \"\" && c.KeyFile == \"\" && c.TrustedCAFile == \"\" && c.EgressLookup == nil &&\n"
+    ++ "\t\treflect.TypeOf(c.TracerProvider) == reflect.TypeOf(tracing.NewNoopTracerProvider())\n"
+    ++ "}\n"
+    ++ "\n"
+    ++ "var vk8sConn struct {\n"
+    ++ "\tsync.Mutex\n"
+    ++ "\tclient *kubernetes.Client\n"
+    ++ "\tusers  int\n"
+    ++ "}\n"
+    ++ "\n"
+    ++ "func vk8sStorageClient(c storagebackend.TransportConfig) (*kubernetes.Client, *clientv3.Client, func(), error) {\n"
+    ++ "\tif !vk8sLocal(c) {\n"
+    ++ "\t\tclient, err := newETCD3Client(c)\n"
+    ++ "\t\tif err != nil {\n"
+    ++ "\t\t\treturn nil, nil, nil, err\n"
+    ++ "\t\t}\n"
+    ++ "\t\treturn client, client.Client, func() { _ = client.Close() }, nil\n"
+    ++ "\t}\n"
+    ++ "\n"
+    ++ "\tvk8sConn.Lock()\n"
+    ++ "\tdefer vk8sConn.Unlock()\n"
+    ++ "\tif vk8sConn.client == nil {\n"
+    ++ "\t\tclient, err := newETCD3Client(c)\n"
+    ++ "\t\tif err != nil {\n"
+    ++ "\t\t\treturn nil, nil, nil, err\n"
+    ++ "\t\t}\n"
+    ++ "\t\tvk8sConn.client = client\n"
+    ++ "\t}\n"
+    ++ "\tvk8sConn.users++\n"
+    ++ "\tbase := vk8sConn.client.Client\n"
+    ++ "\n"
+    ++ "\t// The store decorates KV and owns its watch streams. Never copy a\n"
+    ++ "\t// client mutex or let one resource's destruction cancel another.\n"
+    ++ "\tview := clientv3.NewCtxClient(base.Ctx(), clientv3.WithZapLogger(base.GetLogger()))\n"
+    ++ "\tview.KV = base.KV\n"
+    ++ "\tview.Watcher = clientv3.NewWatcher(base)\n"
+    ++ "\tview.Lease = clientv3.NewLease(base)\n"
+    ++ "\tclient := &kubernetes.Client{Client: view}\n"
+    ++ "\tclient.Kubernetes = client\n"
+    ++ "\n"
+    ++ "\trelease := sync.OnceFunc(func() {\n"
+    ++ "\t\t_ = view.Close()\n"
+    ++ "\t\tvk8sConn.Lock()\n"
+    ++ "\t\tvk8sConn.users--\n"
+    ++ "\t\tlast := vk8sConn.users == 0\n"
+    ++ "\t\tif last {\n"
+    ++ "\t\t\tvk8sConn.client = nil\n"
+    ++ "\t\t}\n"
+    ++ "\t\tvk8sConn.Unlock()\n"
+    ++ "\t\tif last {\n"
+    ++ "\t\t\t_ = base.Close()\n"
+    ++ "\t\t}\n"
+    ++ "\t})\n"
+    ++ "\treturn client, base, release, nil\n"
+    ++ "}\n"
+
+def Kine.factory(body: String) -> String:
+  destroy = Kine.splice(String.lines(body), 479n, 479n, "\t\t\treleaseClient()")
+  check = Kine.splice(destroy, 470n, 470n,
+    "\t// NewCtxClient has no endpoints. Probe watch progress on the transport,\n"
+    ++ "\t// with the same gates as etcd3.New in this revision of store.go.\n"
+    ++ "\tif transport != client.Client && (utilfeature.DefaultFeatureGate.Enabled(genericfeatures.ConsistentListFromCache) || utilfeature.DefaultFeatureGate.Enabled(genericfeatures.WatchList)) {\n"
+    ++ "\t\tetcdfeature.DefaultFeatureSupportChecker.CheckClient(transport.Ctx(), transport, storage.RequestWatchProgress)\n"
+    ++ "\t}\n\tvar once sync.Once")
+  store = Kine.splice(check, 467n, 467n, "\t\treleaseClient()")
+  monitor = Kine.splice(store, 447n, 447n, "\t\treleaseClient()")
+  status = Kine.splice(monitor, 444n, 444n,
+    "\tstopDBSizeMonitor, err := startDBSizeMonitorPerEndpoint(transport, c.DBMetricPollInterval)")
+  client = Kine.splice(status, 435n, 435n,
+    "\tclient, transport, releaseClient, err := vk8sStorageClient(c.Transport)")
+  feature = Kine.splice(client, 53n, 53n,
+    "\tetcdfeature \"k8s.io/apiserver/pkg/storage/feature\"\n\t\"k8s.io/apiserver/pkg/storage/storagebackend\"")
+  String.join(Kine.splice(feature, 27n, 27n, "\t\"path\"\n\t\"reflect\""), "\n") ++ "\n" ++ Kine.factory_adapter()
