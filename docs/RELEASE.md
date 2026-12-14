@@ -199,17 +199,29 @@ A pin bump of any of these files:
 2. Pack them and pin them: `scripts/release-assets.sh [DIR] ARCH`. This
    writes `out/release/<arch>/` (the archives, `SHA256SUMS`, `VERSION`,
    and copies of `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENSES.md`)
-   and `src/cli/manifest_<arch>.bend`. Commit the manifest. When a pin
+   and `src/cli/manifest_<arch>.bend`. Commit the manifest. The generated
+   `members()` binds each eligible unpacked file's size and SHA-256 to
+   its archive name and SHA-256. When a pin
    changes (kernel, Kubernetes bundle, gVisor, kube-router, an image, a
    Debian package added), bring `THIRD_PARTY_LICENSES.md` up to date
    first: it states versions.
    arm64 only, on the Mac: `scripts/host-openssl.sh "$(brew --prefix
    openssl@3)/lib" out/release/arm64` writes `libssl.3.dylib.tgz` and
    `libcrypto.3.dylib.tgz` (install names relative, ad hoc signed;
-   docs/ref/macos-tls.md) and prints their SHA-256. Pin both in
-   `Manifest.host_darwin` (src/cli/manifest.bend, by hand) and commit it
-   with the manifest; add OpenSSL's `LICENSE.txt` to the release notes or
+   docs/ref/macos-tls.md) and prints archive hashes and unpacked file pins.
+   Update `Manifest.host_darwin` and `Manifest.host_members` respectively
+   in `src/cli/manifest.bend` and commit it with the manifest.
+   Add OpenSSL's `LICENSE.txt` to the release notes or
    files. A Mac then needs no Homebrew.
+
+   During installation vk8s looks for matching kernels, root and role
+   disks and Mac libraries in earlier release directories. It attempts
+   a copy-on-write clone into private staging and verifies the staged
+   bytes before installation. macOS can fall back to a normal copy.
+   Linux requires reflink support for reuse. Otherwise vk8s downloads
+   and verifies the archive as usual. Rollback files have independent
+   inodes. The writable disk template and initramfs always take the
+   archive path.
 3. From that commit, build each binary of the arch:
    - `vk8s-darwin-arm64`: `scripts/build-mac.sh` on the Mac (ad-hoc signed
      with the Hypervisor entitlement).

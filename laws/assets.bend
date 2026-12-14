@@ -221,3 +221,22 @@ law assets.boot.other_member:
   for +arm: Bool
   for +amd: Bool
   {A.Assets.boot.select(False{}, arm, amd) == "" : String}
+
+# Proposed: cross-release reuse requires the exact pinned archive.
+# The writable template and version-specific init always follow the
+# normal installer, even when a manifest accidentally names them.
+law assets.reuse.sparse:
+  {A.Assets.reusable("data.img.tgz") == False{} : Bool}
+
+law assets.reuse.boot:
+  {A.Assets.reusable("vk8s.cpio.tgz") == False{} : Bool}
+
+law assets.reuse.different:
+  for +name: String
+  for size: U32
+  for digest: String
+  {A.Assets.member(name, "new", [A.Member{name, "old", size, digest}]) == None{} : Maybe<&2, A.Member>}
+
+law assets.reuse.missing:
+  for +download: String
+  {A.Assets.reuse(None{}, download) == download : String}

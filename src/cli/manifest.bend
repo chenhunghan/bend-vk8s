@@ -26,6 +26,15 @@ def Manifest.host_darwin() -> List<&2, A.AssetFile>:
   [A.AssetFile{"libssl.3.dylib.tgz", "bf566aa5576457fdc2e611db7b6bc32819bedeaa8c8f5f7ea2e9382377b7cf2c"},
    A.AssetFile{"libcrypto.3.dylib.tgz", "e274142a1660ce1880a6783148f263d518d515115c2d687357b6f553bf1c741b"}]
 
+# Verified unpacked files eligible for copy-on-write reuse.
+def Manifest.host_members() -> List<&2, A.Member>:
+  [A.Member{"libssl.3.dylib.tgz", "bf566aa5576457fdc2e611db7b6bc32819bedeaa8c8f5f7ea2e9382377b7cf2c", 883184, "aa5592da518730e26b5a1a7a7a258af138512d82d0ad345fd56df2437febb982"},
+   A.Member{"libcrypto.3.dylib.tgz", "e274142a1660ce1880a6783148f263d518d515115c2d687357b6f553bf1c741b", 4692784, "a04e19cf8931e6fbdb620d36c70966526cfe5442a99e1550af57370a1dcf4337"}]
+
+def Manifest.members(+ver: String) -> List<&2, A.Member>:
+  Bool.pick(List<&2, A.Member>, String.eq(ver, MA.ManifestArm64.version()), MA.ManifestArm64.members(),
+    Bool.pick(List<&2, A.Member>, String.eq(ver, MX.ManifestAmd64.version()), MX.ManifestAmd64.members(), []))
+
 # The arm64 set (macOS on Apple Silicon, Linux arm64).
 def Manifest.version() -> String:
   MA.ManifestArm64.version()

@@ -102,6 +102,8 @@ for s in $sets; do COPYFILE_DISABLE=1 tar "${tarx[@]}" -C "$src" -czSf "$out/$s.
 sum=$(cd "$out" && for f in $files; do sha256 "$f.tgz"; done)
 setsum=$(cd "$out" && for s in $sets; do sha256 "$s.img.tgz"; done)
 ver="$K8S-$(printf '%s\n%s' "$sum" "$setsum" | sha256 | cut -c1-8)"
+manifest=$(mktemp "src/cli/.manifest_$arch.XXXXXX")
+trap 'rm -f "$manifest"' EXIT
 {
   echo "import Base"
   echo "import ./assets.bend as A"
@@ -133,7 +135,26 @@ ver="$K8S-$(printf '%s\n%s' "$sum" "$setsum" | sha256 | cut -c1-8)"
     printf 'A.SetFile{"%s", A.AssetFile{"%s", "%s"}}' "${n%.img.tgz}" "$n" "$h"; first=0
   done <<<"$setsum"
   echo "]"
-} > "src/cli/manifest_$arch.bend"
+  # Hash the actual archive payload, not the current source path.
+  # Leave the sparse template and the version-specific boot script alone.
+  echo
+  echo "# Verified unpacked files eligible for copy-on-write reuse."
+  echo "def $def.members() -> List<&2, A.Member>:"
+  printf '  ['
+  first=1
+  while read -r h n; do
+    case "$n" in Image.tgz|*.img.tgz) ;; *) continue ;; esac
+    [ "$n" != data.img.tgz ] || continue
+    size=$(tar -xOzf "$out/$n" "${n%.tgz}" | wc -c | tr -d ' ')
+    [ "$size" -lt 4294967296 ] || continue
+    raw=$(tar -xOzf "$out/$n" "${n%.tgz}" | sha256 | cut -d' ' -f1)
+    [ $first = 1 ] || printf ',\n   '
+    printf 'A.Member{"%s", "%s", %s, "%s"}' "$n" "$h" "$size" "$raw"; first=0
+  done <<<"$(printf '%s\n%s' "$sum" "$setsum")"
+  echo "]"
+} > "$manifest"
+chmod 644 "$manifest"
+mv -f "$manifest" "src/cli/manifest_$arch.bend"
 printf '%s\n%s\n' "$sum" "$setsum" | grep . > "$out/SHA256SUMS"
 echo "$ver" > "$out/VERSION"
 # vk8s's license and notice, and the licenses and sources of the

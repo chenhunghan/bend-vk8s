@@ -1,5 +1,38 @@
 # Production defaults on macOS arm64, 2026-12-14
 
+## Reusing files across releases
+
+The signed host based on 5087324 with the installer changes had SHA-256
+`cce9d38b03f6dc60710bf2092d08c1ea34c2119b25460ae2f9cc957b88bec94e`.
+With only home and ports isolated, `vk8s create one` used the pinned
+VMM, published v1.36.6-0c159773 guest and OpenSSL. The node and three
+system pods were ready after 53 seconds. We allowed two minutes to
+settle and sampled ten awake minutes with default sleep enabled.
+
+| Metric | Baseline mean at 75863d7 | This run | Reduction | 80% target |
+| --- | ---: | ---: | ---: | ---: |
+| Physical memory, MiB | 1,318.5 | 1,077 | 18.3% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.286 | 16.8% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 306.00 | 30.3% | 87.83 |
+
+The fresh home used 308,560 KiB and the executable used 4,780 KiB.
+There was no previous installation to reuse. The post-sample watch
+and 300-ConfigMap checks passed.
+
+Separately, the published ARM64 guest and the [staged candidate](kube-multicall.md#arm64-release-candidate-at-7012966)
+have identical kernel and OpenSSL files. Together they account for
+16,000,800 unpacked bytes and 12,944,976 bytes of candidate downloads
+that a cache hit can skip. The root and role disks changed. These
+are file lengths. APFS can charge the same shared blocks to both
+files in `du`, so physical savings cannot be inferred from those lengths.
+
+We also tested the generated installer with downloads disabled and the
+freshly installed files exposed under a different release name. The
+kernel, both libraries and two role disks all had distinct inodes and
+matching APFS clone IDs between source and destination. Both library
+signatures verified. This check deliberately used identical role disks
+to exercise reuse. Linux reflinks remain untested on a native filesystem.
+
 ## Larger Zstd blocks for large layers
 
 A fresh default installation on macOS ARM64 used the signed host based

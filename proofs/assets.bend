@@ -208,3 +208,15 @@ def L.assets.boot.custom():
 
 def L.assets.boot.other_member(arm, amd):
   {==}
+
+def L.assets.reuse.sparse():
+  {==}
+
+def L.assets.reuse.boot():
+  {==}
+
+def L.assets.reuse.different(name, size, digest):
+  {==}
+
+def L.assets.reuse.missing(download):
+  {==}

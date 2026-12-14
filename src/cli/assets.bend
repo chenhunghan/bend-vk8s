@@ -104,20 +104,78 @@ def Assets.fetch_one_strict(+base: String, +ver: String, f: AssetFile) -> String
         ++ "; tar -xzSf \"$t/" ++ name ++ "\" -C \"$t\" " ++ P.Plan.sh_quote(member) ++ " && rm -f \"$t/" ++ name ++ "\" || { rm -rf \"$t\"; exit 1; }; "
         ++ Assets.boot_patch(member, ver, sum) ++ Assets.compress_sh(member)
 
-def Assets.fetch_all(+base: String, +ver: String, fs: List<&2, AssetFile>) -> String:
+# Each entry binds a member digest and length to a specific archive
+# pin. No cache index or previous release manifest is trusted.
+type Member is Data:
+  Member{archive: String, sum: String, bytes: U32, digest: String}
+
+def Assets.member(+name: String, +sum: String, pins: List<&2, Member>) -> Maybe<&2, Member>:
+  match pins:
+    case Nil{}:
+      None{}
+    case Con{+p, rest}:
+      match p:
+        case Member{+file, +sha, bytes, digest}:
+          Bool.pick(Maybe<&2, Member>, String.eq(sha, sum) && String.eq(file, name),
+            Some{p}, Assets.member(name, sum, rest))
+
+# Staging is beside the release for boot files, inside the release for
+# roles and inside its host directory for the two Darwin libraries.
+def Assets.reuse_path(+name: String) -> String:
+  +boot = String.eq(name, "Image.tgz") || String.eq(name, "base.img.tgz")
+  +host = String.eq(name, "libssl.3.dylib.tgz") || String.eq(name, "libcrypto.3.dylib.tgz")
+  +up = Bool.pick(String, boot, "..", Bool.pick(String, host, "../../..", "../.."))
+  "\"$t\"/" ++ up ++ "/v*.*.*-????????/" ++ Bool.pick(String, host, "host/", "")
+    ++ P.Plan.sh_quote(String.take(name, Nat.sub(String.length(name), 4n)))
+
+# Clone before checking the digest so a concurrent prune or replacement
+# cannot change the bytes we install. Use a private inode, never a hard
+# link. A size check skips hashing large role images that changed.
+def Assets.reuse(pin: Maybe<&2, Member>, download: String) -> String:
+  match pin:
+    case None{}:
+      download
+    case Some{Member{+name, sum, +bytes, +digest}}:
+      +member = String.take(name, Nat.sub(String.length(name), 4n))
+      "if ! (for prev in " ++ Assets.reuse_path(name) ++ "; do "
+        ++ "[ -f \"$prev\" ] && [ ! -L \"$prev\" ] || continue; "
+        ++ "case $(uname -s) in Darwin) size=$(stat -f %z \"$prev\") && set -- -cP ;; "
+        ++ "Linux) size=$(stat -c %s \"$prev\") && set -- --reflink=always -P ;; *) break ;; esac || continue; "
+        ++ "[ \"$size\" = " ++ U32.show(bytes) ++ " ] || continue; "
+        ++ "cp \"$@\" \"$prev\" \"$t/.reuse\" && [ -f \"$t/.reuse\" ] && [ ! -L \"$t/.reuse\" ]"
+        ++ " && chmod 600 \"$t/.reuse\" && echo " ++ P.Plan.sh_quote(digest ++ "  .reuse")
+        ++ " | (cd \"$t\" && " ++ Assets.sha256_check() ++ ")"
+        ++ " && mv \"$t/.reuse\" \"$t\"/" ++ P.Plan.sh_quote(member) ++ " && exit 0; "
+        ++ "rm -f \"$t/.reuse\" || break; done; exit 1) 2>/dev/null; then " ++ download ++ "fi; "
+
+# Neither the sparse writable template nor the boot script backport
+# may be satisfied by an unpacked member, even with an erroneous pin.
+def Assets.reusable(+name: String) -> Bool:
+  Bool.not(String.eq(name, "data.img.tgz") || String.eq(name, "vk8s.cpio.tgz"))
+
+def Assets.install(+base: String, +ver: String, +f: AssetFile, pins: List<&2, Member>) -> String:
+  match f:
+    case AssetFile{+name, sum}:
+      pin = Bool.pick(Maybe<&2, Member>, Assets.reusable(name), Assets.member(name, sum, pins), None{})
+      Assets.reuse(pin, Assets.fetch_one_strict(base, ver, f))
+
+def Assets.fetch_all(+base: String, +ver: String, fs: List<&2, AssetFile>, +pins: List<&2, Member>) -> String:
   match fs:
     case Nil{}:
       ""
     case Con{f, rest}:
-      Assets.fetch_one_strict(base, ver, f) ++ Assets.fetch_all(base, ver, rest)
+      Assets.install(base, ver, f, pins) ++ Assets.fetch_all(base, ver, rest, pins)
 
 # Download into a fresh, private staging directory beside the target
 # (mktemp, mode 0700, unique per run), verify, unpack, then rename it into
 # place unless another run finished first: no run deletes another's work,
 # and vk8s never sees a partial asset set.
-def Assets.fetch_sh(+dir: String, +base: String, +ver: String, fs: List<&2, AssetFile>) -> String:
+def Assets.fetch_sh.pinned(+dir: String, +base: String, +ver: String, fs: List<&2, AssetFile>, +pins: List<&2, Member>) -> String:
   "umask 077; mkdir -p \"$(dirname " ++ P.Plan.sh_quote(dir) ++ ")\" && t=$(mktemp -d \"$(dirname " ++ P.Plan.sh_quote(dir) ++ ")/.fetch.XXXXXX\") || exit 1; "
-    ++ Assets.fetch_all(base, ver, fs) ++ "chmod 755 \"$t\"; if [ -e " ++ P.Plan.sh_quote(dir) ++ " ]; then rm -rf \"$t\"; else mv \"$t\" " ++ P.Plan.sh_quote(dir) ++ "; fi"
+    ++ Assets.fetch_all(base, ver, fs, pins) ++ "chmod 755 \"$t\"; if [ -e " ++ P.Plan.sh_quote(dir) ++ " ]; then rm -rf \"$t\"; else mv \"$t\" " ++ P.Plan.sh_quote(dir) ++ "; fi"
+
+def Assets.fetch_sh(+dir: String, +base: String, +ver: String, fs: List<&2, AssetFile>) -> String:
+  Assets.fetch_sh.pinned(dir, base, ver, fs, [])
 
 # Whether every archive is pinned by a 64-character SHA-256 hex digest.
 def Assets.pinned(fs: List<&2, AssetFile>) -> Bool:
@@ -222,23 +280,26 @@ def Assets.file_paths(+dir: String, fs: List<&2, AssetFile>) -> +List<String>:
     case Con{AssetFile{+name, sum}, t}:
       Con{dir ++ "/" ++ String.take(name, Nat.sub(String.length(name), 4n)), Assets.file_paths(dir, t)}
 
-def Assets.fetch_missing(+dir: String, +base: String, +ver: String, fs: List<&2, AssetFile>) -> String:
+def Assets.fetch_missing(+dir: String, +base: String, +ver: String, fs: List<&2, AssetFile>, +pins: List<&2, Member>) -> String:
   match fs:
     case Nil{}:
       ""
     case Con{AssetFile{+name, +sum}, rest}:
       "if [ ! -f " ++ P.Plan.sh_quote(dir ++ "/" ++ String.take(name, Nat.sub(String.length(name), 4n))) ++ " ]; then "
-        ++ Assets.fetch_one_strict(base, ver, AssetFile{name, sum}) ++ "fi; " ++ Assets.fetch_missing(dir, base, ver, rest)
+        ++ Assets.install(base, ver, AssetFile{name, sum}, pins) ++ "fi; " ++ Assets.fetch_missing(dir, base, ver, rest, pins)
 
 # Fetch the archives whose file the assets dir lacks into a fresh,
 # private staging dir inside it (Assets.fetch_one_strict: checksum, one
 # member), then move each file into place unless another run placed it
 # first: the base files' dir gains a set without being replaced.
-def Assets.fetch_into_sh(+dir: String, +base: String, +ver: String, fs: List<&2, AssetFile>) -> String:
+def Assets.fetch_into_sh.pinned(+dir: String, +base: String, +ver: String, fs: List<&2, AssetFile>, +pins: List<&2, Member>) -> String:
   +d = P.Plan.sh_quote(dir)
   "umask 077; mkdir -p " ++ d ++ " && t=$(mktemp -d " ++ d ++ "/.fetch.XXXXXX) || exit 1; "
-    ++ Assets.fetch_missing(dir, base, ver, fs)
+    ++ Assets.fetch_missing(dir, base, ver, fs, pins)
     ++ "for f in \"$t\"/*; do [ -f \"$f\" ] || continue; n=${f##*/}; [ -e " ++ d ++ "/\"$n\" ] || mv \"$f\" " ++ d ++ "/\"$n\"; done; rm -rf \"$t\""
+
+def Assets.fetch_into_sh(+dir: String, +base: String, +ver: String, fs: List<&2, AssetFile>) -> String:
+  Assets.fetch_into_sh.pinned(dir, base, ver, fs, [])
 
 # --- Optional sets (docs/ref/review-bend-vk8s-pr-48.md #3). The build
 # makes images only after scripts/guest/images.sh ran, and a release pins

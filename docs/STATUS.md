@@ -6,9 +6,11 @@ conformance archive. Known divergences from vcluster are listed at the end.
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
-for the 80% target. The December 14 fresh install used 1,077 MiB physical
-memory, 7.275% of one core and 305.73 MiB allocated disk. That is
-18.3%, 16.9% and 30.4% below the baseline. Larger Zstd blocks for
+for the 80% target. The latest December 14 fresh install used 1,077 MiB
+physical memory, 7.286% of one core and 306.00 MiB allocated disk. That
+is 18.3%, 16.8% and 30.3% below the baseline. Upgrades can now reuse
+unchanged files from earlier installations after verifying their hashes.
+Larger Zstd blocks for
 five of the 28 system layers saved 2,052 KiB. The previous change
 capped read-ahead on read-only disks and reduced host memory by
 142 MiB in one comparison. Existing assets and layers stay unchanged.

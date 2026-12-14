@@ -60,4 +60,10 @@ touch "$out/SHA256SUMS"
 { grep -v '  libssl\.3\.dylib\.tgz$\|  libcrypto\.3\.dylib\.tgz$' "$out/SHA256SUMS" || true; echo "$sums"; } > "$stage/sums"
 mv "$stage/sums" "$out/SHA256SUMS"
 echo "$sums"
-echo "next: upload both archives to the arm64 release and pin them in Manifest.host_darwin (src/cli/manifest.bend)"
+while read -r sum name; do
+  member=${name%.tgz}
+  size=$(wc -c < "$stage/$member" | tr -d ' ')
+  digest=$(shasum -a 256 "$stage/$member" | cut -d' ' -f1)
+  printf 'A.Member{"%s", "%s", %s, "%s"}\n' "$name" "$sum" "$size" "$digest"
+done <<<"$sums"
+echo "next: pin both archives in Manifest.host_darwin and their contents in Manifest.host_members (src/cli/manifest.bend)"

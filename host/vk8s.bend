@@ -937,7 +937,7 @@ def Vk8s.tls.fetch.go(go: Bool, +dir: String, +ver: String) -> IO(Unit):
       do IO<Unit>:
         Vk8s.say("Downloading OpenSSL 3 for this Mac (once) into " ++ dir ++ "...")
         +base : String <- Vk8s.getenv("VK8S_ASSETS_URL", A.Assets.default_base())
-        +r : Sh <- Vk8s.sh(A.Assets.fetch_into_sh(dir, base, ver, M.Manifest.host_darwin()))
+        +r : Sh <- Vk8s.sh(A.Assets.fetch_into_sh.pinned(dir, base, ver, M.Manifest.host_darwin(), M.Manifest.host_members()))
         Vk8s.unless(Vk8s.sh_ok.of(r), Vk8s.say("warning: could not fetch OpenSSL 3 for this host: " ++ String.trim(Vk8s.raw.out(r))))
 
 # With the guest assets of a release that pins the macOS host's OpenSSL
@@ -958,7 +958,7 @@ def Vk8s.assets.fetch(have: Bool, +dir: String, +ver: String, files: List<&2, A.
       do IO<String>:
         Vk8s.say("Downloading vk8s guest assets " ++ ver ++ " (once) into " ++ dir ++ "...")
         +base : String <- Vk8s.getenv("VK8S_ASSETS_URL", A.Assets.default_base())
-        +r : Sh <- Vk8s.sh(A.Assets.fetch_sh(dir, base, ver, files))
+        +r : Sh <- Vk8s.sh(A.Assets.fetch_sh.pinned(dir, base, ver, files, M.Manifest.members(ver)))
         Vk8s.unless(Vk8s.sh_ok.of(r), Vk8s.die("could not fetch the guest assets: " ++ String.trim(Vk8s.raw.out(r))))
         return dir
 
@@ -1337,7 +1337,7 @@ def Vk8s.sets_fetch(have: Bool, release: Bool, +arch: String, +assets: String, +
       do IO<Unit>:
         Vk8s.say("Downloading vk8s guest asset sets (" ++ String.join(sets, ", ") ++ ") of " ++ M.Manifest.version_for(arch) ++ " into " ++ assets ++ ", once...")
         +base : String <- Vk8s.getenv("VK8S_ASSETS_URL", A.Assets.default_base())
-        +r : Sh <- Vk8s.sh(A.Assets.fetch_into_sh(assets, base, M.Manifest.version_for(arch), A.Assets.set_files(sets, M.Manifest.sets_for(arch))))
+        +r : Sh <- Vk8s.sh(A.Assets.fetch_into_sh.pinned(assets, base, M.Manifest.version_for(arch), A.Assets.set_files(sets, M.Manifest.sets_for(arch)), M.Manifest.members(M.Manifest.version_for(arch))))
         Vk8s.unless(Vk8s.sh_ok.of(r), Vk8s.die("could not fetch the guest asset sets: " ++ String.trim(Vk8s.raw.out(r))))
     case False{} False{}:
       IO.pure(Unit, Unit{})

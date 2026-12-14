@@ -22,3 +22,13 @@ def ManifestAmd64.sets() -> List<&2, A.SetFile>:
    A.SetFile{"control-plane", A.AssetFile{"control-plane.img.tgz", "0a6e6d10a7a43cc5b5a8371b08cac3f449613a7f6c683b3378e7415ca865f0fb"}},
    A.SetFile{"etcd", A.AssetFile{"etcd.img.tgz", "874bc1fce4d4ec00604d38281685b828660d70a4597332e0d526a964581e598c"}},
    A.SetFile{"classic", A.AssetFile{"classic.img.tgz", "3c9601b6cd1830b7ac7422e386a593446dc3067951ea25d6da362a542701f413"}}]
+
+# Verified unpacked files eligible for copy-on-write reuse.
+def ManifestAmd64.members() -> List<&2, A.Member>:
+  [A.Member{"Image.tgz", "5bda071694e8a16bf66dca52a449d758aef992fc62643d8ab61abde345ca7642", 12661760, "9aa581d9dc7c4b23d13c05fb68bd0bfc5e5a3110ca57c643b229d27d1a619641"},
+   A.Member{"base.img.tgz", "46a5298b555595bf46a9a8cdcb5394067d7eb9ba97388877d6a38c511aa1c36d", 12443648, "b47dc586da343a99af63049239953bb9407825239f27fd120166aaf59eb40029"},
+   A.Member{"node.img.tgz", "60384f6bb649584f0af08c988e113ccb4b2cf02f2efe5d6fbf576843b823e0c2", 111484928, "72a620a7ee7cd7d008891def79a28bfb9dda48592bb206e2e96fe7210d6f2e81"},
+   A.Member{"gvisor.img.tgz", "99286043f68cfb65d6d841026d638507f1a7de150365ecb72a476d6eb477e602", 50946048, "d6e4b0e27c2cf75b075443c2c71eff2a1d0585f98e45ab5c9eee6e99fe4190ee"},
+   A.Member{"control-plane.img.tgz", "0a6e6d10a7a43cc5b5a8371b08cac3f449613a7f6c683b3378e7415ca865f0fb", 86130688, "063d47ff27e81e49afdc6d57ddb264f37b43169cd11611fc8304aae4c2938c1b"},
+   A.Member{"etcd.img.tgz", "874bc1fce4d4ec00604d38281685b828660d70a4597332e0d526a964581e598c", 14139392, "0f56a7ed027ad839c1676329ef58acf501bff2cc4cb340bc27c0e76369fd0664"},
+   A.Member{"classic.img.tgz", "3c9601b6cd1830b7ac7422e386a593446dc3067951ea25d6da362a542701f413", 27250688, "51e67207620f286c55d3e9682e5eaab6f766b37c554bfa15f818a61f7c38ba5b"}]
