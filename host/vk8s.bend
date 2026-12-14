@@ -4354,12 +4354,14 @@ def Vk8s.rotate_ca(+name: String, +dir: String) -> IO(Unit):
     Vk8s.say("Rotating the certificate authority of vCluster " ++ name ++ "...")
     ok : Bool <- Vk8s.request(dir, "certs-rotate-ca")
     Vk8s.unless(ok, Vk8s.die("CA rotation failed; see " ++ dir ++ "/console.log (the old PKI is in /var/lib/vcluster/pki.bak)"))
+    # /livez needs the new trust root and client certificate. Use the
+    # same sanitized, host-owned endpoint as on first boot.
+    ps : String <- Vk8s.setting(dir, "PORT")
+    Vk8s.own_kubeconfig(name, dir, Vk8s.u32(ps, 0))
     up : Bool <- Vk8s.wait_api(240n, dir)
     Vk8s.unless(up, Vk8s.die("the API server did not come back after CA rotation"))
     fin : Bool <- Vk8s.request(dir, "certs-ca-finish")
     Vk8s.unless(fin, Vk8s.die("could not refresh the join material after CA rotation"))
-    ps : String <- Vk8s.setting(dir, "PORT")
-    Vk8s.own_kubeconfig(name, dir, Vk8s.u32(ps, 0))
     +ws : List<&2, U32> <- Vk8s.worker_list(dir)
     Vk8s.stop_workers(ws, dir)
     +guest0 : String <- Vk8s.setting(dir, "GUEST")

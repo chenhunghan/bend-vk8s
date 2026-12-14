@@ -6,9 +6,16 @@ conformance archive. Known divergences from vcluster are listed at the end.
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
-for the 80% target. The latest December 14 fresh install used 1,074 MiB
-physical memory, 7.146% of one core and 305.84 MiB allocated disk.
-That is 18.5%, 18.4% and 30.4% below the baseline.
+for the 80% target. The latest December 14 fresh install used 1,059 MiB
+physical memory, 4.201% of one core and 305.68 MiB allocated disk.
+That is 19.7%, 52.0% and 30.4% below the baseline in one ten-minute run.
+
+The [next ARM64 guest](ref/production-footprint.md#arm64-vm-compatibility-checks-2026-12-14)
+shares the Kubernetes executable with kube-proxy and defers Flannel on
+managed standalone nodes. Local VM checks passed worker addition,
+cross-node NetworkPolicy, a same-version cold restart and both forms
+of certificate rotation. The three local SquashFS images total
+62,044 KiB. Production still downloads the published images.
 
 New standalone SQLite VMs with the pinned v1.36.6 guest, no initial
 workers and no caller values skip API server identity and peer renewals.
@@ -18,9 +25,8 @@ The node Lease still renews. Older clusters keep their existing settings.
 
 The ARM64 v1.36.6 [node build](ref/kube-multicall.md#node-cli-dependencies-on-arm64)
 omits unused CLI dependencies, saving 1,480 KiB on the compressed
-node disk. The three local SquashFS images total 71,676 KiB versus
-183,816 KiB for the published guest. The current install still
-downloads the published images.
+node disk. At that stage the three local SquashFS images totaled
+71,676 KiB versus 183,816 KiB for the published guest.
 
 The ARM64 v1.36.6 guest builder now [shares a local connection to Kine](ref/kube-multicall.md#sharing-the-api-server-connection-to-kine)
 across API server resources. In a native client test with 96 resources,
@@ -37,10 +43,11 @@ for ordinary API paths. In a native test with 1,096 route expressions,
 retained heap fell by 6.05 MiB. The control-plane disk stayed at
 27,864 KiB. The published guest still compiles every route eagerly.
 
-The [per-vCPU pause gate](ref/production-footprint.md#per-vcpu-pause-gate-after-the-last-production-run)
+The [per-vCPU pause gate](ref/production-footprint.md#per-vcpu-pause-gate)
 now avoids a shared mutex and counter on routine guest entries and
 exits. Simulated pause races and timer checks passed. The latest
-production measurement predates this change.
+production measurement includes this change and the new single-node
+Go scheduling default together.
 
 The earlier [pause counter](ref/production-footprint.md#pause-counter) used an
 atomic decrement on vCPU exit. Hibernation and resume preserved the

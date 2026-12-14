@@ -194,7 +194,10 @@ def main() -> IO(Unit):
         List.length(&2, P.Step, P.Plan.classic(T.cfg(), "/h", "ns"))))
     # certificate rotation restarts kube-router with the kubelet
     T.check("certs rotate stops kube-router too", T.has(T.lines(NP.Netpol.restarts(P.Plan.certs_rotate(T.cfg()))), "stop kubelet kube-scheduler kube-controller-manager kube-apiserver etcd kube-router"))
-    T.check("certs rotate-ca stops kube-router too", T.has(T.lines(NP.Netpol.restarts(P.Plan.certs_rotate_ca(T.cfg()))), "stop kubelet kube-scheduler kube-controller-manager kube-apiserver etcd kube-router"))
+    +ca : +List<String> = T.lines(NP.Netpol.restarts(P.Plan.certs_rotate_ca(T.cfg())))
+    T.check("certs rotate-ca stops kube-router too", T.has(ca, "stop kubelet kube-scheduler kube-controller-manager kube-apiserver etcd kube-router"))
+    T.check("certs rotate-ca publishes the new CA before the host waits for livez",
+      T.has(ca, "log vk8s: kubeconfig published") && Nat.is_lt(T.at(ca, "stop kubelet "), T.at(ca, "log vk8s: kubeconfig published")))
     # v2 (PID 1's): kube-router waits for kube-proxy's first full sync
     +v2c : +List<String> = T.lines(NP.Netpol.with_cfg.v2(True{}, T.cfg(), CH.Container.adapt(True{}, C.Plan.boot_container(CH.Container.cfg(True{}, "10.10.1.2", T.cfg())))))
     T.check("v2 container cp: gate, kubelet, kube-router in order", T.ordered(v2c))

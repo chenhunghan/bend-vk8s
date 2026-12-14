@@ -95,10 +95,13 @@ boot or a different Kubernetes version uses ordinary kubeadm.
 
 Run `bend tests/local_network.bend` and `python3 tests/local_network.py`
 for boot plan and retry checks. The disposable VM test is
-`tests/local_network_e2e.sh`. The [single-node VM checks](production-footprint.md#arm64-vm-compatibility-checks-2026-12-14)
-covered Service traffic, DNS, NetworkPolicy and proxy replacement.
-Worker traffic, restart, upgrade, restore and the production footprint
-still require validation.
+`tests/local_network_e2e.sh`. The [ARM64 VM checks](production-footprint.md#arm64-vm-compatibility-checks-2026-12-14)
+covered Service traffic, DNS, proxy replacement on worker addition,
+bidirectional pod traffic and cross-node NetworkPolicy. A separate
+`tests/local_network_restart.sh` run covered a same-version cold
+restart and certificate rotation with and without a CA change.
+Version changes, restore and the production footprint of the new
+guest still require validation.
 
 ## Built-in OpenAPI v3 discovery on ARM64
 

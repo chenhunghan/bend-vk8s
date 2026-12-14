@@ -108,8 +108,11 @@ kr_runs() { [ -n "$(nsh "$(probe_of "$1")" 'krpid')" ]; }
 # FORWARD (filter) jumps to KUBE-ROUTER-FORWARD, and no rule before the
 # jump accepts (or hands to flannel's FLANNEL-FWD, which accepts the pod
 # CIDR): pod traffic meets kube-router's chains first
-fwd_first() { nsh probe-srv 'x iptables-save -t filter' | awk '/^-A FORWARD / {
-  if ($0 ~ /-j KUBE-ROUTER-FORWARD/) { ok = 1; exit } if ($0 ~ /-j (ACCEPT|FLANNEL-FWD)/) exit }
+# Remember the first relevant jump but drain the whole table. Exiting
+# early can give kubectl SIGPIPE on large tables and fail under pipefail.
+fwd_first() { nsh probe-srv 'x iptables-save -t filter' | awk '!seen && /^-A FORWARD / {
+  if (/-j KUBE-ROUTER-FORWARD( |$)/) { ok = 1; seen = 1 }
+  else if (/-j (ACCEPT|FLANNEL-FWD)( |$)/) seen = 1 }
   END { exit !ok }'; }
 fwd_pod() { nsh probe-srv 'x iptables-save -t filter' | grep '^-A KUBE-ROUTER-FORWARD ' | grep -v physdev | grep -q -- "-d $ip/32 .*-j KUBE-POD-FW-"; }
 in_ipset() { nsh probe-srv 'x ipset list kube-router-local-pods' | grep -qx "$ip\( timeout 0\)\?"; }

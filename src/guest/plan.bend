@@ -1700,7 +1700,8 @@ def Plan.certs_check(+out: String) -> +List<Step>:
 # to pki.bak/<time>, remove every file but the service account keys
 # (sa.key, sa.pub: tokens stay valid), make the whole PKI anew, and restart
 # the control plane on it. The steps that need the API run afterwards
-# (Plan.certs_ca_finish), once the supervisor has restarted it.
+# (Plan.certs_ca_finish), once the supervisor has restarted it. Publish
+# the new CA first so the host can authenticate the restarted API.
 def Plan.certs_rotate_ca(+c: Cfg) -> +List<Step>:
   +conf = Plan.data() ++ "/kubeadm.yaml"
   List.append(&2, Step,
@@ -1708,8 +1709,10 @@ def Plan.certs_rotate_ca(+c: Cfg) -> +List<Step>:
       Plan.bb(["sh", "-c", "set -e; b=" ++ Plan.data() ++ "/pki.bak/$(date +%Y%m%d-%H%M%S); mkdir -p \"$b\"; cp -a " ++ Plan.pki() ++ "/. \"$b/\"; "
         ++ "find " ++ Plan.pki() ++ " -type f ! -name sa.key ! -name sa.pub -delete"]) ],
   List.append(&2, Step, Plan.pki_steps(c),
-    [ Run{Plan.bin() ++ "/kubeadm", ["init", "phase", "kubeconfig", "kubelet", "--config", conf, "--kubeconfig-dir", Plan.pki()]},
-      Stop{Plan.cp_daemons()} ]))
+    List.append(&2, Step,
+      [ Run{Plan.bin() ++ "/kubeadm", ["init", "phase", "kubeconfig", "kubelet", "--config", conf, "--kubeconfig-dir", Plan.pki()]},
+        Stop{Plan.cp_daemons()} ],
+      Plan.publish(c))))
 
 # After rotate-ca, with the API back: the cluster-info CA joining nodes
 # read, a fresh join token and discovery file, and the kubeconfig.

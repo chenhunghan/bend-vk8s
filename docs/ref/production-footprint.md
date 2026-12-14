@@ -1,5 +1,34 @@
 # Production defaults on macOS arm64, 2026-12-14
 
+## Default host with the published v1.36.6-0c159773 guest
+
+| Metric | Baseline mean at 75863d7 | Previous run | Current run | Reduction from baseline | 80% target |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Physical memory, MiB | 1,318.5 | 1,074 | 1,059 | 19.7% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.146 | 4.201 | 52.0% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 305.84 | 305.68 | 30.4% | 87.83 |
+
+The signed host built from `fc31dfc` with the CA rotation fix had SHA-256
+`f5d61e35c414e421ba67942e4bf93c016f7860b72850a23b394d4ffedffb458b`.
+We ran `vk8s create one` with a fresh home and isolated service ports.
+The host downloaded the published guest and OpenSSL. The node, CoreDNS,
+Flannel and kube-proxy were ready in 51 seconds. We allowed two minutes
+to settle and sampled the four host processes from 23:00:43 to 23:10:43
+EET, before the default 15-minute sleep threshold. An earlier attempt
+stopped during warm-up when another VM started. It supplied no samples.
+
+CPU is the change in summed user and system time over 600 seconds.
+Memory is summed macOS physical footprint at the end. Disk includes
+308,224 KiB in the home and 4,796 KiB for the executable. After sampling,
+`/readyz` passed, all three system pods showed zero restarts and the
+guest command line included `GOMAXPROCS=1`.
+
+This single run includes the Go scheduling and per-vCPU pause changes
+together. It cannot isolate either effect. The small memory difference
+from the previous run falls within earlier run-to-run variation.
+The published assets alone occupied 202,244 KiB, more than twice the
+entire disk target. The following guest changes await release.
+
 ## Single-node bridge in the next guest build
 
 The host advertises support for starting Flannel on the first
@@ -53,18 +82,47 @@ the Service. On the second boot, `tests/netpol_e2e.sh` reported 26
 passes with both endpoints on the same node. We sent the guest its
 `local-pods-expand-v1` request directly. The stock proxy and Flannel
 became ready and an existing pod retained its UID and IP and reached
-the API Service by DNS again. No worker was started. These local runs
-provide no production footprint measurement.
+the API Service by DNS again. No worker was started in that run.
+
+With the guest at `fc31dfc`, two fresh clusters passed
+`tests/local_network_e2e.sh` with a real `vk8s node add one`. The first
+worker recovered from a TLS timeout pulling kube-proxy. Both nodes ran
+the upstream proxy and Flannel. An existing pod kept its UID and IP,
+traffic crossed nodes in both directions, and the worker reached a
+replacement pod on the original node.
+
+The first cross-node NetworkPolicy test passed the traffic checks but
+reported a rule-order failure. The captured rules showed kube-router
+first. A large synthetic table reproduced exit 141 when the reader
+closed its pipe early. After making the reader consume the entire
+table, all 28 checks passed on the second cluster, including deny and
+selective allow through the Service and directly by pod IP.
+
+On a fresh single-node VM, `tests/local_network_restart.sh` checked
+the initial boot, a same-version `create --upgrade` with a different
+VMM PID, `certs rotate` and `certs rotate-ca`. Each stage preserved a
+ConfigMap UID and the shared proxy, ran no Flannel pod, passed
+`/readyz` and let a new pod resolve DNS and reach the API Service.
+Only the last stage changed the CA.
+
+The first CA rotation attempt exposed a circular dependency. The host
+checked `/livez` with its old CA before asking the guest to publish the
+new one. The guest now publishes immediately after replacing the PKI,
+and the host imports the sanitized credentials before checking liveness.
+The successful test used both changes. The published v1.36.6-0c159773
+guest lacks the early publication step. These local runs establish
+compatibility for the tested operations only.
 
 For release validation, use a fresh disposable default cluster with
 the new guest. Run `tests/local_network_e2e.sh /path/to/vk8s NAME`
 to check DNS, Service access, pod identity and connectivity across
 worker addition. It leaves the worker for `tests/netpol_e2e.sh`.
-Verify a cold restart, certificate rotation and snapshot restore too.
+Run `tests/local_network_restart.sh /path/to/vk8s NAME` on a separate
+fresh ARM64 cluster. Verify snapshot restore and a version change too.
 Measure production defaults in a separate fresh cluster before adding
 workloads or workers.
 
-## Go scheduling change after the last measurement
+## Go scheduling on the default single node
 
 On cold boot the host now adds `GOMAXPROCS=1` for the generated
 standalone SQLite configuration with the default v1.36.6 assets,
@@ -78,7 +136,7 @@ keeps the existing environment.
 An [earlier scheduling trial](footprint-2026-12-11.md#matched-baseline-and-guest-go-scheduling)
 on a development guest saw 19.7% lower idle CPU and 23 MiB higher physical
 memory in one comparison. The production measurements below predate
-this change. Its effect on the published guest remains unmeasured.
+this change. The latest run at the top includes it.
 
 ## Single API server on Kubernetes v1.36.6
 
@@ -274,7 +332,7 @@ and left the gate 500,000 times. With one thread median process CPU
 fell from 5.29 to 3.28 ms and with two threads from 88.57 to 27.61 ms.
 These loops deliberately maximize contention and execute no guest code.
 
-### Per-vCPU pause gate after the last production run
+### Per-vCPU pause gate
 
 The default host build backports bend-vmm e7e23dc. Each vCPU now
 marks itself active with a compare-and-exchange and clears that bit
