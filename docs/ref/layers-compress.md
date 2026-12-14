@@ -1,5 +1,33 @@
 # Layer disk: compressed layer images, and an image kept twice
 
+## Reading small files and the next header together, 2026-12-14
+
+For a single regular file of 1–32,767 bytes, the Zstd writer requests
+the payload, tar padding and following header in one worker call. The
+worker returns the block word and the next header's actual byte count
+and nonzero prefix. Bend still validates the header. Empty files need
+no data worker. Larger files keep the existing extent comparison.
+No on-disk format or compression setting changes.
+
+Nine pairs of native macOS ARM64 runs alternated the writer at c79c9ab
+and this change. Each ran one fresh process per verified system layer
+tar, compiled with Clang `-Oz`. The table shows medians across the 28
+layers per run. CPU and elapsed time are sums and peak RSS is the
+largest single writer in each run.
+
+| Writer | CPU, ms | Elapsed, ms | Peak RSS, KiB | Image bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Separate reads | 893.5 | 949.8 | 17,248 | 83,472,384 |
+| Combined reads | 854.2 | 911.6 | 17,088 | 83,472,384 |
+
+Writer CPU fell 4.4%. This excludes download and decompression. All 28
+images and usage reports matched byte for byte. All 3,020 regular files
+matched the input when decoded with `unsquashfs`. The native writer also
+passed `tests/layer_duplicates.py` under AddressSanitizer, including
+short payloads, partial headers and a bad checksum in the following
+header. See [production measurements](production-footprint.md) for
+whole-cluster CPU after startup.
+
 ## Assembling metadata once, 2026-12-14
 
 The Bend writer computes usage before encoding so it can release the

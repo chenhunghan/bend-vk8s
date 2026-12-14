@@ -246,3 +246,17 @@ law layers_sqfs.frame_one_tail:
   for +tail: List<&2, +List<U32>>
   {Q.Sqfs.frame.before(1, [byte], tail)
     == Con{Q.Sqfs.frame([byte]), tail} : List<&2, +List<U32>>}
+
+# Proposed: a short file shares its worker call with the next tar header.
+# Preserve the selected Zstd level and the first deduplicated length.
+law layers_sqfs.small_level:
+  for +level: U32
+  {Q.Sqfs.small.level(Q.EncZstd{level}, 32767) == level : U32}
+law layers_sqfs.small_wide:
+  {Q.Sqfs.small.level(Q.EncWide{}, 1) == 3 : U32}
+law layers_sqfs.small_threshold:
+  for level: U32
+  {Q.Sqfs.small.level(Q.EncZstd{level}, 32768) == 0 : U32}
+law layers_sqfs.small_empty:
+  for enc: Q.Encoding
+  {Q.Sqfs.small.level(enc, 0) == 0 : U32}

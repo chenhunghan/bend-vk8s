@@ -22,6 +22,9 @@ io_eff(CID(LayerFs.sync_file), function (dst) { return io_tup(dst, io_fail(LAYER
 io_eff(CID(LayerFs.release_unused), function () { return { $: CID(Unit) }; });
 io_eff(CID(LayerFs.zstd_ready), function () { return 0; });
 io_eff(CID(LayerFs.xz_ready), function () { return 0; });
+io_eff(CID(LayerFs.small_block), function (file, hi, lo, len, span, dst, at, level) {
+  return io_tup(file, io_tup(dst, io_fail(LAYER_FS_ENOSYS)));
+});
 io_eff(CID(LayerFs.compressed_blocks), function (file, hi, lo, len, block, dst, at, level) {
   return io_tup(file, io_tup(dst, io_fail(LAYER_FS_ENOSYS)));
 });

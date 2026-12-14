@@ -200,6 +200,12 @@ static void lfs_read_call(IoWork* w) {
   }
 }
 
+static Term lfs_padded(Env e, const char* data, u32 got) {
+  u32 n = got;
+  while (n && !data[n - 1]) --n;
+  return io_tup(e, (Term)got, io_list(e, data, n));
+}
+
 static Term lfs_read_pack(Env e, IoWork* w) {
   LfsJob* j = (LfsJob*)w->data;
   Term r;
@@ -207,9 +213,7 @@ static Term lfs_read_pack(Env e, IoWork* w) {
     r = io_fail(e, j->code, j->text);
   } else {
     u32 n = (u32)j->got;
-    if (j->kind) while (n && !j->buf[n - 1]) --n;
-    Term bytes = io_list(e, j->buf, n);
-    r = io_done(e, j->kind ? io_tup(e, (Term)j->got, bytes) : bytes);
+    r = io_done(e, j->kind ? lfs_padded(e, j->buf, n) : io_list(e, j->buf, n));
   }
   Term out = io_tup(e, io_hand(j->file), r);
   lfs_free(j);
@@ -523,6 +527,69 @@ static __attribute__((unused)) void lfs_load_xz(void) {
 Term lfs_xz_ready_run(Env e, Term* f, IoWork* w) {
   pthread_once(&lfs_xz_once, lfs_load_xz);
   return (Term)(lfs_encode != NULL);
+}
+#endif
+
+#ifdef CID(LayerFs.small_block)
+// One pread covers the payload, padding and next header. Keep the output
+// buffer after that header so a failed compression cannot overwrite it.
+static void lfs_small_call(IoWork* w) {
+  LfsJob* j = (LfsJob*)w->data;
+  lfs_read_call(w);
+  if (j->code) return;
+  size_t n = j->kind;
+  if (j->got < n) {
+    j->code = EIO;
+    return;
+  }
+  char* out = j->buf + j->len;
+  size_t z = lfs_compress(out, n, j->buf, n, (int)j->level);
+  if (z >= n) {
+    out = j->buf;
+    z = n;
+    j->kind = (u32)n | (1u << 24);
+  } else {
+    j->kind = (u32)z;
+  }
+  j->code = lfs_pwrite_all(j->dst, out, z, j->dat);
+}
+
+static Term lfs_small_pack(Env e, IoWork* w) {
+  LfsJob* j = (LfsJob*)w->data;
+  Term r;
+  if (j->code) {
+    r = io_fail(e, j->code, NULL);
+  } else {
+    size_t span = j->len - 512;
+    char* header = j->buf + span;
+    u32 got = j->got > span ? (u32)(j->got - span) : 0;
+    Term h = lfs_padded(e, header, got);
+    r = io_done(e, io_tup(e, (Term)j->kind, h));
+  }
+  Term out = io_tup(e, io_hand(j->file), io_tup(e, io_hand(j->dst), r));
+  lfs_free(j);
+  return out;
+}
+
+Term lfs_small_block_run(Env e, Term* f, IoWork* w) {
+  LfsJob* j = lfs_job();
+  w->data = (char*)j;
+  j->file = (int)io_hand_v(f[0]);
+  j->at = ((u64)(u32)f[1] << 32) | (u32)f[2];
+  j->kind = (u32)f[3];
+  u32 span = (u32)f[4];
+  j->len = (u64)span + 512;
+  j->dst = (int)io_hand_v(f[5]);
+  j->dat = (u32)f[6];
+  j->level = (u32)f[7];
+  pthread_once(&lfs_once, lfs_load_zstd);
+  if (!lfs_compress || !j->level || !j->kind || j->kind > span ||
+      span > 32768 || j->at > INT64_MAX - j->len) {
+    j->code = lfs_compress ? EINVAL : ENOTSUP;
+    return lfs_small_pack(e, w);
+  }
+  j->buf = io_mem(malloc(j->len + j->kind));
+  return io_work(w, lfs_small_call, lfs_small_pack);
 }
 #endif
 
@@ -1105,6 +1172,9 @@ static void __attribute__((constructor)) lfs_use(void) {
 #endif
 #ifdef CID(LayerFs.xz_ready)
   io_eff(CID(LayerFs.xz_ready), lfs_xz_ready_run);
+#endif
+#ifdef CID(LayerFs.small_block)
+  io_eff(CID(LayerFs.small_block), lfs_small_block_run);
 #endif
 #ifdef CID(LayerFs.compressed_blocks)
   io_eff(CID(LayerFs.compressed_blocks), lfs_blocks_run);

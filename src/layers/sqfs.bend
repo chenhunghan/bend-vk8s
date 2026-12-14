@@ -1239,6 +1239,17 @@ def Sqfs.candidate.of(m: Maybe<&2, Extent>, +len: U32) -> Maybe<&2, Extent>:
 def Sqfs.large(len: U32) -> Bool:
   U32.is_le(32768, len)
 
+# Only a nonempty file below the duplicate threshold fits a single
+# block without consulting the extent index. Zero disables the combined read.
+def Sqfs.small.level(enc: Encoding, +n: U32) -> U32:
+  match enc:
+    case EncWide{}:
+      Bool.pick(U32, U32.is_eq(n, 0) || Sqfs.large(n), 0, 3)
+    case EncZstd{level}:
+      Bool.pick(U32, U32.is_eq(n, 0) || Sqfs.large(n), 0, level)
+    case _:
+      0
+
 def Sqfs.candidate.if(large: Bool, p: Packed, +len: U32) -> Maybe<&2, Extent>:
   match large p:
     case False{} _:

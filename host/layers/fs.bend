@@ -143,6 +143,13 @@ def LayerFs.xz_ready() -> IO(U32):
   import "./effs/layer_fs.c"
   import "./effs/layer_fs.js"
 
+# Store a single small Zstd block and read the header at offset + span.
+# Return its block word and the same count and prefix as read_padded.
+def LayerFs.small_block(file: File, hi: U32, lo: U32, len: U32, span: U32, dst: File, at: U32, level: U32) ->
+  IO(File & (File & LayerFs.Res(U32 & (U32 & List<&2, U32>)))):
+  import "./effs/layer_fs.c"
+  import "./effs/layer_fs.js"
+
 # A positive level selects Zstd, zero selects XZ with the ARM64 filter.
 # Same block words as Zip.blocks. Li.fits caps the length and the image
 # offset at U32. The source tar still needs a 64-bit offset.

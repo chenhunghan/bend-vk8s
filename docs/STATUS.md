@@ -6,12 +6,17 @@ conformance archive. Known divergences from vcluster are listed at the end.
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
-for the 80% target. The latest December 14 fresh install used 1,118 MiB
-physical memory, 7.160% of one core and 306.43 MiB allocated disk. That
-is 15.2%, 18.3% and 30.2% below the baseline. The macOS host now
-[retries failed guest RAM remaps](ref/production-footprint.md#tracking-host-writes-to-guest-memory)
-on the next scheduled pass. In one comparison CPU fell 0.123 percentage
-points and memory rose 13 MiB.
+for the 80% target. The latest December 14 fresh install used 1,111 MiB
+physical memory, 7.490% of one core and 306.05 MiB allocated disk.
+That is 15.7%, 14.5% and 30.3% below the baseline.
+
+[Reading a small file and the next header together](ref/layers-compress.md#reading-small-files-and-the-next-header-together-2026-12-14)
+cut writer CPU 4.4% on the 28 system layers. All images were identical.
+The whole cluster used 0.330 percentage points more CPU at idle in
+one comparison. The VMM accounted for 44.91 of 44.94 CPU seconds.
+
+The macOS host now [retries failed guest RAM remaps](ref/production-footprint.md#tracking-host-writes-to-guest-memory)
+on the next scheduled pass.
 
 [Assembling metadata
 once](ref/layers-compress.md#assembling-metadata-once-2026-12-14) cut peak

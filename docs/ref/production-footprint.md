@@ -1,5 +1,34 @@
 # Production defaults on macOS arm64, 2026-12-14
 
+## Small file reads during layer creation
+
+The signed macOS ARM64 host built from c79c9ab with
+[combined reads](layers-compress.md#reading-small-files-and-the-next-header-together-2026-12-14)
+had SHA-256 `0fe34ec35f90423e023070684296b5361d0a6c6b6a433ab13e82a0e68814a064`.
+With only the home and service ports isolated, plain `vk8s create one`
+used the pinned VMM and downloaded v1.36.6-0c159773 and OpenSSL.
+The node and three system pods were ready after 53 seconds. We allowed
+two minutes to settle and measured ten awake minutes with automatic
+sleep enabled.
+
+| Metric | Baseline mean at 75863d7 | This run | Reduction | 80% target |
+| --- | ---: | ---: | ---: | ---: |
+| Physical memory, MiB | 1,318.5 | 1,111 | 15.7% | 263.7 |
+| CPU, % of one core | 8.7595 | 7.490 | 14.5% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 306.05 | 30.3% | 87.83 |
+
+The home occupied 308,600 KiB and the executable 4,796 KiB, up 16 KiB
+for the executable. The layer directory stayed at 81,628 KiB. At the
+start of the sample the layer service had spent 1.68 CPU seconds versus
+1.78 in the previous run. Its reported CPU time stayed constant during
+both ten-minute windows. The VMM used 44.91 of the 44.94 CPU seconds
+in this window and accounted for 1,077 MiB. Whole-cluster CPU rose
+0.330 percentage points and memory fell 7 MiB. These two runs cannot
+establish an effect on idle resource use.
+
+Pod IPv4 and DNS, shared snapshot Usage, watches and 300 ConfigMap
+creates passed after the sample. Cleanup left no test processes.
+
 ## Guest RAM remap retries
 
 The signed host based on da09a5e with [bend-vmm a187f31](#tracking-host-writes-to-guest-memory)

@@ -116,6 +116,40 @@ def check_holes(writer, work):
     print('PASS', codec, 'zero blocks, partial tails and following data')
 
 
+def check_following_header(writer, work):
+    # Both raw and shrinking blocks, the 512-byte rounding boundary,
+    # and the handoff to the duplicate detector at 32 KiB.
+    sizes = [1, 511, 512, 513, 32767, 32768, 0]
+    entries = [(str(n), 0o644, b'a' * n) for n in sizes]
+    tar = work / 'next.tar'
+    fixture(tar, entries)
+    for mode in [None, 'dense']:
+        env = os.environ.copy()
+        env.pop('VK8S_LAYER_COMPRESSION', None)
+        if mode:
+            env['VK8S_LAYER_COMPRESSION'] = mode
+        image = work / f'next-{mode}.img'
+        reply = subprocess.check_output([writer, tar, image], env=env)
+        assert reply.startswith(b'OK '), reply
+        tree = work / f'next-{mode}'
+        subprocess.run(['unsquashfs', '-processors', '1', '-no-progress',
+                        '-d', tree, image], check=True, stdout=subprocess.DEVNULL)
+        for name, _, data in entries:
+            assert (tree / name).read_bytes() == data
+
+    # Short data, EOF after padding, and a short or corrupt next header
+    # are distinct cases even when served by a single pread.
+    data = tar.read_bytes()
+    for cut, expected in [(512, b'FAIL storing a file'),
+                          (1024, b'OK '),
+                          (1535, b'FAIL tar: unexpected end of archive'),
+                          (1536, b'FAIL tar: invalid header checksum')]:
+        tar.write_bytes(data[:cut] if cut != 1536 else data[:1535] + b'x')
+        reply = subprocess.check_output([writer, tar, work / f'cut-{cut}.img'])
+        assert reply.startswith(expected), (cut, reply)
+    print('PASS small payloads and following headers')
+
+
 def check_padded_headers(writer, work):
     # A full block with trailing zeros still covers all 512 bytes.
     header = tarfile.TarInfo('entry').tobuf(format=tarfile.USTAR_FORMAT)
@@ -303,6 +337,7 @@ if __name__ == '__main__':
         check_holes(Path(sys.argv[1]).resolve(), Path(directory))
         check_frames(Path(sys.argv[1]).resolve(), Path(directory))
         check_id_index(Path(sys.argv[1]).resolve(), Path(directory))
+        check_following_header(Path(sys.argv[1]).resolve(), Path(directory))
         check_padded_headers(Path(sys.argv[1]).resolve(), Path(directory))
         check_image_paths(Path(sys.argv[1]).resolve(), Path(directory))
         check_hardlinks(Path(sys.argv[1]).resolve(), Path(directory))

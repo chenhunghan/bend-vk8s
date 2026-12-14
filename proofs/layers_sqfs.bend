@@ -1,8 +1,8 @@
 import Base
 import ../laws/layers_sqfs.bend as L
+import ../src/layers/sqfs.bend as Q
 
-# Proofs of laws/layers_sqfs.bend: every law is concrete and computes to
-# the same value on both sides.
+# Proofs of laws/layers_sqfs.bend.
 
 def L.layers_sqfs.magic():
   {==}
@@ -175,3 +175,23 @@ def L.layers_sqfs.frame_empty_tail(tail):
 
 def L.layers_sqfs.frame_one_tail(byte, tail):
   {==}
+
+def L.layers_sqfs.small_level(level):
+  {==}
+
+def L.layers_sqfs.small_wide():
+  {==}
+
+def L.layers_sqfs.small_threshold(level):
+  {==}
+
+def L.layers_sqfs.small_empty(enc):
+  match enc:
+    case Q.EncWide{}:
+      {==}
+    case Q.EncZstd{level}:
+      {==}
+    case Q.EncLz4{}:
+      {==}
+    case Q.EncXz{}:
+      {==}

@@ -188,15 +188,47 @@ def Li.loop.made(q: Li.R(Q.Packed & U32),
     case (fg, r):
       Li.loop.files(fg, r, again)
 
-def Li.loop.make(+enc: Q.Encoding, over: Bool, es: List<&2, T.Ent>, ops: List<&2, F.Op>, f: File, g: File, +cur: U32, acc: Q.Packed,
-  again: File -> File -> Q.Packed -> U32 -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
-  match over:
-    case True{}:
-      Li.fail(Q.Packed & U32, f, g, "the layer's tar has more than " ++ U32.show(F.Fill.max_ents()) ++ " entries")
-    case False{}:
+# A singleton regular file below the duplicate threshold can share a
+# worker request with the following header. Keep the header parser in
+# Bend, including its checks for EOF and truncated records.
+def Li.small.result(r: File & (File & L.LayerFs.Res(U32 & (U32 & List<&2, U32>))),
+  e: T.Ent, +cur: U32, acc: Q.Packed, st: T.St, next: N.Size,
+  again: File -> File -> Q.Packed -> U32 -> F.Act -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
+  match r:
+    case (f, (g, Fail{err})):
+      Li.fail(Q.Packed & U32, f, g, U.Lu.why("storing a file's data in the image", err))
+    case (f, (g, Done{(+word, header)})):
+      +end = (cur + U32.and(word, 16777215) : U32)
+      again(f, g, Q.Sqfs.add(acc, Q.Zput{e, cur, [word]}), end, F.Fill.header(st, next, header, ""))
+
+def Li.small(empty: Bool, level: U32, +enc: Q.Encoding, e: T.Ent, +at: N.Size, +size: N.Size, f: File, g: File,
+  +cur: U32, acc: Q.Packed, st: T.St, next: N.Size,
+  again: File -> File -> Q.Packed -> U32 -> F.Act -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
+  match empty level:
+    case True{} _:
+      again(f, g, Q.Sqfs.add(acc, Q.Zput{e, cur, Nil{}}), cur, F.AHead{st, next})
+    case False{} 0:
+      Li.copy(Li.fits(cur, size), enc, f, g, at, size, cur, e, acc,
+        f2 => g2 => end => acc2 => again(f2, g2, acc2, end, F.AHead{st, next}))
+    case False{} z:
       do IO<Li.R(Q.Packed & U32)>:
-        q : Li.R(Q.Packed & U32) <- Li.put(enc, es, ops, f, g, cur, acc)
-        Li.loop.made(q, again)
+        r : File & (File & L.LayerFs.Res(U32 & (U32 & List<&2, U32>))) <- L.LayerFs.small_block(
+          f, U.Lu.hi(at), U.Lu.lo(at), U.Lu.lo(size), F.Fill.lo(F.Fill.blocks(size)), g, cur, z)
+        Li.small.result(r, e, cur, acc, st, next, again)
+
+def Li.loop.make(+enc: Q.Encoding, over: Bool, es: List<&2, T.Ent>, ops: List<&2, F.Op>, f: File, g: File,
+  +cur: U32, acc: Q.Packed, st: T.St, next: N.Size,
+  again: File -> File -> Q.Packed -> U32 -> F.Act -> IO(Li.R(Q.Packed & U32))) -> IO(Li.R(Q.Packed & U32)):
+  match over es ops:
+    case True{} _ _:
+      Li.fail(Q.Packed & U32, f, g, "the layer's tar has more than " ++ U32.show(F.Fill.max_ents()) ++ " entries")
+    case False{} Con{e, Nil{}} Con{F.OCopy{p, at, +size}, Nil{}}:
+      +level = Bool.pick(U32, Li.fits(cur, size), Q.Sqfs.small.level(enc, U.Lu.lo(size)), 0)
+      Li.small(N.Size.is_zero(size), level, enc, e, at, size, f, g, cur, acc, st, next, again)
+    case False{} entries actions:
+      do IO<Li.R(Q.Packed & U32)>:
+        q : Li.R(Q.Packed & U32) <- Li.put(enc, entries, actions, f, g, cur, acc)
+        Li.loop.made(q, f2 => g2 => acc2 => end => again(f2, g2, acc2, end, F.AHead{st, next}))
 
 # The unpack loop (src/layers/fill.bend) over the tar f, each regular
 # file's data stored in the image g from cur: every entry with where
@@ -215,8 +247,8 @@ def Li.loop(fuel: Nat, +enc: Q.Encoding, a: F.Act, f: File, g: File, acc: Q.Pack
         p : File & L.LayerFs.Res(List<&2, U32>) <- L.LayerFs.read(f, U.Lu.hi(at), U.Lu.lo(at), n)
         Li.loop.read(List<&2, U32>, p, g, f2 => g2 => bs => Li.loop(k, enc, F.Fill.ext(st, n, next, bs, ""), f2, g2, acc, cur, seen))
     case 1n+k F.AMake{st, +es, ops, next}:
-      Li.loop.make(enc, F.Fill.too_many(F.Fill.ents(seen, es)), es, ops, f, g, cur, acc,
-        f2 => g2 => acc2 => cur2 => Li.loop(k, enc, F.AHead{st, next}, f2, g2, acc2, cur2, F.Fill.ents(seen, es)))
+      Li.loop.make(enc, F.Fill.too_many(F.Fill.ents(seen, es)), es, ops, f, g, cur, acc, st, next,
+        f2 => g2 => acc2 => cur2 => act => Li.loop(k, enc, act, f2, g2, acc2, cur2, F.Fill.ents(seen, es)))
     case 1n+k F.ADone{}:
       IO.pure(Li.R(Q.Packed & U32), ((f, g), Done{(acc, cur)}))
     case 1n+k F.ABad{why}:
