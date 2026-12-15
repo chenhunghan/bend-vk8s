@@ -256,6 +256,28 @@ Term gsys_fitrim_run(Env e, Term* f, IoWork* w) {
 }
 #endif
 
+// Linux ext4 UAPI, including builds with libc headers older than 5.14.
+// Only the kernel knows when the journal can be discarded. Never issue
+// raw discards or fall back to writing zeroes on an unsupported disk.
+#ifdef CID(Gsys.journal_trim)
+static void gsys_journal_trim_call(IoWork* w) {
+  GsysJob* j = (GsysJob*)w->data;
+#ifdef __linux__
+  int fd = open(j->path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (fd < 0) { j->code = (u32)errno; return; }
+  u32 flags = 1; // EXT4_IOC_CHECKPOINT_FLAG_DISCARD
+  if (ioctl(fd, _IOW('f', 43, u32), &flags) != 0) j->code = (u32)errno;
+  close(fd);
+#else
+  j->code = ENOSYS;
+#endif
+}
+
+Term gsys_journal_trim_run(Env e, Term* f, IoWork* w) {
+  return gsys_job_run(e, f, w, gsys_journal_trim_call);
+}
+#endif
+
 // A hint for a guest asset only. Linux keeps mapped pages, including
 // currently executing code. The descriptor must be on a read-only mount.
 #ifdef CID(Gsys.advise_unused)
@@ -373,6 +395,9 @@ static void __attribute__((constructor)) gsys_use(void) {
 #endif
 #ifdef CID(Gsys.fitrim)
   io_eff(CID(Gsys.fitrim), gsys_fitrim_run);
+#endif
+#ifdef CID(Gsys.journal_trim)
+  io_eff(CID(Gsys.journal_trim), gsys_journal_trim_run);
 #endif
 #ifdef CID(Gsys.advise_unused)
   io_eff(CID(Gsys.advise_unused), gsys_advise_unused_run);

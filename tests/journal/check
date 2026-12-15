@@ -1,0 +1,44 @@
+#!/bin/busybox sh
+# Alternate PID 1 for the ARM64 Alpine guest, with no cluster processes.
+set -e
+bb=/bin/busybox
+trap '$bb poweroff -f' EXIT
+$bb mount -t devtmpfs dev /dev
+$bb mount -t proc proc /proc
+while read -r m; do $bb insmod "$m"; done </etc/vk8s/modules.early
+$bb mkdir -p /assets
+$bb mount -t squashfs -o ro /dev/vda /assets
+for m in crc16 mbcache jbd2 ext4; do
+  $bb insmod "/assets/guest/usr/lib/modules/$m.ko"
+done
+$bb mount -t ext4 /dev/vdb /mnt
+cd /mnt
+if [ ! -f sums ]; then
+  i=0
+  while [ "$i" -lt 256 ]; do
+    echo "entry $i" | $bb dd of=file-$i conv=fsync 2>/dev/null
+    i=$((i+1))
+  done
+  $bb sha256sum file-* > sums
+  $bb sync
+  $bb fstrim -v /mnt
+  # Give the host time to sample each allocation before moving on.
+  echo FILLED
+  $bb sleep 2
+  /trim | $bb grep -q "^PASS trim fallback"
+  /trim --scratch
+  $bb cat /tmp/trim.log
+  $bb grep -q '^/mnt: .* bytes trimmed' /tmp/trim.log
+  $bb grep -q '^journal checkpoint and discard completed' /tmp/trim.log
+  echo CHECKPOINTED
+  $bb sleep 2
+  echo keep > after
+  $bb sync
+else
+  [ "$($bb cat after)" = keep ]
+  echo RESTARTED
+fi
+$bb sha256sum -cs sums
+cd /
+$bb umount /mnt
+echo PASS

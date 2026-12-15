@@ -13,6 +13,7 @@ io_eff(CID(Gsys.mount), function (source, target, fstype, flags, data) { return 
 io_eff(CID(Gsys.umount), function (target, flags) { return GSYS_ENOSYS; });
 io_eff(CID(Gsys.settime), function (seconds) { return GSYS_ENOSYS; });
 io_eff(CID(Gsys.fitrim), function (path) { return io_fail(GSYS_ENOSYS); });
+io_eff(CID(Gsys.journal_trim), function (path) { return io_fail(GSYS_ENOSYS); });
 io_eff(CID(Gsys.drain), function (path) { return io_fail(GSYS_ENOSYS); });
 io_eff(CID(Gsys.advise_unused), function (path) { return io_fail(GSYS_ENOSYS); });
 io_eff(CID(Gsys.advise_pack), function (path) { return io_fail(GSYS_ENOSYS); });

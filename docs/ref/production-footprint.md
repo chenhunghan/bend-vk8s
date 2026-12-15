@@ -79,6 +79,37 @@ entire disk target. The following guest changes await release.
 
 ## Sparse data disks for future guests
 
+### Returning journal blocks to the host
+
+The VM's ten-minute background trim now asks ext4 to checkpoint and
+discard the journal after FITRIM succeeds. FITRIM skips journal blocks
+because ext4 reserves them even after the corresponding transactions
+have reached the filesystem. The guest uses the Linux
+[checkpoint ioctl](https://github.com/torvalds/linux/blob/v6.18/fs/ext4/ioctl.c#L1063-L1106).
+The [journal driver](https://github.com/torvalds/linux/blob/v6.18/fs/jbd2/journal.c#L2399-L2465)
+flushes outstanding transactions and marks the journal empty before
+issuing discards. Later writes reuse the same journal. PID 1 logs the
+checkpoint result separately in `share/logs/fstrim.log`. If the operation
+is unsupported, the ordinary trim still stands. The background task
+never issues raw discards or writes zeroes to the journal.
+
+On macOS ARM64, `tests/journal_trim.sh VK8S UNPACKED_ASSETS` booted a
+256 MiB test VM with one vCPU, the Alpine kernel and the guest trim
+code in a small initramfs harness. After 256 individually synced files,
+their checksums and a BusyBox trim, the scratch disk occupied 9,980 KiB
+on APFS. The guest's FITRIM reported zero additional bytes. After the
+checkpoint the disk occupied 1,760 KiB, a reduction of 8,220 KiB.
+A repeat with the fallback checks enabled went from 9,972 to 1,696 KiB.
+In both runs all checksums matched before shutdown and after a second
+boot. A write after the checkpoint also survived. All four offline
+`e2fsck -fn` checks passed. Run `bend tests/journal_trim.bend` without
+a VM to check the error reports. The guest test covers a clean
+restart and a synthetic write burst.
+It does not measure a cluster, crash recovery or the time that writers
+may wait while the kernel locks journal updates.
+
+### Journal size and initialization
+
 `scripts/guest/data-template.sh` now creates a 32 MiB ext4 journal.
 With e2fsprogs 1.47.4 on macOS ARM64, this reduces the journal from
 32,768 to 8,192 blocks of 4 KiB each. Both templates with bounded

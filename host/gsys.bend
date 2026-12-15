@@ -62,6 +62,12 @@ def Gsys.fitrim(path: String) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
   import "./effs/gsys.c"
   import "./effs/gsys.js"
 
+# EXT4_IOC_CHECKPOINT with DISCARD. Success returns (0, 0) since the
+# filesystem does not report how many host blocks were deallocated.
+def Gsys.journal_trim(path: String) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
+  import "./effs/gsys.c"
+  import "./effs/gsys.js"
+
 # Advise Linux that unused pages of a read-only executable may go.
 # The byte count describes the advised range, not how much was freed.
 def Gsys.advise_unused(path: String) -> IO(Result<&1, &1, U32 & String, U32 & U32>):
@@ -444,13 +450,30 @@ def Gs.fstrim.line(r: Result<&1, &1, U32 & String, U32 & U32>, +path: String) ->
     case Done{(hi, lo)}:
       Y.Sysop.trim_line(path, hi, lo)
 
-# fstrim -v PATH with its line appended to log. The trim runs on a
-# helper thread; run this in a computation of its own (IO.spawn) and
-# nothing waits for it.
+def Gs.journal.line(r: Result<&1, &1, U32 & String, U32 & U32>) -> String:
+  match r:
+    case Fail{(code, m)}:
+      "journal discard unavailable (errno " ++ U32.show(code) ++ ")\n"
+    case Done{_}:
+      "journal checkpoint and discard completed\n"
+
+# FITRIM skips the allocated journal. Only the VM's background data
+# disk maintenance follows a successful trim with a checkpoint. Preserve
+# the normal trim report even if the kernel lacks checkpoint support.
+def Gs.journal.after(r: Result<&1, &1, U32 & String, U32 & U32>, +path: String) -> IO(String):
+  match r:
+    case Fail{e}:
+      IO.pure(String, Gs.fstrim.line(Fail{e}, path))
+    case Done{bytes}:
+      do IO<String>:
+        j : Result<&1, &1, U32 & String, U32 & U32> <- Gsys.journal_trim(path)
+        return Gs.fstrim.line(Done{bytes}, path) ++ Gs.journal.line(j)
+
 def Gs.fstrim(+path: String, log: String) -> IO(Unit):
   do IO<Unit>:
     r : Result<&1, &1, U32 & String, U32 & U32> <- Gsys.fitrim(path)
-    ok : Bool <- Gs.put(log, "a", Gs.fstrim.line(r, path))
+    report : String <- Gs.journal.after(r, path)
+    ok : Bool <- Gs.put(log, "a", report)
     return Unit{}
 
 # --- The log trim
