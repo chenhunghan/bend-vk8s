@@ -139,6 +139,24 @@ def Multi.static_path() -> String:
 def Multi.static_hash() -> String:
   "9f1ca931689fd9688d3d60e4833652f6080f438b7446965360ad9c48aa93ae49"
 
+# In v1.36.6 kube-apiserver prepares the entire delegation chain before
+# starting its serving loops. The static v3 routes and field managers
+# already own the schemas they need. Drop just the command's startup
+# cache, leaving the generator in place for any later builder3 calls.
+def Multi.server_path() -> String:
+  "/cmd/kube-apiserver/app/server.go"
+
+def Multi.server_hash() -> String:
+  "44567c8da5add766a66065bd4cf8c2a922096a0325aea0ed08117afa78b108a2"
+
+def Multi.server(body: String) -> String:
+  String.join(K.Kine.splice(String.lines(body), 171n, 171n,
+    "\t// Static v3 routes and field managers now own the schemas they need.\n"
+    ++ "\t// Keep GetDefinitions for any later builders.\n"
+    ++ "\tif v3 := completed.KubeAPIs.ControlPlane.Generic.OpenAPIV3Config; v3 != nil && v3.GetDefinitions != nil {\n"
+    ++ "\t\tv3.Definitions = nil\n"
+    ++ "\t}"), "\n")
+
 def Multi.static_routes(body: String) -> String:
   String.join(K.Kine.splice(String.lines(body), 82n, 82n, "\t\topenAPIVersionedService.InstallStaticGroup(gv, spec)"), "\n")
 
@@ -366,9 +384,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "b8ef07cd09ad56f9ee798e723ea1f1f693309464dc408829ef6acee16e53bf22",
+        "fb9d9c23ebe43f566a1f5324d965600795de0959b69e5329cee8bd02b039ac98",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "e12c0976667e13f684d69ece7ff59decdd8bff77b2d196ee3cb2e321dcaba64f", ""))
+          "b361fba46896ee893d67283bcdca53bffefcab1b96f48b97ff584187756e541d", ""))
     case _ _:
       ""
 

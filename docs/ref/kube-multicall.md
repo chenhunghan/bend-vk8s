@@ -343,6 +343,41 @@ executable the XZ control-plane disk grew by 4 KiB to 27,868 KiB.
 All extracted files and links matched the inputs. This guest build
 has yet to boot in a VM.
 
+### Releasing the v3 startup definitions
+
+The shared ARM64 build checks the hash of Kubernetes v1.36.6
+`cmd/kube-apiserver/app/server.go`. After the entire server chain
+successfully returns from `PrepareRun`, its installed routes and field
+managers own the schemas they need. The command drops the startup
+definitions map before entering `Run`. The generator remains available
+to later callers of builder3. On a version bump, check that the server
+still installs all delegates before this point and that the generator
+still provides the fallback when the map is nil.
+
+We compared native macOS ARM64 builds of the seven-command launcher
+with and without this change. Each run used a fresh Kine database, a
+private Unix socket, one Go execution slot, GOGC 60 and a 240 MiB Go
+memory limit. Four pairs alternated order. The table shows mean
+`go_memstats_heap_alloc_bytes` after requesting garbage collection.
+
+| API server heap | Previous | Revised | Saved |
+| --- | ---: | ---: | ---: |
+| Ready, before client discovery | 45.54 MiB | 41.06 MiB | 4.49 MiB |
+| After v2 and all 47 v3 documents | 67.87 MiB | 62.95 MiB | 4.92 MiB |
+
+All eight runs returned matching v2 JSON and protobuf hashes, v3 JSON
+hashes and table columns. The Linux ARM64 shared executable stayed at
+132,776,201 bytes with both supported Zig versions. The node image with
+Zig 0.17.1 grew by 4 KiB to 35,446,784 bytes. The heap comparison
+excludes VM overhead and other processes. It does not measure the
+published cluster.
+
+Run `tests/openapi/after_start.sh MULTICALL_BINARY KINE` with native
+executables built for the host. It starts an isolated API server and
+SQLite store, creates, modifies and removes a CRD, checks both versions
+of discovery, runs `kubectl explain` and verifies server-side apply
+field ownership. This passed on the source emitted by `proxy-source`.
+
 ## OpenAPI route callback lifetime on ARM64
 
 The v1.36.6 v2 and v3 builders install a callback on the server
