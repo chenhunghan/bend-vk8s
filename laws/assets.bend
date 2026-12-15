@@ -240,3 +240,13 @@ law assets.reuse.different:
 law assets.reuse.missing:
   for +download: String
   {A.Assets.reuse(None{}, download) == download : String}
+
+# Proposed: published caches stay usable by previous hosts on rollback.
+law assets.template.arm_legacy:
+  {A.Assets.packed_template("v1.36.6-0c159773") == False{} : Bool}
+
+law assets.template.amd_legacy:
+  {A.Assets.packed_template("v1.36.6-fe20fbe1") == False{} : Bool}
+
+law assets.template.paths:
+  {A.Assets.paths("/a", True{}, [A.AssetFile{"data.img.tgz", "x"}, A.AssetFile{"base.img.tgz", "y"}]) == ["/a/data.img.tgz", "/a/base.img"] : +List<String>}

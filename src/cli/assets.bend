@@ -88,6 +88,28 @@ def Assets.boot_patch(member: String, +ver: String, +sum: String) -> String:
     String.eq(ver, "v1.36.6-0c159773") && String.eq(sum, "b0f209442e0ac7b403362802124fae2e07d778b76d7a9ddab4eebf29a0cababc"),
     String.eq(ver, "v1.36.6-fe20fbe1") && String.eq(sum, "c6bc500128101c70fa2d48ff5a3f5bbe573071b424042ff5cbc2764e64773c02"))
 
+# Older hosts share these published directories and expect a raw disk.
+def Assets.packed_template(+ver: String) -> Bool:
+  Bool.not(String.eq(ver, "v1.36.6-0c159773") || String.eq(ver, "v1.36.6-fe20fbe1"))
+
+def Assets.template_sum(fs: List<&2, AssetFile>) -> String:
+  match fs:
+    case Nil{}:
+      ""
+    case Con{AssetFile{name, sum}, rest}:
+      Bool.pick(String, String.eq(name, "data.img.tgz"), sum, Assets.template_sum(rest))
+
+# Recheck a private copy against the compiled pin before expanding it.
+# Link the finished sparse file into place without replacing a live disk.
+def Assets.template_sh(+dir: String, +dst: String, digest: String) -> String:
+  +source +target = P.Plan.sh_quote(dir ++ "/data.img.tgz") P.Plan.sh_quote(dst)
+  "set -eu; umask 077; src=" ++ source ++ "; dst=" ++ target
+    ++ "; [ -f \"$src\" ] && [ ! -L \"$src\" ] && [ ! -e \"$dst\" ] && [ ! -L \"$dst\" ] || exit 1"
+    ++ "; t=$(mktemp -d \"$dst.new.XXXXXX\"); trap 'rm -rf \"$t\"' EXIT"
+    ++ "; cp -P \"$src\" \"$t/data.img.tgz\"; [ ! -L \"$t/data.img.tgz\" ]"
+    ++ "; (cd \"$t\"; echo " ++ P.Plan.sh_quote(digest ++ "  data.img.tgz") ++ " | (" ++ Assets.sha256_check() ++ "))"
+    ++ "; tar -xzSf \"$t/data.img.tgz\" -C \"$t\" data.img; chmod 600 \"$t/data.img\"; ln \"$t/data.img\" \"$dst\""
+
 # One archive, strictly (security review F7): downloaded into this run's
 # own staging directory, checked against its SHA-256, then listed: it must
 # hold exactly one regular file, named as the archive without ".tgz",
@@ -101,8 +123,9 @@ def Assets.fetch_one_strict(+base: String, +ver: String, f: AssetFile) -> String
         ++ " || { echo " ++ P.Plan.sh_quote("vk8s: " ++ name ++ ": download failed or SHA-256 mismatch") ++ " >&2; rm -rf \"$t\"; exit 1; }"
         ++ "; l=$(tar -tvzf \"$t/" ++ name ++ "\") && [ \"$(printf '%s\\n' \"$l\" | wc -l | tr -d ' ')\" = 1 ] && case \"$l\" in -*\" " ++ member ++ "\") ;; *) false ;; esac"
         ++ " || { echo " ++ P.Plan.sh_quote("vk8s: " ++ name ++ ": unexpected archive members") ++ " >&2; rm -rf \"$t\"; exit 1; }"
-        ++ "; tar -xzSf \"$t/" ++ name ++ "\" -C \"$t\" " ++ P.Plan.sh_quote(member) ++ " && rm -f \"$t/" ++ name ++ "\" || { rm -rf \"$t\"; exit 1; }; "
-        ++ Assets.boot_patch(member, ver, sum) ++ Assets.compress_sh(member)
+        ++ Bool.pick(String, String.eq(name, "data.img.tgz") && Assets.packed_template(ver), "; ",
+          "; tar -xzSf \"$t/" ++ name ++ "\" -C \"$t\" " ++ P.Plan.sh_quote(member) ++ " && rm -f \"$t/" ++ name ++ "\" || { rm -rf \"$t\"; exit 1; }; "
+            ++ Assets.boot_patch(member, ver, sum) ++ Assets.compress_sh(member))
 
 # Each entry binds a member digest and length to a specific archive
 # pin. No cache index or previous release manifest is trusted.
@@ -273,12 +296,16 @@ def Assets.set_paths(+dir: String, sets: +List<String>) -> +List<String>:
 
 # The files these archives unpack to (each holds one, named as the
 # archive without ".tgz").
-def Assets.file_paths(+dir: String, fs: List<&2, AssetFile>) -> +List<String>:
+def Assets.paths(+dir: String, +packed: Bool, fs: List<&2, AssetFile>) -> +List<String>:
   match fs:
     case Nil{}:
       Nil{}
     case Con{AssetFile{+name, sum}, t}:
-      Con{dir ++ "/" ++ String.take(name, Nat.sub(String.length(name), 4n)), Assets.file_paths(dir, t)}
+      member = Bool.pick(String, packed && String.eq(name, "data.img.tgz"), name, String.take(name, Nat.sub(String.length(name), 4n)))
+      Con{dir ++ "/" ++ member, Assets.paths(dir, packed, t)}
+
+def Assets.file_paths(+dir: String, fs: List<&2, AssetFile>) -> +List<String>:
+  Assets.paths(dir, False{}, fs)
 
 def Assets.fetch_missing(+dir: String, +base: String, +ver: String, fs: List<&2, AssetFile>, +pins: List<&2, Member>) -> String:
   match fs:

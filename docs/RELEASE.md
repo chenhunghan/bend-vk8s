@@ -287,8 +287,10 @@ A pin bump of any of these files:
    The previous binary downloads its published guest. The new binary
    reads the staged archives through a local release URL, checks their
    hashes and upgrades the same isolated cluster. The test checks the
-   recorded asset paths, API version, node readiness, CoreDNS and a
-   ConfigMap write across both transitions. It deletes the test cluster
+   recorded asset paths and confirms that each new VMM process attached
+   the expected read-only base, node and control-plane disks. It also
+   checks the API version, node readiness, CoreDNS, ConfigMap identity
+   and writes across both transitions. It deletes the test cluster
    and stops its cache on exit. This is a compatibility check only.
    Use the published URL for production footprint measurements.
 6. The maintainer creates the release named by `VERSION` and uploads

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
 import tempfile
 
 repo = Path(__file__).resolve().parents[1]
@@ -45,13 +46,14 @@ def main() -> IO(Unit):
   do IO<Unit>:
     IO.print(A.Assets.fetch_sh.pinned("{version}", "{root.as_uri()}", "{version}", ManifestArm64.files(), ManifestArm64.members()))
     IO.print(A.Assets.fetch_into_sh.pinned("{version}", "{root.as_uri()}", "{version}", A.Assets.set_files(["node"], ManifestArm64.sets()), ManifestArm64.members()))
+    IO.print(A.Assets.template_sh("{version}", "cluster's image", A.Assets.template_sum(ManifestArm64.files())))
 """)
         return subprocess.check_output(["bend", probe], text=True).splitlines()
 
 
 def check(root):
     src, version, generated = fixture(root)
-    base, role = installers(root, version, generated)
+    base, role, materialize = installers(root, version, generated)
     tools = root / "tools"
     tools.mkdir()
     # Test the failure path even on filesystems supporting native clones.
@@ -95,7 +97,27 @@ exec "$CURL" "$@"
                 result = subprocess.run(["sh", "-c", cmd], cwd=work, env=env, capture_output=True)
                 assert result.returncode == 0, result.stderr
             for file in src.iterdir():
-                assert (target / file.name).read_bytes() == file.read_bytes()
+                if file.name != "data.img":
+                    assert (target / file.name).read_bytes() == file.read_bytes()
+            archive = target / "data.img.tgz"
+            assert archive.read_bytes() == (root / version / archive.name).read_bytes()
+            assert not (target / "data.img").exists()
+            disk = work / "cluster's image"
+            cmd = ["sh", "-c", materialize]
+            subprocess.run(cmd, cwd=work, check=True)
+            assert disk.read_bytes() == (src / "data.img").read_bytes()
+            disk.write_bytes(b"live")
+            assert subprocess.run(cmd, cwd=work).returncode
+            assert disk.read_bytes() == b"live"
+            disk.unlink()
+            # A different valid archive of the right member must fail the pin.
+            with tarfile.open(archive, "w:gz") as bad:
+                bad.add(src / "node.img", arcname="data.img")
+            assert subprocess.run(cmd, cwd=work, capture_output=True).returncode
+            archive.unlink()
+            archive.symlink_to(root / version / archive.name)
+            assert subprocess.run(cmd, cwd=work).returncode
+            assert not disk.exists() and not list(work.glob("*.new.*"))
             downloads = (work / "downloads").read_text().splitlines()
             assert len(downloads) == (2 if mode == "hit" else 5), downloads
             if mode == "hit":

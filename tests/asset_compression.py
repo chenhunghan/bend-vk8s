@@ -80,7 +80,7 @@ def main() -> IO(Unit):
 
 
 def check(root):
-    repo = root / "release"
+    repo = root / "v1.36.6-0c159773"
     repo.mkdir()
     boot = ["vk8s.cpio", "data.img", "node.img", "Image"]
     host = ["libcrypto.3.dylib", "libssl.3.dylib"]

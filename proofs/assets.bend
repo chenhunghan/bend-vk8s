@@ -220,3 +220,12 @@ def L.assets.reuse.different(name, size, digest):
 
 def L.assets.reuse.missing(download):
   {==}
+
+def L.assets.template.arm_legacy():
+  {==}
+
+def L.assets.template.amd_legacy():
+  {==}
+
+def L.assets.template.paths():
+  {==}

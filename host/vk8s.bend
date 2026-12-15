@@ -587,11 +587,30 @@ def Vk8s.clone.go(reg: Bool, +src: String, +dst: String) -> IO(Bool):
 def Vk8s.clone(+src: String, +dst: String) -> IO(Bool):
   IO.bind(U32, Bool, Vk8s.fs.kind(src), k => Vk8s.clone.go(U32.is_eq(k, 2), src, dst))
 
-# Vk8s.clone once ok holds; False otherwise.
-def Vk8s.clone_if(ok: Bool, +src: String, +dst: String) -> IO(Bool):
+def Vk8s.template.pin(+assets: String) -> IO(String):
+  do IO<String>:
+    +home : String <- Vk8s.getenv("HOME", "/tmp")
+    +local : String <- Vk8s.getenv("VK8S_ASSETS", "")
+    return Bool.pick(String, String.is_empty(local), M.Manifest.template(home, assets), "")
+
+def Vk8s.template.have(+assets: String) -> IO(Bool):
+  do IO<Bool>:
+    pin : String <- Vk8s.template.pin(assets)
+    Vk8s.t.f2(assets ++ "/vk8s.cpio", assets ++ Bool.pick(String, String.is_empty(pin), "/data.img", "/data.img.tgz"))
+
+def Vk8s.template.make(+assets: String, +dst: String, +pin: String) -> IO(Bool):
+  match pin:
+    case "":
+      Vk8s.clone(assets ++ "/data.img", dst)
+    case _:
+      Vk8s.sh_ok(A.Assets.template_sh(assets, dst, pin))
+
+def Vk8s.template_if(ok: Bool, +assets: String, +dst: String) -> IO(Bool):
   match ok:
     case True{}:
-      Vk8s.clone(src, dst)
+      do IO<Bool>:
+        pin : String <- Vk8s.template.pin(assets)
+        Vk8s.template.make(assets, dst, pin)
     case False{}:
       IO.pure(Bool, False{})
 
@@ -973,7 +992,7 @@ def Vk8s.assets.pinned.go(none: Bool, +arch: String, +ver: String, files: List<&
     case False{}:
       do IO<String>:
         +dir : String = A.Assets.dir(home, ver)
-        have : Bool <- Vk8s.have_all(A.Assets.file_paths(dir, M.Manifest.files_for(arch)))
+        have : Bool <- Vk8s.have_all(A.Assets.paths(dir, A.Assets.packed_template(ver), M.Manifest.files_for(arch)))
         +got : String <- Vk8s.assets.fetch(have, dir, ver, files)
         Vk8s.tls.fetch(dir, ver, home)
         return got
@@ -1671,7 +1690,7 @@ def Vk8s.workers(ws: List<&2, U32>, +self: String, +dir: String, +assets: String
         prep : Bool <- Vk8s.and_then(mk, Vk8s.fs.rm_f([ndir ++ "/data.img", ndir ++ "/share/joined"]))
         disc : Bool <- Vk8s.share_copy_if(prep, dir ++ "/discovery.conf", ndir ++ "/discovery.conf.tmp", ndir ++ "/share", "", "discovery.conf")
         vy : Bool <- Vk8s.and_then(disc, Vk8s.share_values(dir, ndir))
-        made : Bool <- Vk8s.clone_if(vy, assets ++ "/data.img", ndir ++ "/data.img")
+        made : Bool <- Vk8s.template_if(vy, assets, ndir ++ "/data.img")
         Vk8s.unless(made, Vk8s.die("could not set up " ++ ndir))
         +arch : String <- Vk8s.arch()
         +sc : String <- Vk8s.getenv("VK8S_WAIT_SCALE", "")
@@ -2460,7 +2479,7 @@ def Vk8s.reserve(+name: String, +home: String, +assets: String, +port0: U32) -> 
     exists : Bool <- Vk8s.fs.e(dir)
     Vk8s.when(exists, Vk8s.die("vCluster " ++ name ++ " already exists, use --upgrade to upgrade it"))
     Vk8s.unless(C.Cli.paths_fit(dir), Vk8s.die("the cluster directory " ++ dir ++ " is too long for its sockets (macOS allows 103 bytes); use a shorter name"))
-    have : Bool <- Vk8s.t.f2(assets ++ "/vk8s.cpio", assets ++ "/data.img")
+    have : Bool <- Vk8s.template.have(assets)
     Vk8s.unless(have, Vk8s.die("vk8s assets not found in " ++ assets ++ " (set VK8S_ASSETS)"))
     parent : Bool <- Vk8s.fs.mkdir_p(home ++ "/.vk8s/clusters")
     made : Bool <- Vk8s.fs.mkdir_700(dir)
@@ -2561,7 +2580,7 @@ def Vk8s.create_x.v2(reserved: Bool, +name: String, +port0: U32, +cpus: U32, +me
     +port : U32 <- Vk8s.reserve.if(reserved, name, home, assets, port0)
     Vk8s.say("Creating vCluster " ++ name ++ " (API on 127.0.0.1:" ++ U32.show(port) ++ ")...")
     prep : Bool <- Vk8s.fs.private(dir, dir ++ "/share")
-    img : Bool <- Vk8s.clone_if(prep, assets ++ "/data.img", dir ++ "/data.img")
+    img : Bool <- Vk8s.template_if(prep, assets, dir ++ "/data.img")
     made : Bool <- Vk8s.and_then(img, Vk8s.fs.env(dir ++ "/cluster.env", Vk8s.env_file(name, name, port, cpus, mem, etcd, nodes)))
     Vk8s.unless(made, Vk8s.die("could not set up " ++ dir))
     hk : Bool <- Vk8s.fs.write_if(hostkc, dir ++ "/share/host-kubeconfig", True{})
@@ -4818,14 +4837,14 @@ def Vk8s.kind_name(etcd: Bool) -> String:
 def Vk8s.restore_open.boot(+name: String, +etcd: Bool, +assets: String, +dir: String, +stage: String) -> IO(Unit):
   do IO<Unit>:
     Vk8s.say("The snapshot is " ++ Vk8s.kind_name(etcd) ++ ": vCluster " ++ name ++ " gets the " ++ C.Cli.store_name(etcd) ++ " backing store")
-    have : Bool <- Vk8s.t.f2(assets ++ "/vk8s.cpio", assets ++ "/data.img")
+    have : Bool <- Vk8s.template.have(assets)
     Vk8s.unless(have, Vk8s.restore.abort(stage, "vk8s assets not found in " ++ assets ++ " (set VK8S_ASSETS)"))
     mk : Bool <- Vk8s.fs.mkdir_p(dir)
     Vk8s.unless(mk, Vk8s.restore.abort(stage, "could not set up " ++ dir))
     +home : String <- Vk8s.home()
     +port : U32 <- Vk8s.claim(3n, home, dir)
     prep : Bool <- Vk8s.fs.private(dir, dir ++ "/share")
-    img : Bool <- Vk8s.clone_if(prep, assets ++ "/data.img", dir ++ "/data.img")
+    img : Bool <- Vk8s.template_if(prep, assets, dir ++ "/data.img")
     pw : Bool <- Vk8s.and_then(img, Vk8s.ctr.write(dir ++ "/port", U32.show(port) ++ "\n"))
     ew : Bool <- Vk8s.and_then(pw, Vk8s.fs.env(dir ++ "/cluster.env", Vk8s.env_file(name, name, port, 2, 2048, etcd, 0)))
     old : Bool <- Vk8s.and_then(ew, Vk8s.fs.rm_rf([dir ++ "/share/snapshot"]))
@@ -5349,7 +5368,7 @@ def Vk8s.nh.boot(+dir: String, +assets: String) -> IO(Bool):
     _ : Bool <- Vk8s.ctr.write(dir ++ "/" ++ HN.Nh.sets_file(), String.join(sets, ",") ++ "\n")
     _ : Bool <- Vk8s.fs.rm_f([dir ++ "/share/ready", dir ++ "/share/" ++ HN.Nh.layers_file(), dir ++ "/share/requests/request", dir ++ "/share/requests/response"])
     have : Bool <- Vk8s.can_open(dir ++ "/data.img", "r")
-    img : Bool <- Vk8s.or_retry(have, Vk8s.clone_if(priv, assets ++ "/data.img", dir ++ "/data.img"))
+    img : Bool <- Vk8s.or_retry(have, Vk8s.template_if(priv, assets, dir ++ "/data.img"))
     cpio : Bool <- Vk8s.share_copy_if(img, assets ++ "/vk8s.cpio", dir ++ "/vk8s.cpio.tmp", dir ++ "/share", "", "vk8s.cpio")
     # the shared layer store (unless VK8S_LAYERS=0): shared into the VM
     # once, here; its PID 1 says on the share whether it mounted it

@@ -784,6 +784,37 @@ used 202,244 KiB for assets. The difference combines the guest changes
 since publication. Both asset totals exclude the host executable, image
 layers and writable cluster state.
 
+### Installing the template on demand
+
+The staged ARM64 release `v1.36.6-ff3b5c64` keeps the verified
+`data.img.tgz` in the asset cache. Only creation of a writable disk
+expands the archive. The host checks a private copy against the compiled
+SHA-256 before extraction and links the finished sparse file into place.
+The two published releases and local builds keep their raw template
+layout so older binaries can still use their caches.
+
+On this Mac, extracting the 16 GiB sparse template in isolation raised
+the system-wide file-backed page count by about 1 GiB. Removing the
+file reversed the increase. This is reclaimable cache. We exclude it
+from the process memory comparison. A cluster still needs its writable
+disk. An upgrade reuses that disk and now skips extraction altogether.
+
+A fresh install from a private mirror passed all 13 release checksums.
+The cached archive occupied 16 KiB on APFS, down from 592 KiB for
+the raw template. The selected assets occupied 75,828 KiB in total.
+The cluster booted with a 16 GiB sparse writable disk, passed node,
+CoreDNS and API readiness checks and created and deleted a ConfigMap.
+
+`tests/guest_upgrade.sh` then booted the published ARM64 guest
+`v1.36.6-0c159773`, upgraded to the staged guest and rolled back.
+Each boot passed readiness at Kubernetes v1.36.6. We checked each new
+VMM process for the expected read-only base, node and control-plane
+paths. The node disk changed from 100,409,344 to 45,580,288 bytes
+and back. The ConfigMap retained its UID across both transitions.
+The old guest read the update made by the staged guest and accepted
+a delete. This checks packaging compatibility at one Kubernetes
+version. Production footprint figures still use the published guest.
+
 ## Sharing containerd and ctr
 
 The ARM64 v1.36.6 node packer combines the two v2.2.3 commands only

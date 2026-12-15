@@ -110,3 +110,9 @@ def Manifest.sets_for.go(arm: Bool, x86: Bool) -> List<&2, A.SetFile>:
 # The role sets' archives pinned for an asset arch (none when no set is).
 def Manifest.sets_for(+arch: String) -> List<&2, A.SetFile>:
   Manifest.sets_for.go(String.eq(arch, "arm64"), String.eq(arch, "amd64"))
+
+# Only the matching release directory can supply a packed template.
+def Manifest.template(+home: String, +dir: String) -> String:
+  +arm +amd = MA.ManifestArm64.version() MX.ManifestAmd64.version()
+  Bool.pick(String, String.eq(dir, A.Assets.dir(home, arm)) && A.Assets.packed_template(arm), A.Assets.template_sum(MA.ManifestArm64.files()),
+    Bool.pick(String, String.eq(dir, A.Assets.dir(home, amd)) && A.Assets.packed_template(amd), A.Assets.template_sum(MX.ManifestAmd64.files()), ""))

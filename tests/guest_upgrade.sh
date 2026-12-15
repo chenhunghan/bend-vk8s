@@ -52,10 +52,31 @@ ready() {
 assets() { sed -n 's/^ASSETS=//p' "$cluster/cluster.env"; }
 state() { k get configmap upgrade-check -o 'jsonpath={.metadata.uid}/{.data.value}'; }
 
+# A new cluster.env and the same Kubernetes version do not establish
+# which release the live VM booted. Check each attached role disk too.
+previous_pid=
+check_boot() {
+  local expected=$1 pid args disk
+  pid=$(cat "$cluster/vmm.pid")
+  [[ $pid =~ ^[1-9][0-9]*$ && $pid != "$previous_pid" ]] || {
+    echo "expected a new VM for ${expected##*/}" >&2
+    return 1
+  }
+  args=$(ps -ww -p "$pid" -o command=)
+  for disk in base.img node.img control-plane.img; do
+    [[ $args == *"$expected/$disk:ro"* ]] || {
+      echo "VM $pid did not attach $expected/$disk read-only" >&2
+      return 1
+    }
+  done
+  previous_pid=$pid
+}
+
 v create one
 ready
 original=$(assets)
 [ -n "$original" ] && [ "$original" != "$home/.vk8s/assets/$version" ] || exit 1
+check_boot "$original"
 k create configmap upgrade-check --from-literal=value=original
 uid=$(k get configmap upgrade-check -o 'jsonpath={.metadata.uid}')
 [ -n "$uid" ]
@@ -65,6 +86,7 @@ export VK8S_ASSETS_URL=$mirror
 v create one --upgrade
 ready
 [ "$(assets)" = "$home/.vk8s/assets/$version" ]
+check_boot "$home/.vk8s/assets/$version"
 [ "$(state)" = "$uid/original" ]
 k patch configmap upgrade-check --type=merge -p '{"data":{"value":"updated"}}'
 echo "PASS $version read the previous store and accepted a write"
@@ -74,6 +96,7 @@ unset VK8S_ASSETS_URL
 v create one --upgrade
 ready
 [ "$(assets)" = "$original" ]
+check_boot "$original"
 [ "$(state)" = "$uid/updated" ]
 k delete configmap upgrade-check
 echo "PASS ${original##*/} read the updated store and accepted a delete"
