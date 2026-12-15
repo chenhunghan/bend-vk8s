@@ -31,3 +31,15 @@ def main() -> IO(Unit):
     T.check("stopped containerd leaves no hints",
       String.is_empty(String.join(S.Sup.assets.runtime(S.Sup.assets([
         S.Svc{"containerd", "/bin/containerd", [], "", 0, 1, 200n}], "/bin"), "/bin"), "|")))
+    T.check("classic includes the multicall target even without a kubelet daemon",
+      String.eq(String.join(S.Sup.assets.boot(["/bin/kube-apiserver"], "/bin"), "|"),
+        "/bin/kubeadm|/bin/kubectl|/bin/kubelet|/bin/kube-apiserver"))
+    T.check("standalone hints the shared file once",
+      String.eq(String.join(S.Sup.assets.boot(["/bin/kube-apiserver", "/bin/kubelet"], "/bin"), "|"),
+        "/bin/kubeadm|/bin/kubectl|/bin/kube-apiserver|/bin/kubelet"))
+    T.check("worker includes read-only plugin sources and import tools",
+      String.eq(String.join(S.Sup.assets.boot(["/bin/containerd"], "/bin"), "|"),
+        "/bin/kubeadm|/bin/ctr|/bin/pause-image.tar|/bin/cni/bin/bridge|/bin/cni/bin/host-local|/bin/cni/bin/loopback|/bin/cni/bin/portmap|/bin/runc|/bin/containerd-shim-runc-v2|/bin/containerd"))
+    T.check("other services add no startup files",
+      String.eq(String.join(S.Sup.assets.boot(["/bin/containerd-old", "/else/kube-apiserver"], "/bin"), "|"),
+        "/bin/containerd-old|/else/kube-apiserver"))

@@ -1155,6 +1155,20 @@ change in resident memory or CPU.
 
 ### Releasing unused runtime pages after startup
 
+The same one-time pass now covers startup files. On a node it includes
+the four CNI plugin sources, the pause archive, ctr and kubeadm. The
+networking copies in `/opt/cni/bin` stay untouched. On a control plane
+it includes kubeadm and kubectl. Classic mode has no running kubelet,
+so its service list can contain only symlinks for Kubernetes. PID 1
+adds the regular file `kubelet` once if the API server is running and
+the list lacks that file. This lets the kernel reclaim unused pages of
+the shared executable without following links.
+
+The staged ARM64 node disk stores the four plugins in a single
+4,063,394-byte file, with three symlinks. Its pause archive occupies
+526,336 bytes. These file sizes give no measure of actual reclaim.
+The measurements below predate the startup file change.
+
 On VMs with the bundled containerd running, the one-time executable
 cache pass at supervisor tick 120 now also hints `runc` and
 `containerd-shim-runc-v2`. Containerd starts them outside the PID 1

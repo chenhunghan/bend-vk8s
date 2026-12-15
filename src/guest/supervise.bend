@@ -256,3 +256,31 @@ def Sup.assets.with_runtime(active: Bool, paths: +List<String>, +dir: String) ->
 
 def Sup.assets.runtime(+paths: +List<String>, +dir: String) -> +List<String>:
   Sup.assets.with_runtime(Sup.member(paths, dir ++ "/containerd"), paths, dir)
+
+# A classic control plane runs kube-apiserver through the multicall
+# link without starting kubelet. The hint deliberately never follows
+# symlinks, so include the backing executable once by its own name.
+def Sup.assets.control(active: Bool, +paths: +List<String>, +dir: String) -> +List<String>:
+  match active:
+    case False{}:
+      paths
+    case True{}:
+      +file = dir ++ "/kubelet"
+      Con{dir ++ "/kubectl", Sup.asset.keep(Bool.not(Sup.member(paths, file)), file, paths)}
+
+# Startup leaves a second copy of the CNI binaries in the read-only
+# source cache. Leave the live copies under /opt/cni/bin alone.
+def Sup.assets.node(active: Bool, +paths: +List<String>, +dir: String) -> +List<String>:
+  match active:
+    case False{}:
+      paths
+    case True{}:
+      +cni = dir ++ "/cni/bin/"
+      +bridge +local = String.append(cni, "bridge") String.append(cni, "host-local")
+      +loop +port = String.append(cni, "loopback") String.append(cni, "portmap")
+      List.append(&2, String, [dir ++ "/ctr", dir ++ "/pause-image.tar", bridge, local, loop, port], paths)
+
+def Sup.assets.boot(+paths: +List<String>, +dir: String) -> +List<String>:
+  +node +control = Sup.member(paths, dir ++ "/containerd") Sup.member(paths, dir ++ "/kube-apiserver")
+  more = Sup.assets.control(control, Sup.assets.with_runtime(node, paths, dir), dir)
+  Sup.asset.keep(Bool.or(node, control), dir ++ "/kubeadm", Sup.assets.node(node, more, dir))

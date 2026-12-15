@@ -109,3 +109,8 @@ law supervise.assets.stopped:
 law supervise.assets.runtime.empty:
   for +dir: String
   {S.Sup.assets.runtime([], dir) == [] : +List<String>}
+
+# Proposed: no active assets means no boot files to reclaim.
+law supervise.assets.boot.empty:
+  for +dir: String
+  {S.Sup.assets.boot([], dir) == [] : +List<String>}
