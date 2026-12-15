@@ -441,6 +441,44 @@ Run `tests/storage.sh KUBERNETES_SOURCE.tgz KINE_SOURCE.tgz -run '^TestVK8S(Conc
 to exercise concurrent first use in fresh test processes. The full
 suite also runs upstream fake client tests and storage tests against Kine.
 
+## Idle kubelet volume scans on ARM64
+
+Keep the upstream 100 ms volume checks. In a local v1.36.6 experiment
+against b013513, the desired state populator and reconciler each scanned
+once per second after five seconds of startup. A new attach, mount or
+unmount wait woke both loops and restored 100 ms scans through two
+seconds after the last wait ended. A simulated clock confirmed 60 idle
+scans per minute per loop instead of 600.
+
+Two fresh local guests used the same Zig 0.17.1 build settings, a
+host PID observer pod and a 120 second window starting around guest
+uptime 115 seconds. Each guest ran alone. The following counts are
+deltas over that window except for the compressed image size.
+
+| Metric | b013513 | Slower idle checks |
+| --- | ---: | ---: |
+| Host VMM CPU time, seconds | 3.69 | 3.69 |
+| Kubelet user and system ticks | 51 | 39 |
+| Kine user and system ticks | 14 | 42 |
+| Guest interrupts | 76,642 | 69,748 |
+| Guest context switches | 94,375 | 86,293 |
+| Node image, bytes | 37,683,200 | 37,687,296 |
+
+Both guests passed readiness, DNS, OpenAPI v2 and `kubectl explain
+pod.spec`. Two successive pods on each mounted a ConfigMap, Secret,
+hostPath and writable emptyDir and were deleted. A separate test with
+one complete node status report mounted all 20 volumes after idle.
+With one Go scheduler thread, the upstream 10 and 20 pod timeout cases
+in `TestWaitForAllPodsUnmount` timed out during attach on both stock
+and adapted Kubernetes. Each simulated status update listed one volume
+and replaced the previous set.
+
+A single pair cannot separate variation in other processes from the
+effect on kubelet. The observed drop in interrupts did not reduce total
+VM CPU time. Background updates without a waiting caller could also
+take up to 900 ms longer per loop. These local runs with an observer
+pod do not count toward the production footprint target.
+
 ## Fake client initialization in the separate control-plane build
 
 Two v1.36.6 test helpers have ordinary Go filenames. They pull in
