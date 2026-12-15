@@ -304,10 +304,64 @@ update replacing a built-in group also switches to the upstream path.
 The first successful JSON encoding releases the handler's reference
 to the schema tree. Discovery needs only the hash of the JSON. For
 documents of at least 4 KiB it keeps a DEFLATE copy when smaller.
-The first full read expands the bytes once and releases the compressed
-copy. A full read before discovery skips compression. Protobuf encoding
-uses the original JSON bytes and the upstream conversion and cache.
-Groups with no traffic keep their original schema until first use.
+Protobuf conversion uses the original JSON bytes, ETag and timestamp.
+The static handler stores each encoding separately so a protobuf read
+doesn't pin the JSON input. It applies the same compression rule to
+both formats. A Go `sync.Pool` per encoding lets nearby requests reuse
+the expanded bytes. GC can discard them, so a later request may have
+to inflate a document again. Groups with no traffic keep their original
+schema until first use.
+
+### Reading all built-in documents
+
+On macOS ARM64 we loaded all 64 Kubernetes fixtures into fresh handlers,
+requested discovery, forced two garbage collections, then read all
+groups in one format. We measured the handler's retained heap after
+three more collections. Each number is the median of three trials per
+build with Go 1.26.10, GOMAXPROCS 1, GOGC 50 and GOMEMLIMIT 300MiB.
+These trials did not keep separate references to component definitions.
+
+| After reading all groups | Previous | Only JSON packed after reads | Both formats packed |
+| --- | ---: | ---: | ---: |
+| JSON retained MiB | 8.95 | 1.60 | 1.60 |
+| Protobuf retained MiB | 16.89 | 9.54 | 3.21 |
+| First JSON pass, ms | 18.6 | 18.6 | 19.8 |
+| First protobuf pass, ms | 243.4 | 256.2 | 307.6 |
+
+Packing both saved 13.68 MiB after the protobuf pass. The first
+protobuf pass took 64 ms longer and allocated 19.39 MiB more in total.
+The measurement covers the in-process handler only. Memory during a
+burst can include packed and expanded documents at the same time.
+To exercise full reads in the heap test below, set
+`VK8S_SCHEMA_MODE=packed` with `VK8S_SCHEMA_READ=json` or
+`VK8S_SCHEMA_READ=protobuf`.
+
+### Native API server after full reads
+
+We compared the previous handler at `1f566d5` (A) with the revised
+handler (B) on macOS ARM64. Each run started a fresh API server and
+Kine database on a private Unix socket. The order was AB BA BA AB.
+We used one Go execution slot, GOGC 60 and a 240 MiB soft limit.
+Values are mean `go_memstats_heap_alloc_bytes` in MiB across four
+runs per build. We requested garbage collection once at readiness,
+twice after JSON reads and three times after protobuf reads.
+
+| API server heap, cumulative requests | A | B | B minus A |
+| --- | ---: | ---: | ---: |
+| Ready, before discovery | 39.70 | 40.19 | +0.50 |
+| v2 JSON and protobuf, then all 47 v3 JSON documents | 61.61 | 56.67 | −4.93 |
+| Then all 47 v3 protobuf documents | 68.19 | 58.35 | −9.84 |
+
+The ranges at readiness overlapped. After both v3 formats the new
+build retained 14.4% less heap. All eight runs returned matching
+response hashes for both formats of v2 and v3 and identical table
+columns for Pods, Services, Nodes and Namespaces. A separate test
+passed server-side apply, CRD updates and deletion in both discovery
+versions, and `kubectl explain pod.spec`. The Linux ARM64 node image
+remained 35,446,784 bytes. These measurements cover the API server
+in isolation and do not establish an idle VM footprint change.
+
+### Earlier discovery-only comparison
 
 We loaded all 64 JSON fixtures in Kubernetes `api/openapi-spec/v3`
 into fresh handlers, requested discovery once and forced two garbage

@@ -39,13 +39,16 @@ func TestVK8SStaticHeap(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	// The API server also retains schema definitions outside the handler.
-	// Keep every component alive in both cases to exclude that potential saving.
+	// Discovery-only measurements keep shared components alive for
+	// comparison with older runs. Full reads isolate the handler.
+	read := os.Getenv("VK8S_SCHEMA_READ")
 	var components []*spec3.Components
 	svc := NewOpenAPIService()
 	for _, file := range files {
 		spec := schemaFixture(t, file)
-		components = append(components, spec.Components)
+		if read == "" {
+			components = append(components, spec.Components)
+		}
 		if mode == "packed" {
 			svc.InstallStaticGroup(file, spec)
 		} else if mode == "original" {
@@ -59,8 +62,27 @@ func TestVK8SStaticHeap(t *testing.T) {
 		t.Fatal(err)
 	}
 	elapsed := time.Since(start)
+	if typ := read; typ != "" {
+		if typ == "protobuf" {
+			typ = subTypeProtobuf
+		} else if typ != subTypeJSON {
+			t.Fatal("expected json or protobuf")
+		}
+		runtime.GC()
+		runtime.GC()
+		start = time.Now()
+		for _, file := range files {
+			if _, _, _, err := svc.getSingleGroupBytes(typ, file); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Logf("%s first full read=%v", typ, time.Since(start))
+	}
 	runtime.GC()
 	runtime.GC()
+	if read != "" {
+		runtime.GC()
+	}
 	runtime.ReadMemStats(&after)
 	runtime.KeepAlive(components)
 	runtime.KeepAlive(svc)
@@ -129,15 +151,19 @@ func TestVK8SDiscoveryOnly(t *testing.T) {
 		if err != nil || s.source != nil || meta.spec != nil || etag != computeETag(want) {
 			t.Fatalf("discovery %s: %v", file, err)
 		}
-		if s.packed != nil {
+		if s.json.packed != nil {
 			packed++
-			if s.data.spec != nil || len(s.packed) >= len(want) {
+			if s.json.raw != nil || len(s.json.packed) >= len(want) {
 				t.Fatalf("kept two representations of %s", file)
 			}
 		}
+		wasPacked := s.json.packed != nil
 		for i := 0; i < 2; i++ {
 			got, hash, err := s.get(true)
-			if err != nil || s.packed != nil || hash != etag || !bytes.Equal(got.spec, want) {
+			if wasPacked && (s.json.raw != nil || s.json.packed == nil) {
+				t.Fatalf("expanded bytes pinned for %s", file)
+			}
+			if err != nil || hash != etag || !bytes.Equal(got.spec, want) {
 				t.Fatalf("wire data %s: %v", file, err)
 			}
 		}
@@ -151,11 +177,50 @@ func TestVK8SDirectRead(t *testing.T) {
 	spec := schemaFixture(t, filepath.Join(os.Getenv("VK8S_V3"), "api__v1_openapi.json"))
 	s := &staticSchema{source: spec}
 	got, hash, err := s.get(true)
-	if err != nil || s.source != nil || s.packed != nil || hash != computeETag(got.spec) {
+	if err != nil || s.source != nil || s.json.raw != nil || s.json.packed == nil || hash != computeETag(got.spec) {
 		t.Fatal("direct read", err)
 	}
 	_, other, err := s.get(false)
 	if err != nil || other != hash {
 		t.Fatal("late discovery", err)
+	}
+}
+
+func TestVK8SStaticReopen(t *testing.T) {
+	doc := schemaFixture(t, filepath.Join(os.Getenv("VK8S_V3"), "api__v1_openapi.json"))
+	want, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &staticSchema{source: doc}
+	first, tag, err := s.protobuf()
+	if err != nil || tag != computeETag(want) || first.lastModified.IsZero() || s.source != nil {
+		t.Fatal("protobuf first", err)
+	}
+	proto := bytes.Clone(first.spec)
+	for _, wire := range []*staticWire{&s.json, &s.proto} {
+		if wire.raw != nil || len(wire.packed) == 0 || len(wire.packed) >= wire.size {
+			t.Fatal("expected a packed document")
+		}
+		// Force the cold path even when Go keeps a pooled value alive.
+		wire.hot.Get()
+	}
+	runtime.GC()
+	runtime.GC()
+	for _, typ := range []string{subTypeProtobuf, subTypeJSON} {
+		got, hash, err := s.get(false)
+		if err != nil || got.spec != nil || hash != tag {
+			t.Fatal("discovery changed after eviction", err)
+		}
+		expected := want
+		if typ == subTypeProtobuf {
+			got, hash, err = s.protobuf()
+			expected = proto
+		} else {
+			got, hash, err = s.get(true)
+		}
+		if err != nil || hash != tag || got.lastModified != first.lastModified || !bytes.Equal(got.spec, expected) {
+			t.Fatalf("reopened %s changed: %v", typ, err)
+		}
 	}
 }
