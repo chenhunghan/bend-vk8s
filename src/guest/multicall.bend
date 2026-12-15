@@ -52,6 +52,18 @@ def Multi.routes(body: String) -> String:
     ++ "\treturn &pathExpression{literals, names, count, routeMatcher{source: expr, re: re}, expr, tokens}, nil\n}\n"
     ++ String.join(tail, "\n")
 
+# The listener delivers the first notification directly. The pinned
+# RingGrowing allocates 16 slots on the first queued event and doubles
+# as needed. A zero initial size leaves delivery and backpressure intact.
+def Multi.informer_path() -> String:
+  "/staging/src/k8s.io/client-go/tools/cache/shared_informer.go"
+
+def Multi.informer_hash() -> String:
+  "eb72ac949ea6d0e693c8fd06c7a7109efc7575eac8c64bd16a74a45f271ce469"
+
+def Multi.informer(body: String) -> String:
+  String.join(K.Kine.splice(String.lines(body), 372n, 372n, "\tinitialBufferSize = 0"), "\n")
+
 # Kubeadm's dry runs need the private fake client registry. Both
 # constructors are the only readers in this pinned client-go package.
 def Multi.fake_path(register: Bool) -> String:
@@ -354,9 +366,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "6d57d486c1866e96986cd9bc15556443b48a542b8120255e9d8265e9bf78b836",
+        "b8ef07cd09ad56f9ee798e723ea1f1f693309464dc408829ef6acee16e53bf22",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "5b120e2c38a17d7558db748aec37762bdd79d112a1d258444030b1796d8e27cb", ""))
+          "e12c0976667e13f684d69ece7ff59decdd8bff77b2d196ee3cb2e321dcaba64f", ""))
     case _ _:
       ""
 

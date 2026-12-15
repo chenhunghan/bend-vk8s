@@ -51,6 +51,33 @@ The files above exclude the guest root, kernel, host, shared layers
 and cluster state. See the [later ARM64 boot check](#openapi-route-callback-lifetime-on-arm64)
 for the seven-command build.
 
+## Informer event queues on ARM64
+
+The shared v1.36.6 executable starts each client-go informer listener
+with zero queue slots. The listener already hands off its first event
+directly. If another arrives before that handoff completes, the pinned
+`RingGrowing` allocates 16 slots and doubles as needed. The upstream
+queue remains unbounded and retains its capacity after a burst. The
+builder checks the source digest and restores the file after the build.
+
+On macOS ARM64, 10,000 registrations and removals using the pinned
+client-go code allocated 19,327 bytes per registration with the original
+1,024 slots and 888 bytes with zero slots. The comparison used a Go
+source overlay to restore just the upstream informer file. The result
+measures allocations during registration. Actual savings depend on
+the number of listeners and their backlogs.
+
+For scale, the four local API server profiles with shared table printers
+below attributed an average of 587 KiB of live heap to initial listener
+buffers, both at readiness and after discovery. These profiles sampled
+allocations at a 64 KiB interval before the queue change. They exclude
+the other Kubernetes processes. The node disk built with Zig 0.17.1
+stayed at 35,442,688 bytes after repacking with the queue change.
+
+`tests/proxy_multicall.sh` exercises the generated source. The queue
+test withholds the reader until 4,097 notifications have been sent,
+checks the pending count and verifies every notification in order.
+
 ## Inlining in the two shared ARM64 executables
 
 The v1.36.6 builder passes `-gcflags=all=-l -gcflags=std=` in that

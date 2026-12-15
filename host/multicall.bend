@@ -227,6 +227,19 @@ def MC.node_overlay(node: Bool, cmd: String) -> IO(Unit):
     case False{}:
       IO.pure(Unit, Unit{})
 
+def MC.informer_sources(shared: Bool, restore: Bool, +path: String) -> IO(Unit):
+  match shared restore:
+    case False{} _:
+      IO.pure(Unit, Unit{})
+    case True{} False{}:
+      do IO<Unit>:
+        _ : String <- MC.run("cp", [path, path ++ ".original"])
+        MC.adapt(path, M.Multi.informer_hash(), M.Multi.informer)
+    case True{} True{}:
+      do IO<Unit>:
+        _ : String <- MC.run("mv", [path ++ ".original", path])
+        IO.pure(Unit, Unit{})
+
 def MC.proxy_sources(shared: Bool, restore: Bool, +src: String) -> IO(Unit):
   match shared restore:
     case False{} _:
@@ -318,10 +331,12 @@ def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +share
     base : +List<String> <- MC.compiler(work)
     env : +List<String> = M.Multi.tool_env(base, arch, node)
     MC.proxy_sources(shared, False{}, src)
+    MC.informer_sources(shared, False{}, src ++ M.Multi.informer_path())
     MC.control_sources(node && Bool.not(shared), False{}, src)
     _ : String <- MC.run("env", M.Multi.build(env, src, exe, node, shared))
     MC.control_sources(node && Bool.not(shared), True{}, src)
     MC.proxy_sources(shared, True{}, src)
+    MC.informer_sources(shared, True{}, src ++ M.Multi.informer_path())
     MC.router.sources(shared, True{}, work, src, cmd)
     _ : String <- MC.run("mv", [cmd, work ++ "/entry-" ++ M.Multi.role(node)])
     IO.pure(Unit, Unit{})
@@ -747,6 +762,7 @@ def MC.proxy_source(+dir: String, archive: String) -> IO(Unit):
     MC.command_sources(True{}, True{}, src, src ++ "/cmd/vk8s-multicall")
     MC.write(dir ++ "/ldflags", M.Multi.ldflags(True{}))
     MC.proxy_sources(True{}, False{}, src)
+    MC.informer_sources(True{}, False{}, src ++ M.Multi.informer_path())
     MC.control_sources(False{}, False{}, src)
 
 def MC.main(args: List<String>, +cwd: String) -> IO(Unit):

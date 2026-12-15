@@ -13,6 +13,9 @@ bend host/multicall.bend -o "$work/builder"
 roots=("$work"/src/kubernetes-*)
 unset GOWORK
 export GOPROXY=off
+cp tests/informer/listener_test.go "${roots[0]}/staging/src/k8s.io/client-go/tools/cache/vk8s_listener_test.go"
+go -C "${roots[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath \
+  -run '^TestVK8SListenerQueue$' k8s.io/client-go/tools/cache
 go -C "${roots[0]}" build -p 1 -mod=vendor -buildvcs=false -trimpath \
   -tags=selinux,notest,grpcnotrace -ldflags="$(cat "$work/src/ldflags")" \
   -o "$work/kube-proxy" ./cmd/vk8s-multicall
