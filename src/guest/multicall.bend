@@ -155,6 +155,53 @@ def Multi.builder2(body: String) -> String:
 def Multi.builder3(body: String) -> String:
   Multi.builder(body, 216n)
 
+# The pinned storage constructors each register the same built-in table
+# printers. Keep immutable defaults apart from per-generator additions.
+def Multi.printers_path(internal: Bool) -> String:
+  "/pkg/printers/" ++ Bool.pick(String, internal, "internalversion/printers.go", "tablegenerator.go")
+
+def Multi.printers_hash(internal: Bool) -> String:
+  Bool.pick(String, internal,
+    "c78280860c091de962d16b0698d9cd6c9a59c3d9dfbc706d380f0e81926430d5",
+    "5c6e815f91f5f163578ad9208f515ec9296b152c94eb3bac59b7b19b70652b6c")
+
+def Multi.printers(body: String) -> String:
+  duplicate = K.Kine.splice(String.lines(body), 137n, 137n,
+    "\tif _, ok := h.handlerMap[objType]; ok || h.defaults[objType] != nil {")
+  wide = K.Kine.splice(duplicate, 94n, 93n,
+    "\t\tif options.Wide && shared {\n"
+    ++ "\t\t\tcolumns = slices.Clone(columns)\n"
+    ++ "\t\t}")
+  lookup = K.Kine.splice(wide, 80n, 80n,
+    "\thandler, shared := h.defaults[t]\n"
+    ++ "\tok := shared\n"
+    ++ "\tif !shared {\n"
+    ++ "\t\thandler, ok = h.handlerMap[t]\n"
+    ++ "\t}")
+  field = K.Kine.splice(lookup, 55n, 54n,
+    "\tdefaults map[reflect.Type]*handlerEntry")
+  helper = K.Kine.splice(field, 50n, 49n,
+    "func StaticHandlers(register func(PrintHandler)) func(PrintHandler) {\n"
+    ++ "\tdefaults := sync.OnceValue(func() map[reflect.Type]*handlerEntry {\n"
+    ++ "\t\treturn NewTableGenerator().With(register).handlerMap\n"
+    ++ "\t})\n"
+    ++ "\treturn func(h PrintHandler) {\n"
+    ++ "\t\tif g, ok := h.(*HumanReadableGenerator); ok && g.defaults == nil && g.handlerMap != nil && len(g.handlerMap) == 0 {\n"
+    ++ "\t\t\tg.defaults = defaults()\n"
+    ++ "\t\t\treturn\n"
+    ++ "\t\t}\n"
+    ++ "\t\tregister(h)\n"
+    ++ "\t}\n"
+    ++ "}\n")
+  String.join(K.Kine.splice(helper, 22n, 21n, "\t\"slices\"\n\t\"sync\""), "\n")
+
+def Multi.internal_printers(body: String) -> String:
+  String.join(K.Kine.splice(String.lines(body), 95n, 94n,
+    "\tdefaultHandlers(h)\n"
+    ++ "}\n\n"
+    ++ "var defaultHandlers = printers.StaticHandlers(registerHandlers)\n\n"
+    ++ "func registerHandlers(h printers.PrintHandler) {"), "\n")
+
 def Multi.v2_path() -> String:
   "/vendor/k8s.io/kube-openapi/pkg/handler/handler.go"
 
@@ -274,7 +321,7 @@ def Multi.queue_helper() -> String:
   "/pkg/scheduler/backend/queue/testing.go"
 
 def Multi.control_hash() -> String:
-  "585168c10e6b27d42c0a472f56a0e53cc8965c95d690e8c9705f25bca80d6b67"
+  "7daf1d8979c9ff48525d79aff1d3e0bb81c991a66ab1cd41111715e73ca51745"
 
 def Multi.node_hash(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
@@ -288,9 +335,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "c5a6b57cae39cfb44484e387d8e9ce4e25e19716d1d13bf75db57584933a3067",
+        "049f0323dc114210a55f30163bff3e6d53bde0706a27ccd56a45c4aa7ceb98ff",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "e4a6211381926e290f9167eef4afdfcf3c026842dfda81ae85523aea4a43fb80", ""))
+          "8079f4aec6970ef7a436c5248f02cfd6541a9bf7e171e5437037aa98638f2d7c", ""))
     case _ _:
       ""
 

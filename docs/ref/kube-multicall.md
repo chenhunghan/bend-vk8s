@@ -439,6 +439,46 @@ It checks both dependency graphs and runs upstream kubeadm's
 `TestConfigImagesListOutput` for text, JSON, YAML, Go templates and
 JSONPath.
 
+## Shared API server table printers on ARM64
+
+Kubernetes v1.36.6 has 63 storage call sites that each build a fresh
+table generator with the same set of printers for `kubectl get`.
+The Bend builder checks the two upstream printer files against their
+SHA-256 pins before adapting them. In the combined and control-plane
+builds, the first empty generator registers the defaults once. Other
+empty generators share those immutable entries. Extensions stay in a
+private map and duplicate registrations still fail. Custom handlers and
+generators that already have entries use the original registration path.
+
+Wide responses now copy their column definitions so a caller cannot
+change a later response. This costs one slice allocation for a wide
+table with headers. Narrow responses already copy the visible columns.
+
+On macOS ARM64, four pairs of local API servers ran against fresh
+SQLite stores through Kine. The order alternated between pairs.
+Both builds used Go 1.26.10, GOMAXPROCS 1, GOGC 60 and a 240 MiB
+soft limit. We requested a heap profile with garbage collection
+before reading `go_memstats_heap_alloc_bytes`. These means describe
+the API server process only.
+
+| Live Go heap | Separate defaults | Shared defaults | Saved |
+| --- | ---: | ---: | ---: |
+| After readiness | 48.31 MiB | 45.67 MiB | 2.63 MiB |
+| After discovery | 69.86 MiB | 67.67 MiB | 2.19 MiB |
+
+Savings use unrounded samples. All eight runs returned identical
+table columns for pods, services, nodes and namespaces, identical
+OpenAPI v2 JSON and protobuf hashes and matching hashes for all
+47 OpenAPI v3 documents. With Zig 0.17.1 the XZ node disk grew by
+4 KiB to 44,516 KiB. The control-plane disk stayed at 8,496 KiB.
+
+Run `tests/storage.sh KUBERNETES_SOURCE.tgz KINE_SOURCE.tgz -run '^TestVK8SPrinter' -bench '^BenchmarkVK8SPrinterRegistration$' -benchtime=25x`
+to check registration, concurrency, column isolation and custom printers.
+The benchmark constructs 63 generators per iteration. After the shared
+defaults were initialized, allocation fell from 2,863,224 to 4,032
+bytes per iteration. The number of active resources in a running API
+server depends on its configuration.
+
 ## API server route memory
 
 The [v1.36.6 API server](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/staging/src/k8s.io/apiserver/pkg/server/handler.go)
