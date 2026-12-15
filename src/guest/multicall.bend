@@ -134,6 +134,27 @@ def Multi.v2_routes(body: String) -> String:
     ++ "\t}")
   String.join(routes, "\n")
 
+# newOpenAPI stores a route adapter on the long-lived config. Capture
+# that same pointer directly so the builder and its unused definitions
+# can be collected. Keep looking up the current callback at call time.
+def Multi.builder_path(v3: Bool) -> String:
+  "/vendor/k8s.io/kube-openapi/pkg/" ++ Bool.pick(String, v3, "builder3", "builder") ++ "/openapi.go"
+
+def Multi.builder_hash(v3: Bool) -> String:
+  Bool.pick(String, v3,
+    "e54be7145522cff216fb96c4b4d5c88625091d65f5d88f95ff149b117041c6e3",
+    "4346638d6ca51d500b446cbbf5ccb29892d35a50ac613142c7d3bf1ceb9fc023")
+
+def Multi.builder(body: String, +line: Nat) -> String:
+  String.join(K.Kine.splice(String.lines(body), line, line,
+    "\t\t\t\treturn config.GetOperationIDAndTags(restfulRouteAdapter.Route)"), "\n")
+
+def Multi.builder2(body: String) -> String:
+  Multi.builder(body, 116n)
+
+def Multi.builder3(body: String) -> String:
+  Multi.builder(body, 216n)
+
 def Multi.v2_path() -> String:
   "/vendor/k8s.io/kube-openapi/pkg/handler/handler.go"
 
@@ -253,7 +274,7 @@ def Multi.queue_helper() -> String:
   "/pkg/scheduler/backend/queue/testing.go"
 
 def Multi.control_hash() -> String:
-  "ad637aabb81ebc1b2be7efdc626c8b92993cd785d1c27deb1cda69c779304df3"
+  "585168c10e6b27d42c0a472f56a0e53cc8965c95d690e8c9705f25bca80d6b67"
 
 def Multi.node_hash(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
@@ -267,9 +288,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "6f402deda287398250674d4a137dc21ac1918d2072b179720fd47e75f2e8a4b8",
+        "c5a6b57cae39cfb44484e387d8e9ce4e25e19716d1d13bf75db57584933a3067",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "a640ed5e4dc562e46e852d072bda8c9439a3e75cf6e608338352a61c1a7be3d7", ""))
+          "e4a6211381926e290f9167eef4afdfcf3c026842dfda81ae85523aea4a43fb80", ""))
     case _ _:
       ""
 

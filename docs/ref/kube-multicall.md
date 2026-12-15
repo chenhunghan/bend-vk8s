@@ -48,7 +48,8 @@ the node image from a full release see an 8.60 MiB increase. A
 worker-only build still produces the smaller node executable. The
 standalone control-plane build retains its previous four entries.
 The files above exclude the guest root, kernel, host, shared layers
-and cluster state. The new images have yet to boot in a VM.
+and cluster state. See the [later ARM64 boot check](#openapi-route-callback-lifetime-on-arm64)
+for the seven-command build.
 
 ## kubectl help initialization in ARM64 guests
 
@@ -228,6 +229,51 @@ All six restored files matched the pinned archive. With the new
 executable the XZ control-plane disk grew by 4 KiB to 27,868 KiB.
 All extracted files and links matched the inputs. This guest build
 has yet to boot in a VM.
+
+## OpenAPI route callback lifetime on ARM64
+
+The v1.36.6 v2 and v3 builders install a callback on the server
+configuration to adapt go-restful routes. Referencing the configuration
+through the builder in that callback keeps the builder's entire map of
+definitions reachable. The ARM64 build now captures the configuration
+pointer directly. The callback still reads the current operation handler
+on each call. Both changes apply to the control-plane and combined
+executables. Worker-only builds keep the upstream files.
+
+On December 15 we compared eight native macOS ARM64 API servers with
+fresh Kine stores over Unix sockets. Both builds used the deferred v2
+implementation below, the earlier translation loader, one Go execution
+thread, GOGC 60 and a 240 MiB soft limit. B changed only the two callback
+references. We ran AB BA
+BA AB and read `go_memstats_heap_alloc_bytes` after requesting a heap
+profile with garbage collection. Each column averages four runs.
+
+| API server live heap | A | B | Savings |
+| --- | ---: | ---: | ---: |
+| After readiness, before discovery | 54.28 MiB | 47.79 MiB | 6.49 MiB |
+| After v2 and v3 discovery | 76.17 MiB | 69.85 MiB | 6.32 MiB |
+
+These are process heap measurements. The production VM footprint
+remains unmeasured for this build. All eight servers returned identical
+SHA-256 hashes for v2 JSON, v2 protobuf and the set of 47 v3 group
+documents. In a separate run both versions reflected CRD creation,
+schema updates and deletion. `kubectl explain` returned the updated
+field description.
+
+`tests/storage.sh` includes `TestRouteAdapterLifetime`. It keeps each
+callback live across garbage collection, checks an unused definition
+through a weak pointer and verifies that replacing the operation handler
+still works. Both original builders retained the definition. Both
+adapted builders passed normally and with the Go race detector.
+
+The Bend builder produced the same two source files as the native
+experiment. We rebuilt the combined Linux ARM64 executable with Zig
+0.14.1 and 0.17.1 and the separate control-plane executable with Go.
+Each build restored both upstream builder files byte for byte. With
+the current translation loader and Zig 0.17.1, the node and control-plane
+disks remained 44,512 and 8,496 KiB. A disposable VM booted these
+disks and passed Pod DNS, Service traffic, v2 and v3 Pod schema checks
+and `kubectl explain pod.spec`.
 
 ## Built-in OpenAPI v2 on ARM64
 
@@ -1144,8 +1190,9 @@ but [does not support importing its internal packages as libraries](https://gith
 using [its own Kubernetes fork](https://github.com/k3s-io/k3s/blob/main/go.mod).
 For vk8s the smaller maintenance commitment is to build inside the
 upstream tree. The build adapts command entry points, the route
-matcher and the storage factory in a temporary directory. It restores
-the latter two before reusing the source tree for the worker. No Kubernetes
+matcher, OpenAPI builders and handlers, translations and the storage
+factory in a temporary directory. It restores control-plane changes
+before reusing the source tree for the worker. No Kubernetes
 Go source is vendored into vk8s.
 
 The packer compiles `host/multicall.bend` for the build machine.

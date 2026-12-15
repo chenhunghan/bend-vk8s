@@ -29,6 +29,8 @@ cp tests/storage/*_test.go "${ks[0]}/staging/src/k8s.io/apiserver/pkg/storage/st
 i18n=k8s.io/kubectl/pkg/util/i18n
 cp tests/i18n/*_test.go "${ks[0]}/staging/src/$i18n/"
 schema=k8s.io/kube-openapi/pkg/handler3
+builder=k8s.io/kube-openapi/pkg/builder
+cp tests/openapi/builder/*_test.go "${ks[0]}/vendor/$builder/"
 cp tests/openapi/*_test.go "${ks[0]}/vendor/$schema/"
 routes=github.com/emicklei/go-restful/v3
 cp tests/routes/*_test.go "${ks[0]}/vendor/$routes/"
@@ -37,5 +39,5 @@ cp tests/openapi/v2/routes/*_test.go "${ks[0]}/staging/src/k8s.io/apiserver/pkg/
 cp tests/openapi/v2/*_test.go "${ks[0]}/vendor/$v2/"
 env -u GOWORK VK8S_V3="${ks[0]}/api/openapi-spec/v3" VK8S_SWAGGER="${ks[0]}/api/openapi-spec/swagger.json" \
   VK8S_TEST_KINE="$work/store" go -C "${ks[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath \
-  -tags=selinux,notest,grpcnotrace -count=1 "$@" "$routes" "$schema" "$v2" "$i18n" \
+  -tags=selinux,notest,grpcnotrace -count=1 "$@" "$routes" "$schema" "$builder" "$v2" "$i18n" \
   k8s.io/apiserver/pkg/server/routes k8s.io/apiserver/pkg/storage/storagebackend/factory
