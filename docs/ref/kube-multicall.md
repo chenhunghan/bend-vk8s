@@ -1282,11 +1282,51 @@ with the same benchmark file in both builds. The tests compare the
 prepared poll with the original query across revisions, prefixes and
 limits and check reuse after cancellation.
 
+## SQLite writes and connection use on ARM64
+
+The v1.36.6 Kine builder now defers counting rows in the destination
+table until it has read the source count and found legacy data.
+Previously a fresh database left one connection checked out because
+the second `QueryRow` never reached `Scan`. A one-connection pool
+then stalled. The regression test checks zero connections in use on
+return, migration of the latest value and reopening a populated store.
+
+Fresh stores create four secondary indexes. The unique index on
+`(name, prev_revision)` still rejects conflicting writes and covers
+binary name scans. The LIKE index stays in place. The deletion index
+only holds deleted rows. The compaction index retains the revision
+pair and tests the key name in its predicate. No driver query needs a
+standalone index on the previous revision. Existing indexes survive
+unchanged. An older binary can recreate the omitted indexes on open.
+
+Three pairs of native macOS ARM64 runs used the pinned SQLite driver
+from the previous and revised Kine builds. Each wrote four revisions
+for 500 keys, including 100 deletions. The benchmark disables automatic
+checkpoints on one connection so the WAL records the entire workload.
+Production retains automatic checkpoints. Database sizes were measured
+after a truncating checkpoint.
+
+| Median per revision | 429a0fe | Revised |
+| --- | ---: | ---: |
+| WAL bytes | 41,276 | 26,846 |
+| Database bytes | 2,296 | 2,183 |
+| Elapsed time, µs | 112.46 | 84.48 |
+
+This reduced WAL bytes by 35% and checkpointed database size by 4.9%
+in the fixture. The separate 8,000-row indexed point read benchmark
+took 32.35 and 33.66 µs per read respectively. These are isolated
+driver results. The production cluster footprint remains unmeasured
+for this build.
+
+Run `tests/kine_watch.sh /path/to/kine.tgz -bench '^BenchmarkVK8SRevisionWrites$' -benchtime=2000x`.
+The Kine and etcdctl snapshot check also passed with the previous
+standalone driver on the upgrade and rollback sides.
+
 ## SQLite point reads on ARM64
 
 The v1.36.6 ARM64 builder specializes two more verified files in Kine.
-SQLite stores the row ID in the ordinary name index and Kine's
-`id` is the row ID. Fresh stores use the second name index for
+SQLite stores the row ID in secondary indexes and Kine's
+`id` is the row ID. Fresh stores use an index on
 `name COLLATE NOCASE` in place of the explicit `(name,id)` index.
 On older stores the new index is added and the old one remains.
 Downgrading lets upstream recreate any missing index. A store that

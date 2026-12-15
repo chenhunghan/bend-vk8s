@@ -308,8 +308,8 @@ esac
 """)
     sha.chmod(0o755)
     for version, digest in [
-        ("0.14.1", "b5c6c6de9c6c7b3a57f6253d883ff772550342973f3232f95cdca242a891ed59"),
-        ("0.17.1", "e11fe30a8cf4e0b71ace05c6b0348c7f1fcbe4e6b1ae4e0669f1cf731531b5d4"),
+        ("0.14.1", "216c1bae64d85db50a627b33cb52d42411eb812d32c4cc82d3818225234c4105"),
+        ("0.17.1", "20611163030c64ade02dacc0a4b51d89676d6c161d2be88c8e272c465865af6a"),
     ]:
         zig.write_text(f"#!/bin/sh\necho {version}\n")
         bad = cache / f"kine-arm64-{digest}"
@@ -320,8 +320,8 @@ esac
     client = store / "etcdctl"
     client.write_bytes(b"fixture")
     for version, digest in [
-        ("0.14.1", "c658652787cf280051b76c2ab96194165f5c5c5d51c0ad69e03b090ae16cf8d5"),
-        ("0.17.1", "15f9deb1bfc017c6bfc2661c9f625f5bb021fd888db11cd54b39d413421a7b67"),
+        ("0.14.1", "a54bb5f55d30df2537b338f0d46f317e7cf959978a6f1a05473dcd5e972620f9"),
+        ("0.17.1", "1d9cb225655c45543264087924fd7cbdb1655c2adf62e4c248c53789d8fab81d"),
     ]:
         zig.write_text(f"#!/bin/sh\necho {version}\n")
         bad = cache / f"kine-arm64-{digest}"
@@ -332,7 +332,7 @@ esac
     client.unlink()
     client.symlink_to("kine")
     failed = subprocess.run(pack_store, env=env, capture_output=True)
-    assert failed.returncode and b"kine-arm64-e11fe30a" in failed.stderr, failed.stderr
+    assert failed.returncode and b"kine-arm64-20611163" in failed.stderr, failed.stderr
     assert image.read_bytes() == previous
     sha.unlink()
     print("PASS custom Kine preservation and per-toolchain cache verification")

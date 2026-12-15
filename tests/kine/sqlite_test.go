@@ -5,10 +5,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/k3s-io/kine/pkg/drivers"
 	"github.com/k3s-io/kine/pkg/drivers/generic"
@@ -236,4 +238,146 @@ func TestVK8SPreparedReads(t *testing.T) {
 			}
 		})
 	}
+}
+
+// QueryRow holds a connection until Scan, even on a migration early return.
+func TestVK8SMigrationConnections(t *testing.T) {
+	d := vk8sOpen(t, filepath.Join(t.TempDir(), "state.db"))
+	if n := d.DB.Stats().InUse; n != 0 {
+		t.Fatalf("fresh store retained %d connections", n)
+	}
+	d.DB.SetMaxOpenConns(1)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for _, query := range []string{
+		"CREATE TABLE key_value (id INTEGER PRIMARY KEY, name TEXT, value BLOB, ttl INTEGER)",
+		"INSERT INTO key_value VALUES (1,'legacy','old',0),(2,'legacy','current',0)",
+		"INSERT INTO key_value VALUES (3,'other','later',0)",
+	} {
+		if _, err := d.DB.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+		d.Migrate(ctx)
+		if n := d.DB.Stats().InUse; n != 0 || ctx.Err() != nil {
+			t.Fatalf("after %s retained %d connections, context error %v", query, n, ctx.Err())
+		}
+	}
+	var count int
+	var value string
+	if err := d.DB.QueryRowContext(ctx, "SELECT COUNT(*), MAX(value) FROM kine").Scan(&count, &value); err != nil || count != 1 || value != "current" {
+		t.Fatal(count, value, err)
+	}
+}
+
+func TestVK8SCompactIndexes(t *testing.T) {
+	for _, old := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy=%t", old), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.db")
+			d := vk8sOpen(t, path)
+			exec := func(q string) {
+				t.Helper()
+				if _, err := d.DB.Exec(q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec("INSERT INTO kine(name,prev_revision,deleted) VALUES ('compact_rev_key',2,0),('a',0,0),('a',2,0),('b',0,0),('b',4,1),('a',3,0),('c',0,0)")
+			indexes := func() []string {
+				t.Helper()
+				rows, err := d.DB.Query("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='kine' ORDER BY name")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer rows.Close()
+				var definitions []string
+				for rows.Next() {
+					var definition string
+					if err := rows.Scan(&definition); err != nil {
+						t.Fatal(err)
+					}
+					definitions = append(definitions, definition)
+				}
+				if err := rows.Err(); err != nil {
+					t.Fatal(err)
+				}
+				return definitions
+			}
+			if old {
+				exec("DROP INDEX kine_id_deleted_index")
+				exec("DROP INDEX kine_id_compact_rev_key_with_prev_revision_index")
+				exec("CREATE INDEX kine_id_deleted_index ON kine(id,deleted)")
+				exec("CREATE INDEX kine_id_compact_rev_key_with_prev_revision_index ON kine(id,name,prev_revision) WHERE name != 'compact_rev_key' AND prev_revision != 0")
+				exec("CREATE INDEX kine_name_index ON kine(name)")
+				exec("CREATE INDEX kine_prev_revision_index ON kine(prev_revision)")
+			}
+			before := indexes()
+			if !old && len(before) != 4 {
+				t.Fatal(before)
+			}
+			if err := d.DB.Close(); err != nil {
+				t.Fatal(err)
+			}
+			d = vk8sOpen(t, path)
+			if after := indexes(); !reflect.DeepEqual(before, after) {
+				t.Fatalf("indexes changed on reopen %v -> %v", before, after)
+			}
+			if _, err := d.DB.Exec("INSERT INTO kine(name,prev_revision) VALUES ('a',3)"); err == nil {
+				t.Fatal("duplicate revision accepted")
+			}
+			for _, step := range []struct {
+				revision, removed int64
+				ids               string
+			}{{5, 3, "1,3,6,7"}, {7, 1, "1,6,7"}} {
+				if got, err := d.Compact(t.Context(), step.revision); err != nil || got != step.removed {
+					t.Fatal(got, err)
+				}
+				var ids string
+				if err := d.DB.QueryRow("SELECT group_concat(id) FROM (SELECT id FROM kine ORDER BY id)").Scan(&ids); err != nil || ids != step.ids {
+					t.Fatal(ids, err)
+				}
+			}
+		})
+	}
+}
+
+// Use -benchtime=2000x for four revisions of each of 500 keys. Disable
+// automatic checkpoints only here so the WAL records every frame written.
+func BenchmarkVK8SRevisionWrites(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "state.db")
+	d := vk8sOpen(b, path)
+	conn, err := d.DB.Conn(b.Context())
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer conn.Close()
+	for _, q := range []string{"PRAGMA wal_autocheckpoint=0", "PRAGMA wal_checkpoint(TRUNCATE)"} {
+		if _, err := conn.ExecContext(b.Context(), q); err != nil {
+			b.Fatal(err)
+		}
+	}
+	data := make([]byte, 700)
+	b.ResetTimer()
+	for i := 1; i <= b.N; i++ {
+		first := (i-1)%500 + 1
+		key := fmt.Sprintf("/registry/configmaps/default/fixture-%03d", first)
+		_, err := conn.ExecContext(b.Context(),
+			"INSERT INTO kine(name,created,deleted,create_revision,prev_revision,lease,value,old_value) VALUES(?,?,?,?,?,0,?,?)",
+			key, i <= 500, i > 1500 && i%5 == 0, first, max(0, i-500), data, data)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.StopTimer()
+	wal, err := os.Stat(path + "-wal")
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportMetric(float64(wal.Size())/float64(b.N), "WAL-B/op")
+	if _, err := conn.ExecContext(b.Context(), "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		b.Fatal(err)
+	}
+	db, err := os.Stat(path)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportMetric(float64(db.Size())/float64(b.N), "DB-B/op")
 }

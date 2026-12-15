@@ -13,9 +13,9 @@ def Kine.source_hash() -> String:
 
 def Kine.output(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
-    "b5c6c6de9c6c7b3a57f6253d883ff772550342973f3232f95cdca242a891ed59",
+    "216c1bae64d85db50a627b33cb52d42411eb812d32c4cc82d3818225234c4105",
     Bool.pick(String, String.eq(zig, "0.17.1"),
-      "e11fe30a8cf4e0b71ace05c6b0348c7f1fcbe4e6b1ae4e0669f1cf731531b5d4", ""))
+      "20611163030c64ade02dacc0a4b51d89676d6c161d2be88c8e272c465865af6a", ""))
 
 # Replace only the list of blank imports in pkg/endpoint/init.go.
 def Kine.registration() -> String:
@@ -79,9 +79,9 @@ def Kine.ctl_input() -> String:
 
 def Kine.ctl_output(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
-    "c658652787cf280051b76c2ab96194165f5c5c5d51c0ad69e03b090ae16cf8d5",
+    "a54bb5f55d30df2537b338f0d46f317e7cf959978a6f1a05473dcd5e972620f9",
     Bool.pick(String, String.eq(zig, "0.17.1"),
-      "15f9deb1bfc017c6bfc2661c9f625f5bb021fd888db11cd54b39d413421a7b67", ""))
+      "1d9cb225655c45543264087924fd7cbdb1655c2adf62e4c248c53789d8fab81d", ""))
 
 def Kine.ctl_main_hash() -> String:
   "3b9adeb44093951c872e6c36a25920fbe4eeb4e9dd2f1d70bbb37301936548ab"
@@ -149,9 +149,9 @@ def Kine.sqllog(body: String) -> String:
     ++ "\treturn values")
   String.join(direct, "\n")
 
-# SQLite already stores the rowid (kine.id) in the name index.
-# Use the second name index for LIKE ranges on new stores. Never
-# drop a pre-existing index, including on upgrade or downgrade.
+# The unique (name, prev_revision) index also covers binary name scans.
+# Keep the NOCASE index for LIKE and index only compaction candidates.
+# IF NOT EXISTS leaves all indexes of existing databases untouched.
 def Kine.sqlite_hash() -> String:
   "ca68222400b0ff204d25e9129974f9159dd91c1885c9980e881a41b44326c68a"
 
@@ -180,8 +180,11 @@ def Kine.sqlite_reads() -> String:
 
 def Kine.sqlite(body: String) -> String:
   enable = Kine.splice(String.lines(body), 145n, 145n, Kine.sqlite_queries() ++ "\n" ++ Kine.sqlite_reads())
-  String.join(Kine.splice(enable, 39n, 39n,
-    "\t\t`CREATE INDEX IF NOT EXISTS vk8s_name_like ON kine (name COLLATE NOCASE)`,"), "\n")
+  compact = Kine.splice(enable, 43n, 43n,
+    "\t\t`CREATE INDEX IF NOT EXISTS kine_id_compact_rev_key_with_prev_revision_index ON kine(id, prev_revision) WHERE name != 'compact_rev_key' AND prev_revision != 0`,")
+  String.join(Kine.splice(compact, 38n, 41n,
+    "\t\t`CREATE INDEX IF NOT EXISTS vk8s_name_like ON kine (name COLLATE NOCASE)`,\n"
+    ++ "\t\t`CREATE INDEX IF NOT EXISTS kine_id_deleted_index ON kine(id) WHERE deleted != 0`,"), "\n")
 
 # Unary + leaves the group key's value and binary collation intact
 # but prevents SQLite from preferring the ordered binary index for
@@ -202,7 +205,14 @@ def Kine.generic(body: String) -> String:
   read = Kine.splice(helper, 268n, 268n,
     "\tif stmt := d.SQLiteReads[sql]; stmt != nil { return stmt.QueryContext(ctx, args...) }\n"
     ++ "\treturn d.DB.QueryContext(ctx, sql, args...)")
-  String.join(Kine.splice(read, 81n, 81n, "\tSQLitePointQueries map[string]string\n\tSQLiteReads map[string]*sql.Stmt\n"
+  # QueryRow holds its connection until Scan. Only count the destination
+  # after scanning the source and finding legacy rows to migrate.
+  defer_count = Kine.splice(read, 137n, 137n,
+    "\tcountKine := d.queryRow(ctx, \"SELECT COUNT(*) FROM kine\")\n"
+    ++ "\tif err := countKine.Scan(&count); err != nil || count != 0 {")
+  migrate = Kine.splice(defer_count, 127n, 131n,
+    "\tvar count int\n\tcountKV := d.queryRow(ctx, \"SELECT COUNT(*) FROM key_value\")")
+  String.join(Kine.splice(migrate, 81n, 81n, "\tSQLitePointQueries map[string]string\n\tSQLiteReads map[string]*sql.Stmt\n"
     ++ "\tSQLitePoll string\n\tSQLitePollLimit int64"), "\n")
 
 # Kubernetes v1.36.6 storagebackend/factory/etcd3.go. Only edit the
