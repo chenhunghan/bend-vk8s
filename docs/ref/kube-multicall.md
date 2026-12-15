@@ -1496,6 +1496,36 @@ by each new build. The 0.17.1 run passed 30 pod lists, new pod IPv4
 and DNS, watch replay and a 300-ConfigMap workload. These checks cover
 one Kubernetes version. They do not measure production footprint.
 
+### Idle broadcast timer experiment on macOS ARM64
+
+We tried parking the 100 ms broadcast loop after it handled the last
+explicit progress request. The candidate kept a buffered wake channel
+per activated stream. It passed retry, cancellation and burst checks
+and the race detector in both Kine builds. The Zig 0.17.1 control-plane
+image grew from 5,373,952 to 5,378,048 bytes.
+
+We compared the generated server with and without this change using
+the idle backend above. Each of 128 streams received one explicit
+request and delivered its response. After one second and a GC, we
+measured process CPU over six seconds with one Go execution slot.
+Four alternating pairs averaged 16.88 ms with the existing timer and
+0.043 ms with the wake channel. Both had 386 goroutines and made 128
+revision queries including setup.
+
+To check whether this workload represents vk8s, we traced a local
+v1.36.6 API server against a fresh SQLite store. After readiness we
+listed and watched seven resource types and repeated pod and Service
+lists 20 times. We observed another five seconds before shutdown.
+
+| API server watch cache | Kine streams | Watch creations | Streams receiving explicit progress requests |
+| --- | ---: | ---: | ---: |
+| Off (standalone SQLite default) | 37 | 45 | 0 |
+| On | 59 | 59 | 5 |
+
+The default test never started the timer. We dropped the change.
+This local API test excluded the kubelet and controllers. It cannot
+establish how often other workloads request progress.
+
 ### Filtering SQLite watch batches
 
 Kine used to send every SQL change batch to every subscriber, including
