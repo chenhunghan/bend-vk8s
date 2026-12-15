@@ -52,6 +52,24 @@ def Multi.routes(body: String) -> String:
     ++ "\treturn &pathExpression{literals, names, count, routeMatcher{source: expr, re: re}, expr, tokens}, nil\n}\n"
     ++ String.join(tail, "\n")
 
+# Kubeadm's dry runs need the private fake client registry. Both
+# constructors are the only readers in this pinned client-go package.
+def Multi.fake_path(register: Bool) -> String:
+  "/staging/src/k8s.io/client-go/kubernetes/fake/" ++ Bool.pick(String, register, "register.go", "clientset_generated.go")
+
+def Multi.fake_hash(register: Bool) -> String:
+  Bool.pick(String, register, "06678b5ae6e8a9a4d18a45b92e9eea25eeaa0b8fbf5b7e51cbd649ca5ccc3835",
+    "5cc7df1503c516f0e8ad65d9e698561102351207a3014d2f98dc4d583639ac76")
+
+def Multi.fake_register(body: String) -> String:
+  close = K.Kine.splice(String.lines(body), 160n, 160n, "})")
+  register = K.Kine.splice(close, 157n, 157n, "var vk8sRegister = sync.OnceFunc(func() {")
+  String.join(K.Kine.splice(register, 21n, 21n, "import (\n\t\"sync\""), "\n")
+
+def Multi.fake_clients(body: String) -> String:
+  full = K.Kine.splice(String.lines(body), 206n, 206n, "func NewClientset(objects ...runtime.Object) *Clientset {\n\tvk8sRegister()")
+  String.join(K.Kine.splice(full, 142n, 142n, "func NewSimpleClientset(objects ...runtime.Object) *Clientset {\n\tvk8sRegister()"), "\n")
+
 # kubectl initializes translated help in every linked executable. Give
 # gettext the same two embedded files without building a ZIP on each run.
 def Multi.i18n_path() -> String:
@@ -322,7 +340,7 @@ def Multi.queue_helper() -> String:
   "/pkg/scheduler/backend/queue/testing.go"
 
 def Multi.control_hash() -> String:
-  "7daf1d8979c9ff48525d79aff1d3e0bb81c991a66ab1cd41111715e73ca51745"
+  "5ddf7438152813525d4c8388f6e988a7255819f5987fb47b5b22eff10cb7647b"
 
 def Multi.node_hash(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
@@ -336,9 +354,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "ce7ab3abefda0d8ab6ee4b6686999a84fa3390f21e94cb80f33a0385961ff4e6",
+        "fc05fc1fec327104f50605603f06f8d6dc7b0c238d1c10a8d41be936e4d74a34",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "f199eeb09be1714967a4bfa45618ece14df999a75226452f664778a5a931995b", ""))
+          "eebf785b48a07164fbf34f3181fb0e54add076e25e42483105ef52b53b340307", ""))
     case _ _:
       ""
 

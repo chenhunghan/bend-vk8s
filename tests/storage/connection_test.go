@@ -168,3 +168,21 @@ func TestVK8SDialFailure(t *testing.T) {
 		t.Fatal("failed dial retained")
 	}
 }
+
+func TestVK8SEtcdLogger(t *testing.T) {
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			logger := etcd3ClientLogger()
+			if logger == nil || logger != etcd3ClientLogger() || logger.Name() != "etcd-client" {
+				t.Error("expected one named logger for all storage clients")
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+}

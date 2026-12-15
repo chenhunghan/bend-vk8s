@@ -291,6 +291,16 @@ def Kine.factory(body: String) -> String:
     "\tstopDBSizeMonitor, err := startDBSizeMonitorPerEndpoint(transport, c.DBMetricPollInterval)")
   client = Kine.splice(status, 435n, 435n,
     "\tclient, transport, releaseClient, err := vk8sStorageClient(c.Transport)")
-  feature = Kine.splice(client, 53n, 53n,
+  # Only the API server opens etcd clients. Keep the environment choice
+  # at init, but allocate zap's sampler once, on the first actual dial.
+  dial = Kine.splice(client, 355n, 355n, "\t\tLogger:               etcd3ClientLogger(),")
+  logger = Kine.splice(dial, 93n, 97n,
+    "\tlevel := etcdClientDebugLevel()\n"
+    ++ "\tetcd3ClientLogger = sync.OnceValue(func() *zap.Logger {\n"
+    ++ "\t\tl, err := logutil.CreateDefaultZapLogger(level)\n"
+    ++ "\t\tif err != nil { l = zap.NewNop() }\n"
+    ++ "\t\treturn l.Named(\"etcd-client\")\n\t})")
+  lazy = Kine.splice(logger, 80n, 80n, "var etcd3ClientLogger func() *zap.Logger")
+  feature = Kine.splice(lazy, 53n, 53n,
     "\tetcdfeature \"k8s.io/apiserver/pkg/storage/feature\"\n\t\"k8s.io/apiserver/pkg/storage/storagebackend\"")
   String.join(Kine.splice(feature, 27n, 27n, "\t\"path\"\n\t\"reflect\""), "\n") ++ "\n" ++ Kine.factory_adapter()

@@ -403,6 +403,44 @@ executable and 1 MiB XZ blocks added 4 KiB to the node disk
 extracting both images together, all six command paths matched the
 verified executable byte for byte.
 
+## Startup heap in shared commands
+
+Every command in the combined executable used to construct the API
+server's etcd logger, including its 448 KiB zap sampling table. Now
+the storage factory reads `ETCD_CLIENT_DEBUG` at initialization as
+before, and builds one named logger on first client creation with
+`sync.OnceValue`. Prometheus registration stays at startup.
+
+Kubeadm dry runs use the fake client. Its private scheme now registers
+the API types once, at the beginning of either client constructor.
+The exported `AddToScheme` function and the real client scheme are
+unchanged. The builder checks both generated source files against their
+v1.36.6 digests before changing them and restores both after linking.
+Recheck all readers of the private scheme when upgrading client-go.
+
+We built two native macOS ARM64 executables from the seven Kubernetes
+commands with Go 1.26.10, cgo, and the same translation and OpenAPI
+adaptations. Only the logger and fake client changes differed.
+A probe at the start of main ran two collections and wrote a Go heap
+profile before dispatch. We ran four pairs in AB BA AB BA order with
+`GOMAXPROCS=1 GOGC=50 GOMEMLIMIT=600MiB GODEBUG=inittrace=1,memprofilerate=1`.
+The table shows medians across the four runs of each executable.
+
+| Per process | Previous | Deferred |
+| --- | ---: | ---: |
+| Bytes allocated during package initialization | 15,216,476 | 14,244,584 |
+| Retained heap after collection, KiB | 6,876.6 | 6,261.9 |
+
+These figures exclude kube-router and command execution. A process using
+either facility pays its cost on first use. Neither figure measures the
+physical footprint of a running VM. The Linux ARM64 combined executable
+including kube-router stayed at 136,904,969 bytes with both supported
+Zig versions.
+
+Run `tests/storage.sh KUBERNETES_SOURCE.tgz KINE_SOURCE.tgz -run '^TestVK8S(ConcurrentFakeClients|EtcdLogger)$'`
+to exercise concurrent first use in fresh test processes. The full
+suite also runs upstream fake client tests and storage tests against Kine.
+
 ## Fake client initialization in the separate control-plane build
 
 Two v1.36.6 test helpers have ordinary Go filenames. They pull in
