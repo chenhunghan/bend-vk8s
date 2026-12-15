@@ -3,6 +3,7 @@ import re
 import runpy
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
@@ -39,3 +40,15 @@ def main() -> IO(Unit):
     source = compiler["host_runtime"](original)
     assert "hvf_lan_io" in source
     print("PASS pinned effect identity, local checkout and LAN storage")
+
+
+    builder = root / "scripts/pinned-vmm.py"
+    subprocess.run([sys.executable, builder, program, "-o", generated], cwd=root, check=True)
+    xz = generated.read_text()
+    assert "hvf_unxz" in xz and "hvf_unxz" not in original
+    updated = patch(xz)
+    assert updated != xz and patch(updated) == updated
+    assert "hvf_lan_io" in compiler["host_runtime"](xz)
+    subprocess.run(["bend", program, "-o", generated], check=True)
+    assert generated.read_text() == original
+    print("PASS isolated XZ backport, compact host patches and unchanged cache")

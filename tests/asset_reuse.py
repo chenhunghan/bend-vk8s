@@ -19,6 +19,7 @@ def fixture(root):
     (root / "src/cli").mkdir(parents=True)
     (root / "scripts/guest").mkdir(parents=True)
     for name in ("scripts/release-assets.sh", "scripts/guest/sets.txt",
+                 "scripts/guest/release-kernel.py",
                  "LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.md"):
         shutil.copy(repo / name, root / name)
     subprocess.run(["bash", "scripts/release-assets.sh", src, "arm64"],

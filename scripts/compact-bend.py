@@ -169,9 +169,15 @@ def backport_vmm(source):
     before = "f06e5a1d9a891158b909419903f7d80a01b6c2ab82e85b312bc927f7cab2136e"
     after = "e6c83de39fda5fbc4d67707a7584300111887b0154c64976e4ce9705e10e084c"
     digest = hashlib.sha256(effect).hexdigest()
-    if digest == after:
+    # Host builders also apply 44883f8 before Bend emits C. The same
+    # patch applies to either verified input with zero fuzz.
+    xz_before = "d669ee03115ba321e67c5f06689a5f072f094ed7b87e892c5a65e49f26adb2bb"
+    xz_after = "027cd9d3364a1a4c32c3ba3135261b5c8cb083f76c3d403df3ec70599b911f2d"
+    if digest in (after, xz_after):
         return source
-    if digest != before:
+    if digest == xz_before:
+        after = xz_after
+    elif digest != before:
         raise ValueError("unexpected pinned bend-vmm effect, review bend-vmm.patch")
     patch = Path(__file__).with_name("patches") / "bend-vmm.patch"
     with tempfile.TemporaryDirectory(prefix="vk8s-vmm-") as tmp:

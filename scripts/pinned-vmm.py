@@ -1,0 +1,57 @@
+"""Apply bend-vmm 44883f8 to an isolated copy for the two host builders.
+
+Remove this wrapper and kernel-xz.patch when the BendHub pin includes
+direct XZ boot. Keep the import names so compact-bend can still verify
+and update the older C effect after emission.
+"""
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+pin = "0x2324e729258ea5021b37b97947af4c3f"
+files = {
+    "host/hvf.bend": ("c8723cb4d983b5a7bf20d3765ec1809fe5e7d65a6c4781a7e3253572bf24ee1e",
+                      "b7abc4479ebef3eeac818de9eb08186d742461776348d96d00f11bf745fee1ec"),
+    "src/boot/image.bend": ("4aeeeb575661a4888f1f6d5f07aa2cb4055372d08387850b9396a1f4e83b6880",
+                            "509c043a7dfa1a0f798e6dd3acd7803d42050e683435328043d598eb20230608"),
+    "host/hvf.c": ("e924c960b2e8dbd99117ef625dd6c2a1ecf31782f4f61de59d4c1549f991dee1",
+                   "cf7e09abe9ac7210d956cf0eb271ca0547a819c128eded386a5170a60ec222b4"),
+}
+
+
+def verify(directory, stage):
+    for name, hashes in files.items():
+        if hashlib.sha256((directory / name).read_bytes()).hexdigest() != hashes[stage]:
+            raise ValueError(f"unexpected bend-vmm {name}, review kernel-xz.patch")
+
+
+def compile_host(args):
+    cache = Path(os.environ.get("BEND_LIB", Path.home() / ".bend/lib")).resolve()
+    if f"import {pin}/main.bend as V" not in Path("host/vk8s.bend").read_text():
+        raise ValueError("review kernel-xz.patch for the new VMM pin")
+    with tempfile.TemporaryDirectory(prefix="vk8s-bend-") as tmp:
+        lib = Path(tmp)
+        if not (cache / pin).exists():
+            # Ask Bend to fetch and verify the original package on a cold build.
+            probe = lib / "fetch.bend"
+            probe.write_text(f"import {pin}/src/boot/image.bend as I\n")
+            subprocess.run(["bend", str(probe), "--check-only"], check=True)
+        for package in cache.iterdir():
+            if package.name != pin:
+                (lib / package.name).symlink_to(package)
+        vmm = lib / pin
+        shutil.copytree(cache / pin, vmm)
+        verify(vmm, 0)
+        patch = Path(__file__).with_name("patches") / "kernel-xz.patch"
+        subprocess.run(["patch", "-s", "-f", "-F", "0", "-p1"], cwd=vmm,
+                       input=patch.read_bytes(), check=True)
+        verify(vmm, 1)
+        return subprocess.call(["bend", *args], env=dict(os.environ, BEND_LIB=str(lib)))
+
+
+if __name__ == "__main__":
+    sys.exit(compile_host(sys.argv[1:]))

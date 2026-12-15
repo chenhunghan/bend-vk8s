@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Offline guest packaging checks using tiny files and one sqfstar worker."""
 import gzip
+import hashlib
+import lzma
+import struct
+from unittest.mock import patch
 import os
 from pathlib import Path
 import runpy
@@ -12,6 +16,27 @@ import tempfile
 
 guest = Path(__file__).resolve().parents[1] / "scripts/guest"
 install = runpy.run_path(str(guest / "install-kernel.py"))["install"]
+
+
+def check_release_kernel(work):
+    repack = runpy.run_path(str(guest / "release-kernel.py"))["repack"]
+    src, dst = work / "zboot", work / "direct"
+    raw = bytes(56) + b"ARM\x64" + bytes(range(256)) * 1024
+    payload = gzip.compress(raw, mtime=0)
+    zboot = b"MZ00zimg" + struct.pack("<II", 32, len(payload)) + bytes(8) + b"gzip" + bytes(4)
+    src.write_bytes(zboot + payload + b"trailer")
+    original = src.read_bytes()
+    with patch.dict(repack.__globals__, ZBOOT_SIZE=len(original),
+                    ZBOOT=hashlib.sha256(original).hexdigest(),
+                    IMAGE=hashlib.sha256(raw).hexdigest()):
+        repack(src, dst)
+        assert src.read_bytes() == original
+        assert lzma.decompress(dst.read_bytes(), memlimit=32 << 20) == raw
+        dst.unlink()
+        src.write_bytes(original[:-1] + b"!")
+        repack(src, dst)
+        assert not dst.exists()
+    print("PASS exact EFI payload, original preserved and unknown image skipped")
 
 
 def check_kernel(work):
@@ -438,6 +463,7 @@ echo "$digest  $3"
 
 with tempfile.TemporaryDirectory() as tmp:
     check_kernel(Path(tmp))
+    check_release_kernel(Path(tmp))
     check_defaults(Path(tmp))
     check_roles(Path(tmp))
     check_multicall(Path(tmp))

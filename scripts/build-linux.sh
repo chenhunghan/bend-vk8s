@@ -18,7 +18,7 @@
 #   load at run time, so the binary starts on a headless server.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-compiler=(bend host/vk8s.bend)
+compiler=(python3 scripts/pinned-vmm.py host/vk8s.bend)
 if [ -n "${VK8S_LOCAL_VMM:-}" ]; then
   compiler=(python3 scripts/local-vmm.py "$VK8S_LOCAL_VMM")
 fi

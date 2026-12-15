@@ -264,6 +264,19 @@ A pin bump of any of these files:
    Add OpenSSL's `LICENSE.txt` to the release notes or
    files. A Mac then needs no Homebrew.
 
+   For ARM64 the packer recognizes the Alpine EFI image from
+   `v1.36.6-0c159773` by SHA-256. It verifies the uncompressed Linux
+   Image and packs that payload as a single XZ stream with a 4 MiB
+   dictionary. The original build directory keeps the EFI file.
+   Other kernel hashes and AMD64 pass through unchanged.
+
+   Both host build scripts apply bend-vmm `44883f8` in a temporary
+   copy of the pinned package. Use these scripts for a release with
+   an XZ kernel. Direct boot needs system liblzma 5 on macOS and
+   `liblzma.so.5` on Linux. Check both hosts before publishing.
+   A new kernel pin requires a fresh comparison of the EFI payload
+   and direct boot before updating `scripts/guest/release-kernel.py`.
+
    During installation vk8s looks for matching kernels, root and role
    disks and Mac libraries in earlier release directories. It attempts
    a copy-on-write clone into private staging and verifies the staged

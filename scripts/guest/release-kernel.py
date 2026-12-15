@@ -1,0 +1,37 @@
+"""Repack only the verified Alpine arm64 EFI payload for direct boot."""
+import gzip
+import hashlib
+import lzma
+import os
+from pathlib import Path
+import struct
+import sys
+
+# The EFI image distributed with v1.36.6-0c159773 and its Linux Image.
+ZBOOT_SIZE = 10424832
+ZBOOT = "5d85fe9961943b49998f4925cc0679eb45b9409d49ddad890952e390dfafa0d1"
+IMAGE = "a81de3107a2319246fc1de458264891ab7412912607158eb0ff55e8daf32be68"
+
+
+def repack(source, destination):
+    if source.stat().st_size != ZBOOT_SIZE:
+        return
+    blob = source.read_bytes()
+    if hashlib.sha256(blob).hexdigest() != ZBOOT:
+        return
+    off, size = struct.unpack_from("<II", blob, 8)
+    raw = gzip.decompress(blob[off:off + size])
+    if hashlib.sha256(raw).hexdigest() != IMAGE:
+        raise ValueError("unexpected Alpine kernel payload")
+    # No ARM64 BCJ filter. Older Linux hosts may have liblzma before 5.4.
+    filters = [{"id": lzma.FILTER_LZMA2, "preset": 6, "dict_size": 4 << 20}]
+    packed = lzma.compress(raw, check=lzma.CHECK_CRC32, filters=filters)
+    if lzma.decompress(packed, memlimit=32 << 20) != raw:
+        raise ValueError("XZ kernel failed read-back")
+    destination.write_bytes(packed)
+    os.utime(destination, ns=(source.stat().st_atime_ns, source.stat().st_mtime_ns))
+    print(f"Alpine arm64 kernel {len(blob)} -> {len(packed)} bytes")
+
+
+if __name__ == "__main__":
+    repack(Path(sys.argv[1]), Path(sys.argv[2]))
