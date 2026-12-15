@@ -2267,7 +2267,8 @@ def Vk8s.boot_ws(+name: String, +guest: String, +dir: String, +assets: String, +
     +managed : Bool <- Vk8s.solo(dir, initial, C.Cli.solo.enabled(Bool.not(classic), etcd, U32.from_nat(List.length(&2, U32, ws)),
       String.eq(assets, A.Assets.dir(home, version)), version))
     go_limit : String <- Vk8s.getenv("VK8S_GOMAXPROCS", C.Cli.solo.go_limit(managed, cpus, mem))
-    +flags1 : +List<String> <- Vk8s.role_flags(assets, dir ++ "/data.img", C.Cli.cp_role(extra), C.Cli.arch_flags(arch, C.Cli.scale_flags(sc, C.Cli.vmm_flags_x(dir, assets, guest, port, cpus, mem, etcd, extra))), gv, etcd)
+    report : Bool <- Vk8s.when.mac(C.Cli.solo.report(managed, cpus, mem))
+    +flags1 : +List<String> <- Vk8s.role_flags(assets, dir ++ "/data.img", C.Cli.cp_role(extra), C.Cli.arch_flags(arch, C.Cli.scale_flags(sc, C.Cli.vmm_flags_for(report, dir, assets, guest, port, cpus, mem, etcd, extra))), gv, etcd)
     +flags0 : +List<String> <- Vk8s.extras.flags(dir, dir, flags1)
     +flags : +List<String> = Vk8s.idle.flags(U32.is_eq(limit, 0), C.Cli.local_pods(managed, C.Cli.go_flags(go_limit, flags0)), classic, port)
     Vk8s.boot_mark(dir, assets)

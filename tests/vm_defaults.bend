@@ -85,3 +85,11 @@ def main() -> IO(Unit):
     T.check("managed VM advertises local network expansion", String.eq(C.Cli.cmdline_of(C.Cli.local_pods(managed, boot)),
       C.Cli.cmdline_of(boot) ++ " VK8S_LOCAL_PODS=1"))
     T.check("unmanaged VM uses stock networking", String.eq(C.Cli.cmdline_of(C.Cli.local_pods(False{}, boot)), C.Cli.cmdline_of(boot)))
+    +report : Bool = C.Cli.solo.report(managed, 2, 2048)
+    +reporting : +List<String> = C.Cli.vmm_flags_for(report, "/dir", "/assets", "one", 6443, 2, 2048, False{}, "")
+    T.check("Mac default keeps the balloon and reports whole free pages",
+      String.eq(String.join(reporting, "|"), String.join(List.take(&2, String, flags, 22n), "|") ++ "|--balloon|free-page-reporting"))
+    T.check("other hosts keep the automatic balloon",
+      String.eq(String.join(C.Cli.vmm_flags_for(False{}, "/dir", "/assets", "one", 6443, 2, 2048, False{}, ""), "|"), String.join(flags, "|")))
+    T.check("resized and unmanaged guests keep automatic inflation",
+      Bool.not(C.Cli.solo.report(managed, 2, 4096) || C.Cli.solo.report(managed, 4, 2048) || C.Cli.solo.report(False{}, 2, 2048)))

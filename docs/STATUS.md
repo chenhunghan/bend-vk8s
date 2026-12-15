@@ -6,9 +6,9 @@ conformance archive. Known divergences from vcluster are listed at the end.
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
-for the 80% target. The latest December 14 fresh install used 1,059 MiB
-physical memory, 4.201% of one core and 305.68 MiB allocated disk.
-That is 19.7%, 52.0% and 30.4% below the baseline in one ten-minute run.
+for the 80% target. The December 15 fresh install used 1,055 MiB
+physical memory, 3.996% of one core and 306.22 MiB allocated disk.
+That is 20.0%, 54.4% and 30.3% below the baseline in one ten-minute run.
 
 The [next ARM64 guest](ref/production-footprint.md#arm64-vm-compatibility-checks-2026-12-14)
 shares the Kubernetes executable with kube-proxy and defers Flannel on

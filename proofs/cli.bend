@@ -1090,3 +1090,15 @@ def L.cli.solo.snapshot_custom(current):
 
 def L.cli.solo.restore_legacy(store, version, enabled):
   {==}
+
+def L.cli.solo.report_managed():
+  {==}
+
+def L.cli.solo.report_unmanaged(cpus, mem):
+  {==}
+
+def L.cli.balloon_for.reporting():
+  {==}
+
+def L.cli.balloon_for.auto():
+  {==}

@@ -1,6 +1,54 @@
-# Production defaults on macOS arm64, 2026-12-14
+# Production defaults on macOS arm64, 2026-12-15
 
 ## Default host with the published v1.36.6-0c159773 guest
+
+| Metric | Baseline mean at 75863d7 | Previous run | Current run | Reduction from baseline | 80% target |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Physical memory, MiB | 1,318.5 | 1,059 | 1,055 | 20.0% | 263.7 |
+| CPU, % of one core | 8.7595 | 4.201 | 3.996 | 54.4% | 1.7519 |
+| Allocated disk, MiB | 439.14 | 305.68 | 306.22 | 30.3% | 87.83 |
+
+We built and signed the host at `4740304` with the free-page reporting
+change. Its SHA-256 was
+`9abb9ae3c59c510406be1db5bd36991bbc55627443e389891ba8a67f0d17df5a`.
+With a fresh home and isolated ports, `vk8s create one` downloaded the
+published guest and OpenSSL. All three system pods were ready after
+49 seconds. The command line showed two vCPUs, 2,048 MiB, one Go
+execution slot per process and `--balloon free-page-reporting`.
+
+After two minutes to settle we sampled all four processes from 05:39:42
+to 05:49:42 EET with automatic sleep enabled. We divided the change
+in summed CPU seconds by 600 and summed macOS physical footprint at
+the end. The home occupied 308,756 KiB and the executable 4,816 KiB.
+The guest reported order 2, zero ballooned pages and 1,042,040 KiB
+free. All three system pods had zero restarts. Watch replay, 300
+ConfigMap creates and the final readiness check passed. The two
+ordinary list batches had medians of 28.58 and 28.31 ms.
+
+The changes from the previous production run are small. One run per
+build cannot establish a CPU or memory improvement. Disk rose 0.54 MiB.
+The next guest's packaging changes are excluded from this table.
+
+### Balloon fragmentation diagnostic
+
+Two separate boots used the same staged ARM64 guest and a hostPID
+observer. With one boot we requested a zero target over that test
+VM's control socket before automatic inflation began. Both boots kept
+Linux free-page reporting active. We sampled `/proc/kpageflags` across
+guest RAM, counting pages flagged offline in groups of four consecutive
+4 KiB pages. The offline count matched the balloon in `/proc/meminfo`.
+macOS can release a 16 KiB block only when all four pages are available.
+
+| At about 220 seconds | Auto | Zero target |
+| --- | ---: | ---: |
+| Guest MiB in use excluding free and balloon | 536.8 | 538.6 |
+| Balloon MiB in partially ballooned blocks | 38.3 | 0 |
+| VM process physical MiB | 668.9 | 632.8 |
+
+The 36.1 MiB difference is specific to these two diagnostic boots.
+The published guest in the table above showed a much smaller difference.
+
+## Previous default host, 2026-12-14
 
 | Metric | Baseline mean at 75863d7 | Previous run | Current run | Reduction from baseline | 80% target |
 | --- | ---: | ---: | ---: | ---: | ---: |

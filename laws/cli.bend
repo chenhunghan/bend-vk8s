@@ -1406,3 +1406,18 @@ law cli.solo.restore_legacy:
   for version: String
   for enabled: Bool
   {C.Cli.solo.restore("", store, version, enabled) == "" : String}
+
+# Proposed: free page reporting alone for the managed default on macOS.
+law cli.solo.report_managed:
+  {C.Cli.solo.report(True{}, 2, 2048) == True{} : Bool}
+
+law cli.solo.report_unmanaged:
+  for cpus: U32
+  for mem: U32
+  {C.Cli.solo.report(False{}, cpus, mem) == False{} : Bool}
+
+law cli.balloon_for.reporting:
+  {C.Cli.balloon_for(True{}) == ["--balloon", "free-page-reporting"] : +List<String>}
+
+law cli.balloon_for.auto:
+  {C.Cli.balloon_for(False{}) == C.Cli.balloon_flags() : +List<String>}

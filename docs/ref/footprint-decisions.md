@@ -35,6 +35,16 @@ inflates until the guest has max(256 MiB, RAM/10) free (holding at most
 half of RAM) and deflates at once below that floor. It catches memory the
 guest frees and reuses, which free page reporting never reports again.
 
+Amended 2026-12-15. On macOS, the managed standalone v1.36.6 SQLite
+control plane with no workers, two vCPUs and 2,048 MiB now uses
+`--balloon free-page-reporting` on cold boot. Linux reports whole
+16 KiB blocks. Automatic inflation also collects individual 4 KiB
+pages that can share a host page with active guest memory. In the
+[staged diagnostic](production-footprint.md#balloon-fragmentation-diagnostic)
+38.3 MiB stayed in partially ballooned blocks. The balloon device
+remains present. Other profiles keep automatic inflation. A VM resumed
+from a memory snapshot retains the device configuration in the snapshot.
+
 ## M2. PID 1 reclaims page cache when the node is idle (src/guest/plan.bend)
 
 Free page reporting returns free pages only. The page cache is in use:
