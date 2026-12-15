@@ -1,4 +1,5 @@
 import Base
+import ../src/guest/firewall.bend as F
 import ../src/guest/multicall.bend as M
 
 def verify(name: String, ok: Bool) -> IO(Unit):
@@ -25,6 +26,14 @@ def main() -> IO(Unit):
     +both : String = M.Multi.launcher_for(True{}, True{})
     verify("combined kubelet and kubeadm dispatch", String.contains(both, "case \"kubelet\": entry4.Main()") && String.contains(both, "case \"kubeadm\": entry5.Main()"))
     verify("combined controller protocol and kubectl", String.contains(both, "--vk8s-paired-v1") && String.contains(both, "case \"kubectl\": entry3.Main()"))
+    +router : String = M.Multi.router_launcher()
+    verify("combined network policy dispatch and proxy", String.contains(router, "case \"kube-router\": entry7.Main()")
+      && String.contains(router, "case \"kube-proxy\": entry6.Main()"))
+    verify("independent commands do not embed the router",
+      Bool.not(String.contains(control, "kube-router") || String.contains(worker, "kube-router")))
+    verify("network policy command propagates errors", String.eq(
+      F.Firewall.entry("func Main() error {\n\tif err := Main(); err != nil {\n"),
+      "func run() error {\n\tpflag.CommandLine = pflag.NewFlagSet(os.Args[0], pflag.ExitOnError)\n\tif err := run(); err != nil {\n"))
     +build : String = String.join(M.Multi.build([], ".", "combined", True{}, True{}), " ")
     verify("combined build keeps kubectl and node linker", String.contains(build, "-linkmode=internal") && Bool.not(String.contains(build, "-overlay")))
     verify("combined build limits the compiler flag to Kubernetes packages",

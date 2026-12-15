@@ -180,8 +180,8 @@ def check_multicall(work):
         "LINUX_ARM64": "7daf1d8979c9ff48525d79aff1d3e0bb81c991a66ab1cd41111715e73ca51745",
         "NODE_COMMANDS": ("kubelet", "kubeadm"),
         "SHARED_LINUX_ARM64": {
-            "0.14.1": "b99f2a2d2e92fe67b72513b1e8bcebf5b136fed75fb7bda8d9f399d108371563",
-            "0.17.1": "df7cf484cbecd3efbba2c493a0f9fa2450c080e94f979e0fffb6414f03938295",
+            "0.14.1": "ce7ab3abefda0d8ab6ee4b6686999a84fa3390f21e94cb80f33a0385961ff4e6",
+            "0.17.1": "f199eeb09be1714967a4bfa45618ece14df999a75226452f664778a5a931995b",
         },
         "NODE_LINUX_ARM64": {
             "0.14.1": "a4c9265083435737891d140139e8f0a891f3672a5eab7144e4bdc143a4ee1af4",
@@ -245,6 +245,9 @@ def check_multicall(work):
     for name in config["NODE_COMMANDS"]:
         (source / name).write_text(name)
     sha = tools / "shasum"
+    router = source / "kube-router"
+    router.write_text("official-router")
+    official_router = "819392fc4ad4574ce7239a57756a97473df282f78562f2615f19b2a1ef0a7b41"
     for version, digest in config["SHARED_LINUX_ARM64"].items():
         zig.write_text(f"#!/bin/sh\necho {version}\n")
         target = cache / f'kube-{config["VERSION"]}-arm64-{digest}'
@@ -252,10 +255,16 @@ def check_multicall(work):
         failed = subprocess.run(build + [config["VERSION"]], env=env, capture_output=True)
         assert failed.returncode and target.name.encode() in failed.stderr, failed.stderr
         # Simulate the digest only for the tiny executable fixture.
-        sha.write_text(f'#!/bin/sh\n[ "$(cat "$3")" = fixture ] || exit 1\necho "{digest}  $3"\n')
+        sha.write_text(f'''#!/bin/sh
+case "$(cat "$3")" in
+    fixture) echo "{digest}  $3" ;;
+    official-router) echo "{official_router}  $3" ;;
+    custom-router) echo "unrecognized  $3" ;;
+    *) exit 1 ;;
+esac
+''')
         sha.chmod(0o755)
         subprocess.run(build + [config["VERSION"]], env=env, check=True)
-        sha.unlink()
         root = work / f"merged-{version}"
         for disk in node_image, image:
             subprocess.run(["unsquashfs", "-processors", "1", "-mem", "8M",
@@ -264,6 +273,15 @@ def check_multicall(work):
         for name in config["COMMANDS"] + config["NODE_COMMANDS"]:
             assert (root / name).samefile(root / "kubelet")
             assert (source / name).read_text() == name
+        assert (root / "kube-router").readlink() == Path("kubelet")
+        assert router.read_text() == "official-router"
+        router.write_text("custom-router")
+        subprocess.run(build + [config["VERSION"]], env=env, check=True)
+        assert subprocess.check_output(["unsquashfs", "-processors", "1", "-cat",
+                                        node_image, "kube-router"]) == b"custom-router"
+        router.write_text("official-router")
+        sha.unlink()
+    router.unlink()
     print("PASS shared release links, marker and both compiler pins")
 
     # Keep custom binaries intact. Simulate the pinned release input only

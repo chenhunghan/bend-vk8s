@@ -243,6 +243,60 @@ def MC.command_sources(+node: Bool, +shared: Bool, +src: String, +cmd: String) -
     MC.write(cmd ++ "/main.go", M.Multi.launcher_for(node, shared))
     MC.node_overlay(node && Bool.not(shared), cmd)
 
+def MC.firewall.source(+work: String, +archive: String) -> IO(Unit):
+  do IO<Unit>:
+    MC.verify(archive, F.Firewall.archive(), archive)
+    _ : String <- MC.run("tar", ["-xzf", archive, "-C", work])
+    +src : String = work ++ "/kube-router-" ++ F.Firewall.commit()
+    MC.adapt(src ++ "/pkg/cmd/kube-router.go", F.Firewall.command(), F.Firewall.adapt)
+
+def MC.router.dep(+work: String, +vendor: String, +mod: String, +ver: String, hash: String) -> IO(Unit):
+  do IO<Unit>:
+    +zip : String = work ++ "/" ++ ver ++ ".zip"
+    _ : String <- MC.run("curl", ["-fsSL", "--retry", "3", "-o", zip,
+      "https://proxy.golang.org/github.com/" ++ mod ++ "/@v/" ++ ver ++ ".zip"])
+    MC.verify(zip, hash, mod)
+    _ : String <- MC.run("python3", ["-m", "zipfile", "-e", zip, work])
+    _ : String <- MC.run("mv", [work ++ "/github.com/" ++ mod ++ "@" ++ ver, vendor ++ "/" ++ mod])
+    IO.pure(Unit, Unit{})
+
+# Only a combined build needs the additional vendor entries. Keep the
+# Kubernetes-only proxy-source fixture offline and the role trees reusable.
+def MC.router.sources(shared: Bool, restore: Bool, +work: String, +src: String, +cmd: String) -> IO(Unit):
+  match shared restore:
+    case False{} _:
+      IO.pure(Unit, Unit{})
+    case True{} False{}:
+      do IO<Unit>:
+        +vendor : String = src ++ "/vendor/github.com"
+        +modules : String = src ++ "/vendor/modules.txt"
+        +router : String = vendor ++ "/cloudnativelabs/kube-router/v2"
+        +archive : String = work ++ "/kube-router.tgz"
+        _ : String <- MC.run("curl", ["-fsSL", "--retry", "3", "-o", archive,
+          "https://codeload.github.com/cloudnativelabs/kube-router/tar.gz/" ++ F.Firewall.commit()])
+        MC.firewall.source(work, archive)
+        _ : String <- MC.run("mkdir", ["-p", vendor ++ "/cloudnativelabs/kube-router", vendor ++ "/coreos", vendor ++ "/hashicorp"])
+        _ : String <- MC.run("mv", [work ++ "/kube-router-" ++ F.Firewall.commit(), router])
+        # Only the routing code uses the Base64String YAML decoder.
+        _ : String <- MC.run("mv", [router ++ "/pkg/utils/base64.go", router ++ "/base64.go.unused"])
+        MC.router.dep(work, vendor, "coreos/go-iptables", "v0.8.0", F.Firewall.iptables())
+        MC.router.dep(work, vendor, "hashicorp/go-version", "v1.9.0", F.Firewall.version_hash())
+        _ : String <- MC.run("mv", [modules, modules ++ ".original"])
+        body : String <- MC.run("cat", [modules ++ ".original"])
+        MC.write(modules, body ++ F.Firewall.modules())
+        +entry : String = router ++ "/cmd/kube-router/kube-router.go"
+        MC.adapt(entry, F.Firewall.entry_hash(), F.Firewall.entry)
+        MC.entry(entry, cmd ++ "/" ++ M.Multi.entry(7), "entry.go", 7)
+        MC.write(cmd ++ "/main.go", M.Multi.router_launcher())
+    case True{} True{}:
+      do IO<Unit>:
+        +vendor : String = src ++ "/vendor/github.com"
+        +modules : String = src ++ "/vendor/modules.txt"
+        +router : String = vendor ++ "/cloudnativelabs/kube-router/v2"
+        _ : String <- MC.run("mv", [modules ++ ".original", modules])
+        _ : String <- MC.run("rm", ["-rf", router, vendor ++ "/coreos/go-iptables", vendor ++ "/hashicorp/go-version"])
+        IO.pure(Unit, Unit{})
+
 def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +shared: Bool, +exe: String) -> IO(Unit):
   do IO<Unit>:
     +src : String = work ++ "/kubernetes-" ++ M.Multi.commit()
@@ -250,6 +304,7 @@ def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +share
     extracted : Bool <- MC.exists(src ++ "/go.mod")
     MC.extract(extracted, work, archive)
     MC.command_sources(node, shared, src, cmd)
+    MC.router.sources(shared, False{}, work, src, cmd)
     base : +List<String> <- MC.compiler(work)
     env : +List<String> = M.Multi.tool_env(base, arch, node)
     MC.proxy_sources(shared, False{}, src)
@@ -257,6 +312,7 @@ def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +share
     _ : String <- MC.run("env", M.Multi.build(env, src, exe, node, shared))
     MC.control_sources(node && Bool.not(shared), True{}, src)
     MC.proxy_sources(shared, True{}, src)
+    MC.router.sources(shared, True{}, work, src, cmd)
     _ : String <- MC.run("mv", [cmd, work ++ "/entry-" ++ M.Multi.role(node)])
     IO.pure(Unit, Unit{})
 
@@ -366,13 +422,6 @@ def MC.kine.build(pair: Bool, +work: String, exe: String) -> IO(Unit):
     _ : String <- MC.run("env", K.Kine.build(env, src, exe))
     IO.pure(Unit, Unit{})
 
-def MC.firewall.source(+work: String, +archive: String) -> IO(Unit):
-  do IO<Unit>:
-    MC.verify(archive, F.Firewall.archive(), archive)
-    _ : String <- MC.run("tar", ["-xzf", archive, "-C", work])
-    +src : String = work ++ "/kube-router-" ++ F.Firewall.commit()
-    MC.adapt(src ++ "/pkg/cmd/kube-router.go", F.Firewall.command(), F.Firewall.adapt)
-
 def MC.firewall.build(+work: String, exe: String) -> IO(Unit):
   do IO<Unit>:
     +archive : String = work ++ "/kube-router.tgz"
@@ -438,7 +487,14 @@ def MC.kine(+inputs: String, cache: String, work: String, +zig: String) -> IO(Un
     pair : Bool <- MC.kine.known(known && ctl && Bool.not(String.is_empty(K.Kine.ctl_output(zig))), client, K.Kine.ctl_input())
     MC.kine.stage(known, pair, zig, cache, work)
 
-def MC.firewall(ready: Bool, +input: String, cache: String, work: String) -> IO(Unit):
+def MC.firewall.stage(+known: Bool, shared: Bool, cache: String, +work: String) -> IO(Unit):
+  match known shared:
+    case True{} True{}:
+      MC.links(["kube-router"], work ++ "/bin/node", "kubelet")
+    case _ _:
+      MC.single(known, cache, work, F.Firewall.output(), "kube-router", "node", MC.firewall.build)
+
+def MC.firewall(ready: Bool, shared: Bool, +input: String, cache: String, work: String) -> IO(Unit):
   match ready:
     case False{}:
       IO.pure(Unit, Unit{})
@@ -446,7 +502,7 @@ def MC.firewall(ready: Bool, +input: String, cache: String, work: String) -> IO(
       do IO<Unit>:
         links : String <- MC.run("find", [input, "-type", "l", "-print"])
         original : String <- MC.hash(input)
-        MC.single(String.is_empty(links) && F.Firewall.known(original), cache, work, F.Firewall.output(), "kube-router", "node", MC.firewall.build)
+        MC.firewall.stage(String.is_empty(links) && F.Firewall.known(original), shared, cache, work)
 
 def MC.pinned(skip: Bool, node: Bool, shared: Bool, cache: String, work: String, +hash: String) -> IO(Unit):
   match skip:
@@ -629,11 +685,12 @@ def MC.guest(ok: Bool, +inputs: String, +cache: String, +work: String) -> IO(Uni
         +control : Bool <- MC.all(M.Multi.commands(False{}), inputs)
         +node : Bool <- MC.all(M.Multi.commands(True{}), inputs)
         +worker : String = M.Multi.node_hash(zig)
-        MC.roles(M.Multi.shared_hash(control, node, zig), control, node, worker, cache, work)
+        +shared : String = M.Multi.shared_hash(control, node, zig)
+        MC.roles(shared, control, node, worker, cache, work)
         MC.kine(inputs, cache, work, zig)
         +router : String = inputs ++ "/kube-router"
         firewall : Bool <- MC.exists(router)
-        MC.firewall(firewall, router, cache, work)
+        MC.firewall(firewall, Bool.not(String.is_empty(shared)), router, cache, work)
         cni : Bool <- MC.all(C.Cni.commands(), inputs ++ "/cni/bin")
         runtime : Bool <- MC.all(D.Containerd.commands(), inputs)
         +hash : String = D.Containerd.output(zig)

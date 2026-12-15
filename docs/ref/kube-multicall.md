@@ -7,9 +7,9 @@ use those downloads.
 ## One executable for seven Kubernetes commands
 
 When both role inputs are complete, ARM64 v1.36.6 builds with Zig
-0.14.1 or 0.17.1 link six installed commands and the kube-proxy entry point once.
-The node disk holds the executable as `kubelet` and the relative
-`kubeadm` link. The
+0.14.1 or 0.17.1 link the six installed Kubernetes commands, kube-proxy and kube-router once.
+The node disk holds the executable as `kubelet` with relative links
+for `kubeadm` and the stock `kube-router`. The
 control-plane disk holds four relative links to `kubelet`. Standalone
 and classic VMs mount both sets at the same path. Inspect the links
 with both images extracted into one directory. A control-plane image
@@ -172,8 +172,8 @@ and checks on the cost of initializing the plugins in every command.
 
 ## Shared kube-proxy on ARM64
 
-The `proxy-source ARCHIVE WORK` command prepares the same source as the
-combined guest build.
+The `proxy-source ARCHIVE WORK` command prepares the Kubernetes portion
+of the combined guest build without fetching kube-router.
 It verifies the Kubernetes archive and both kubeadm source files before
 adapting the proxy installer. Run `tests/proxy_multicall.sh KUBERNETES_SOURCE.tgz`
 with Go 1.26.10 to build the seven commands natively and compare kubeadm's
@@ -639,7 +639,7 @@ both as shipped and after `llvm-strip`. It leaves other inputs,
 including symlinks, alone.
 Bend verifies the upstream archive and command source before adapting
 `pkg/cmd/kube-router.go` in a private build directory. Go 1.27.5 builds
-the Linux executable. The packer checks its digest on every use, including
+the standalone Linux executable for independent roles. The packer checks its digest on every use, including
 cache hits. See [the pins and line selections](../../src/guest/firewall.bend).
 
 vk8s already disables routing, service proxying, load balancing and CNI
@@ -648,6 +648,63 @@ those features. Cleanup covers only NetworkPolicy rules. The controller
 still looks up the local node directly and watches Pods, Namespaces
 and NetworkPolicies. It drops the unused Node, Service and EndpointSlice
 watches. The upstream controller packages stay unchanged.
+
+### Sharing the Kubernetes executable with kube-router
+
+For a complete ARM64 v1.36.6 build the Bend launcher adds kube-router
+as the eighth command. The controller still has its own process,
+credentials and startup gate. It initializes its own pflag set before
+installing options because Kubernetes already registered `--version`.
+Only the recognized stock input is replaced by a link to `kubelet`.
+A custom executable keeps its original path and contents.
+
+The combined build uses Go 1.26.10, Kubernetes' vendored client-go 1.36
+release line and its netlink dependency. Standalone kube-router uses
+Go 1.27.5 and client-go v0.37.2. The builder adds only the required
+kube-router packages to the vendor list, omitting a YAML decoder used
+by the routing controller. The additional go-iptables v0.8.0 and
+go-version v1.9.0 archives matched the module hashes in kube-router's
+go.sum. Bend pins the ZIP file hashes and checks the final Linux binary
+for each supported compiler.
+
+| ARM64 files, bytes | Separate kube-router | Combined |
+| --- | ---: | ---: |
+| Kubernetes executable | 136,118,537 | 136,904,969 |
+| Additional kube-router executable | 30,867,616 | 0 |
+| Node disk with 1 MiB XZ blocks | 43,257,856 | 37,683,200 |
+
+The Zig 0.17.1 node image saves 5.32 MiB (12.9%) against the previous
+local build. The published guest has separate Kubernetes executables.
+These measurements do not update the production baseline.
+
+A macOS ARM64 compatibility boot used the new node disk, the existing
+guest base and Kine disks, and the same diagnostic host as the previous
+inlining experiment. The policy controller synced at 15.5 seconds and
+PID 1 opened the pod traffic gate. CoreDNS and kube-proxy were ready
+with zero restarts. The OpenAPI v2 request, `kubectl explain pod.spec`,
+cluster DNS and all 27 checks in `tests/netpol_e2e.sh` passed on one
+node. This covers denial, selective allow and Service traffic. There
+was no cross-node test.
+
+One boot of each build provided the following guest samples. A hostPID
+observer pod read `/proc/meminfo` and process status at about 155 seconds
+of guest uptime, before the traffic tests. The balloon held 1,009,516 KiB
+in both samples. File-backed mappings can be shared across processes,
+so summing process RSS would count the same pages multiple times.
+
+| Guest memory, KiB | Separate kube-router | Combined |
+| --- | ---: | ---: |
+| MemTotal minus MemFree and Balloon | 524,652 | 505,792 |
+| Cached | 197,948 | 176,312 |
+| AnonPages | 256,508 | 262,464 |
+| kube-router RssAnon | 7,604 | 16,496 |
+
+The additional Go packages increased kube-router's anonymous memory.
+The lower file cache more than offset that cost in this sample. The
+18.4 MiB difference in guest memory is a diagnostic observation. Repeat
+production runs are needed to measure the effect on host memory and CPU.
+
+### Earlier standalone firewall build
 
 Replacing just kube-router in the 7012966 candidate reduced its executable
 from 71,821,760 to 30,867,616 bytes. The XZ node disk went from 42,252 to

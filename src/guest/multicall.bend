@@ -1,4 +1,5 @@
 import Base
+import ./firewall.bend as FW
 import ./kine.bend as K
 import ./controller_entry.bend as CE
 
@@ -335,9 +336,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "b99f2a2d2e92fe67b72513b1e8bcebf5b136fed75fb7bda8d9f399d108371563",
+        "ce7ab3abefda0d8ab6ee4b6686999a84fa3390f21e94cb80f33a0385961ff4e6",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "df7cf484cbecd3efbba2c493a0f9fa2450c080e94f979e0fffb6414f03938295", ""))
+          "f199eeb09be1714967a4bfa45618ece14df999a75226452f664778a5a931995b", ""))
     case _ _:
       ""
 
@@ -448,6 +449,9 @@ def Multi.dispatch(+worker: Bool, +names: +List<String>) -> String:
 def Multi.launcher_for(+node: Bool, +shared: Bool) -> String:
   Multi.dispatch(node && Bool.not(shared), Multi.build_entries(node, shared))
 
+def Multi.router_launcher() -> String:
+  Multi.dispatch(False{}, List.append(&2, String, Multi.build_entries(True{}, True{}), ["kube-router"]))
+
 def Multi.launcher(node: Bool) -> String:
   Multi.launcher_for(node, False{})
 
@@ -493,7 +497,7 @@ def Multi.node_overlay() -> String:
 def Multi.overlay_flags(node: Bool) -> +List<String>:
   Bool.pick(+List<String>, node, ["-overlay=cmd/vk8s-multicall/node.json"], [])
 
-# The shared binary carries all seven commands. Keep one copy of each
+# The shared binary carries all eight commands. Keep one copy of each
 # Kubernetes helper instead of inlining it into callers. Leave the Go
 # runtime, standard library and independent role builds alone.
 def Multi.role_flags(node: Bool, shared: Bool) -> +List<String>:
@@ -503,9 +507,9 @@ def Multi.role_flags(node: Bool, shared: Bool) -> +List<String>:
     case False{}:
       Multi.overlay_flags(node)
 
-def Multi.build(env: +List<String>, src: String, exe: String, +node: Bool, shared: Bool) -> +List<String>:
+def Multi.build(env: +List<String>, src: String, exe: String, +node: Bool, +shared: Bool) -> +List<String>:
   args : +List<String> = ["go", "-C", src, "build", "-p", "1", "-mod=vendor", "-buildvcs=false", "-trimpath",
-    "-tags=selinux,notest,grpcnotrace", "-ldflags=" ++ Multi.ldflags(node)]
+    "-tags=selinux,notest,grpcnotrace", "-ldflags=" ++ Multi.ldflags(node) ++ Bool.pick(String, shared, FW.Firewall.ldflags(), "")]
   List.append(&2, String, env, List.append(&2, String, args,
     List.append(&2, String, Multi.role_flags(node, shared), ["-o", exe, "./cmd/vk8s-multicall"])))
 

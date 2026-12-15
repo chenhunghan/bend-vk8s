@@ -65,10 +65,10 @@ GitHub codeload by commit and the Go 1.26.10 toolchain. These inputs
 are outside the mirror. `host/multicall.bend` checks the
 source and Linux executable SHA-256. A first build needs Go 1.26.10
 or a Go 1.21+ launcher that can fetch it. Use Zig 0.14.1 or 0.17.1
-to [combine the seven Kubernetes commands](ref/kube-multicall.md#one-executable-for-seven-kubernetes-commands)
+to [combine the seven Kubernetes commands and kube-router](ref/kube-multicall.md#one-executable-for-seven-kubernetes-commands)
 and build SQLite-only Kine. Verify each `Multi.shared_hash` with
 the corresponding toolchain and extract node.img and control-plane.img
-into the same directory to test the six installed paths. Run
+into the same directory to test the six Kubernetes paths and kube-router. Run
 `tests/proxy_multicall.sh KUBERNETES_SOURCE.tgz` for the seventh entry
 and kubeadm fallback. On a fresh disposable ARM64 VM, run
 `tests/local_network_e2e.sh /path/to/vk8s NAME` before the NetworkPolicy
@@ -84,12 +84,16 @@ against kubeadm's uses of generic CLI flags. Run
 `tests/node_multicall.sh KUBERNETES_SOURCE.tgz` with the pinned Go
 toolchain and verify worker join on the booted candidate.
 
-For the stripped ARM64 kube-router v2.12.0 input, the builder fetches
-the pinned codeload archive and Go modules and selects Go 1.27.5.
+The combined ARM64 build fetches the pinned kube-router v2.12.0
+codeload archive and the go-iptables and go-version module ZIPs from
+proxy.golang.org. It verifies all three hashes before extraction.
+Check the module contents against kube-router's go.sum when upgrading.
+The independent firewall build still uses Go 1.27.5.
 Review the hashes and line numbers in `src/guest/firewall.bend` together
 when upgrading. Run `python3 tests/firewall.py BUILDER ARCHIVE ORIGINAL BUILT`
 with the compiled `host/multicall.bend`, source tarball, stripped input
-and resulting executable. Run `tests/netpol_e2e.sh` against a fresh guest.
+and standalone executable. Run `tests/netpol_e2e.sh` against a fresh guest
+using the combined binary.
 See the [controller scope](ref/kube-multicall.md#networkpolicy-controller-on-arm64).
 
 The same ARM64 builds also fetch the pinned CNI plugins source from
