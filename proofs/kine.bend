@@ -25,3 +25,9 @@ def L.kine.splice_one(before, old, after, body):
 
 def L.kine.factory_socket():
   {==}
+
+def L.kine.ctl.no_compiler():
+  {==}
+
+def L.kine.ctl.unknown_compiler():
+  {==}

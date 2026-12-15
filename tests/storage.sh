@@ -11,7 +11,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 bend host/multicall.bend -o "$work/builder"
 "$work/builder" storage-source "$k8s" "$work/k8s"
-"$work/builder" kine-source "$kine" "$work/kine"
+"$work/builder" kine-ctl-source "$kine" "$work/kine"
 ks=("$work"/k8s/kubernetes-*)
 store=("$work"/kine/kine-*)
 # Neither the policy test context nor the scheduler test queue should

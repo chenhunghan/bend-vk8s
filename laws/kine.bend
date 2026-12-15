@@ -37,3 +37,10 @@ law kine.splice_one:
 # Proposed: only the local SQLite address in Plan.kine_sock is eligible.
 law kine.factory_socket:
   {K.Kine.factory_socket() == "unix:///var/lib/vcluster/kine.sock" : String}
+
+# Proposed: an unknown compiler must never select the shared store binary.
+law kine.ctl.no_compiler:
+  {K.Kine.ctl_output("") == "" : String}
+
+law kine.ctl.unknown_compiler:
+  {K.Kine.ctl_output("0.18.0") == "" : String}

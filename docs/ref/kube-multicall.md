@@ -1111,6 +1111,47 @@ The race tests reopen an older schema and compare 160 combinations
 of current and historical reads, case variants, deletion flags,
 start keys, keys-only reads, escaped underscores and wildcard lists.
 
+## Sharing Kine and etcdctl on ARM64
+
+For the stock v1.36.6 ARM64 inputs, the builder links the upstream
+etcdctl 3.6.16 command into the SQLite Kine executable. A relative
+`etcdctl` link selects `ctlv3.MustStart` by the invoked filename.
+The existing commands and archive format work for both SQLite and
+embedded etcd. Each invocation still runs in its own process.
+
+Bend checks both input hashes and requires regular files. A missing,
+custom or linked etcdctl keeps the separate Kine build. A custom or
+linked Kine keeps the supplied files. The paired build pins the Kine
+source and entry point, resolves the guest dependencies with Go
+1.26.10, then checks the hashes of `go.mod` and `go.sum` before the
+read-only build. This moves the store's etcd libraries from 3.6.8
+to 3.6.16 and gRPC from 1.80.0 to 1.83.2. An empty module cache
+produced the same two hashes. Both Zig 0.14.1 and 0.17.1 builds
+matched their executable pins on fresh builds and cache hits.
+
+| ARM64 with Zig 0.17.1 | Separate | Shared |
+| --- | ---: | ---: |
+| Kine and etcdctl executable bytes | 36,715,354 | 22,675,736 |
+| Control-plane disk, KiB | 8,496 | 5,252 |
+
+The XZ comparison used 1 MiB blocks and the same remaining inputs at
+`7372f06`. The control-plane disk saved 3,244 KiB (38.2%). This is a
+packaging comparison. The production benchmark uses the published guest.
+
+Run `tests/kine_ctl.sh KINE_SOURCE.tgz` for the native compatibility
+test. It reads a database created by the previous standalone Kine,
+exports a binary value with the shared client, restores into a fresh
+store, compacts it and reads it back with the standalone binary.
+`tests/kine_watch.sh` exercises both dependency sets. The storage suite
+uses the shared build for API server integration.
+
+On December 15, two isolated ARM64 tests used locally built role disks.
+Each created a ConfigMap, exported a live open-format snapshot, deleted
+the cluster and restored it from that archive. The default SQLite store
+and the optional etcd store both preserved the UID and value and allowed
+a subsequent delete. Both boots in each test passed API, node and
+CoreDNS readiness. The etcd test checked the attached etcd disk too.
+
 ## SQLite-only Kine on ARM64
 
 The following builds predate controller pairing.

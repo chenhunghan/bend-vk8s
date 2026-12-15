@@ -334,14 +334,35 @@ def MC.kine.unpack(+work: String, archive: String) -> IO(Unit):
     _ : String <- MC.run("mkdir", [work])
     MC.kine.source(work, archive)
 
-def MC.kine.build(+work: String, exe: String) -> IO(Unit):
+# Resolve for the guest target even when preparing native integration
+# tests. Check the module graph and sums before the read-only build.
+def MC.kine.ctl(pair: Bool, +src: String, +env: +List<String>) -> IO(Unit):
+  match pair:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
+      do IO<Unit>:
+        MC.adapt(src ++ "/main.go", K.Kine.ctl_main_hash(), K.Kine.ctl_main)
+        _ : String <- MC.run("env", K.Kine.ctl_modules(env, src))
+        _ : String <- MC.run("env", K.Kine.ctl_resolve(env, src))
+        MC.verify(src ++ "/go.mod", K.Kine.ctl_mod_hash(), "Kine with etcdctl go.mod")
+        MC.verify(src ++ "/go.sum", K.Kine.ctl_sum_hash(), "Kine with etcdctl go.sum")
+
+def MC.kine.ctl_source(+work: String, archive: String) -> IO(Unit):
+  do IO<Unit>:
+    MC.kine.unpack(work, archive)
+    env : +List<String> <- MC.compiler(work)
+    MC.kine.ctl(True{}, work ++ "/kine-" ++ K.Kine.commit(), env)
+
+def MC.kine.build(pair: Bool, +work: String, exe: String) -> IO(Unit):
   do IO<Unit>:
     +archive : String = work ++ "/kine.tgz"
     +src : String = work ++ "/kine-" ++ K.Kine.commit()
     _ : String <- MC.run("curl", ["-fsSL", "--retry", "3", "-o", archive,
       "https://codeload.github.com/loft-sh/kine/tar.gz/" ++ K.Kine.commit()])
     MC.kine.source(work, archive)
-    env : +List<String> <- MC.compiler(work)
+    +env : +List<String> <- MC.compiler(work)
+    MC.kine.ctl(pair, src, env)
     _ : String <- MC.run("env", K.Kine.build(env, src, exe))
     IO.pure(Unit, Unit{})
 
@@ -386,14 +407,36 @@ def MC.single(known: Bool, cache: String, +work: String, +hash: String, +name: S
         hit : Bool <- MC.exists(bin)
         MC.single.prepare(hit, work, bin, hash, name, work ++ "/bin/" ++ role, build)
 
-def MC.kine(ready: Bool, input: String, cache: String, work: String, hash: String) -> IO(Unit):
+def MC.kine.known(ready: Bool, +path: String, digest: String) -> IO(Bool):
   match ready:
     case False{}:
-      IO.pure(Unit, Unit{})
+      IO.pure(Bool, False{})
     case True{}:
+      do IO<Bool>:
+        link : String <- MC.run("find", [path, "-type", "l", "-print"])
+        original : String <- MC.hash(path)
+        return String.is_empty(link) && String.starts_with(original, digest ++ " ")
+
+def MC.kine.stage(known: Bool, pair: Bool, +zig: String, cache: String, +work: String) -> IO(Unit):
+  match known pair:
+    case False{} _:
+      IO.pure(Unit, Unit{})
+    case True{} False{}:
+      MC.single(True{}, cache, work, K.Kine.output(zig), "kine", "control-plane", MC.kine.build(False{}))
+    case True{} True{}:
       do IO<Unit>:
-        original : String <- MC.hash(input)
-        MC.single(String.starts_with(original, K.Kine.input() ++ " "), cache, work, hash, "kine", "control-plane", MC.kine.build)
+        MC.single(True{}, cache, work, K.Kine.ctl_output(zig), "kine", "control-plane", MC.kine.build(True{}))
+        MC.links(["etcdctl"], work ++ "/bin/control-plane", "kine")
+
+def MC.kine(+inputs: String, cache: String, work: String, +zig: String) -> IO(Unit):
+  do IO<Unit>:
+    +daemon : String = inputs ++ "/kine"
+    +client : String = inputs ++ "/etcdctl"
+    have : Bool <- MC.exists(daemon)
+    +known : Bool <- MC.kine.known(have && Bool.not(String.is_empty(K.Kine.output(zig))), daemon, K.Kine.input())
+    ctl : Bool <- MC.exists(client)
+    pair : Bool <- MC.kine.known(known && ctl && Bool.not(String.is_empty(K.Kine.ctl_output(zig))), client, K.Kine.ctl_input())
+    MC.kine.stage(known, pair, zig, cache, work)
 
 def MC.firewall(ready: Bool, +input: String, cache: String, work: String) -> IO(Unit):
   match ready:
@@ -587,10 +630,7 @@ def MC.guest(ok: Bool, +inputs: String, +cache: String, +work: String) -> IO(Uni
         +node : Bool <- MC.all(M.Multi.commands(True{}), inputs)
         +worker : String = M.Multi.node_hash(zig)
         MC.roles(M.Multi.shared_hash(control, node, zig), control, node, worker, cache, work)
-        +input : String = inputs ++ "/kine"
-        kine : Bool <- MC.exists(input)
-        +store : String = K.Kine.output(zig)
-        MC.kine(kine && Bool.not(String.is_empty(store)), input, cache, work, store)
+        MC.kine(inputs, cache, work, zig)
         +router : String = inputs ++ "/kube-router"
         firewall : Bool <- MC.exists(router)
         MC.firewall(firewall, router, cache, work)
@@ -666,12 +706,14 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
         +dir : String = M.Multi.path(cwd, work)
         _ : String <- MC.run("mkdir", [dir])
         MC.firewall.source(dir, M.Multi.path(cwd, archive))
+    case [p, "kine-ctl-source", archive, work]:
+      MC.kine.ctl_source(M.Multi.path(cwd, work), M.Multi.path(cwd, archive))
     case [p, "kine-source", archive, work]:
       MC.kine.unpack(M.Multi.path(cwd, work), M.Multi.path(cwd, archive))
     case [p, "build", arch, archive, work]:
       MC.standalone(M.Multi.commands(False{}), arch, M.Multi.path(cwd, archive), M.Multi.path(cwd, work))
     case _:
-      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | proxy-source ARCHIVE WORK | node-source ARCHIVE WORK | storage-source ARCHIVE WORK | kine-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
+      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | proxy-source ARCHIVE WORK | node-source ARCHIVE WORK | storage-source ARCHIVE WORK | kine-source ARCHIVE WORK | kine-ctl-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
 
 def main() -> IO(Unit):
   do IO<Unit>:

@@ -9,9 +9,13 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 bend host/multicall.bend -o "$work/builder"
-"$work/builder" kine-source "$archive" "$work/src"
-src=("$work"/src/kine-*)
-cp tests/kine/watch_test.go "${src[0]}/pkg/server/vk8s_test.go"
-cp tests/kine/sqllog_test.go "${src[0]}/pkg/logstructured/sqllog/vk8s_test.go"
-cp tests/kine/sqlite_test.go "${src[0]}/pkg/drivers/sqlite/vk8s_test.go"
-GOWORK=off go -C "${src[0]}" test -p 1 -mod=readonly -run '^TestVK8S' "$@" ./pkg/server ./pkg/logstructured/sqllog ./pkg/drivers/sqlite
+# Cover the standalone fallback and the paired release dependency graph.
+for mode in kine-source kine-ctl-source; do
+  echo "Testing $mode"
+  "$work/builder" "$mode" "$archive" "$work/$mode"
+  src=("$work/$mode"/kine-*)
+  cp tests/kine/watch_test.go "${src[0]}/pkg/server/vk8s_test.go"
+  cp tests/kine/sqllog_test.go "${src[0]}/pkg/logstructured/sqllog/vk8s_test.go"
+  cp tests/kine/sqlite_test.go "${src[0]}/pkg/drivers/sqlite/vk8s_test.go"
+  GOWORK=off go -C "${src[0]}" test -p 1 -mod=readonly -run '^TestVK8S' "$@" ./pkg/server ./pkg/logstructured/sqllog ./pkg/drivers/sqlite
+done

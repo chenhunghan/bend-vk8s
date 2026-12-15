@@ -72,6 +72,40 @@ def Kine.splice(+lines: +List<String>, first: Nat, last: Nat, body: String) -> +
   before after = List.take(&2, String, lines, Nat.sub(first, 1n)) List.drop(&2, String, lines, last)
   List.append(&2, String, before, Con{body, after})
 
+# The stock control-plane disk ships etcdctl 3.6.16. Link its public
+# command entry point with Kine only for an exact pair of release inputs.
+def Kine.ctl_input() -> String:
+  "f5d3b165f488b0d3d22e5116764e80ffebe6fa3314d9d85c26b39be80764f087"
+
+def Kine.ctl_output(+zig: String) -> String:
+  Bool.pick(String, String.eq(zig, "0.14.1"),
+    "c658652787cf280051b76c2ab96194165f5c5c5d51c0ad69e03b090ae16cf8d5",
+    Bool.pick(String, String.eq(zig, "0.17.1"),
+      "15f9deb1bfc017c6bfc2661c9f625f5bb021fd888db11cd54b39d413421a7b67", ""))
+
+def Kine.ctl_main_hash() -> String:
+  "3b9adeb44093951c872e6c36a25920fbe4eeb4e9dd2f1d70bbb37301936548ab"
+
+def Kine.ctl_main(body: String) -> String:
+  dispatch = Kine.splice(String.lines(body), 13n, 12n,
+    "\tif filepath.Base(os.Args[0]) == \"etcdctl\" { ctlv3.MustStart(); return }")
+  String.join(Kine.splice(dispatch, 7n, 6n,
+    "\t\"path/filepath\"\n\t\"go.etcd.io/etcd/etcdctl/v3/ctlv3\""), "\n")
+
+def Kine.ctl_modules(env: +List<String>, src: String) -> +List<String>:
+  List.append(&2, String, env, ["go", "-C", src, "mod", "edit",
+    "-require=go.etcd.io/etcd/etcdctl/v3@v3.6.16", "-require=go.etcd.io/etcd/server/v3@v3.6.16"])
+
+def Kine.ctl_resolve(env: +List<String>, src: String) -> +List<String>:
+  List.append(&2, String, env, ["GOOS=linux", "GOARCH=arm64", "CGO_ENABLED=1",
+    "go", "-C", src, "list", "-mod=mod", "-deps", "-buildvcs=false", "."])
+
+def Kine.ctl_mod_hash() -> String:
+  "82d28346ac6c92811b86a4ea8b9aafbc9eced5ee3621ed961cdbe493a3dc5940"
+
+def Kine.ctl_sum_hash() -> String:
+  "c8e56af36eef6ad88ffac79940d07901d8e92a66e348b3ccbac06dbd839e2506"
+
 # Match while serializing the broadcast. The only callback is Kine's
 # pure key filter. Never block on a consumer while holding the lock.
 # The SQL path had two 100-batch queues and one batch in the forwarder.

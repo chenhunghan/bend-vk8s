@@ -271,14 +271,19 @@ def check_multicall(work):
     store = work / "store"
     store.mkdir()
     (store / "kine").write_bytes(b"custom")
+    (store / "etcdctl").write_bytes(b"custom client")
     pack_store = [guest / "mksets.sh", store, out, config["VERSION"]]
     subprocess.run(pack_store, env=env, check=True)
     assert subprocess.check_output(["unsquashfs", "-processors", "1", "-cat",
                                     image, "kine"]) == b"custom"
+    assert subprocess.check_output(["unsquashfs", "-processors", "1", "-cat",
+                                    image, "etcdctl"]) == b"custom client"
+    (store / "etcdctl").unlink()
     previous = image.read_bytes()
     sha = tools / "shasum"
     sha.write_text("""#!/bin/sh
 case "$3" in
+  */store/etcdctl) echo "f5d3b165f488b0d3d22e5116764e80ffebe6fa3314d9d85c26b39be80764f087  $3";;
   */store/kine) echo "948e988426883994f3f4602e9c1b1a7afe7acdf49a56325c56a1baf10c0e0a58  $3";;
   *) echo "bad  $3";;
 esac
@@ -294,6 +299,23 @@ esac
         failed = subprocess.run(pack_store, env=env, capture_output=True)
         assert failed.returncode and bad.name.encode() in failed.stderr, failed.stderr
         assert image.read_bytes() == previous
+    client = store / "etcdctl"
+    client.write_bytes(b"fixture")
+    for version, digest in [
+        ("0.14.1", "c658652787cf280051b76c2ab96194165f5c5c5d51c0ad69e03b090ae16cf8d5"),
+        ("0.17.1", "15f9deb1bfc017c6bfc2661c9f625f5bb021fd888db11cd54b39d413421a7b67"),
+    ]:
+        zig.write_text(f"#!/bin/sh\necho {version}\n")
+        bad = cache / f"kine-arm64-{digest}"
+        bad.write_bytes(b"corrupt")
+        failed = subprocess.run(pack_store, env=env, capture_output=True)
+        assert failed.returncode and bad.name.encode() in failed.stderr, failed.stderr
+        assert image.read_bytes() == previous
+    client.unlink()
+    client.symlink_to("kine")
+    failed = subprocess.run(pack_store, env=env, capture_output=True)
+    assert failed.returncode and b"kine-arm64-e11fe30a" in failed.stderr, failed.stderr
+    assert image.read_bytes() == previous
     sha.unlink()
     print("PASS custom Kine preservation and per-toolchain cache verification")
 
