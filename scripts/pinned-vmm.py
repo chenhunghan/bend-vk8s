@@ -6,6 +6,7 @@ and update the older C effect after emission.
 """
 import hashlib
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -31,7 +32,8 @@ def verify(directory, stage):
 
 def compile_host(args):
     cache = Path(os.environ.get("BEND_LIB", Path.home() / ".bend/lib")).resolve()
-    if f"import {pin}/main.bend as V" not in Path("host/vk8s.bend").read_text():
+    source = Path("host/vk8s.bend").read_text()
+    if f"import {pin}/main.bend as V" not in source:
         raise ValueError("review kernel-xz.patch for the new VMM pin")
     with tempfile.TemporaryDirectory(prefix="vk8s-bend-") as tmp:
         lib = Path(tmp)
@@ -40,9 +42,19 @@ def compile_host(args):
             probe = lib / "fetch.bend"
             probe.write_text(f"import {pin}/src/boot/image.bend as I\n")
             subprocess.run(["bend", str(probe), "--check-only"], check=True)
-        for package in cache.iterdir():
-            if package.name != pin:
-                (lib / package.name).symlink_to(package)
+        # Bend resolves real paths before naming imports. Symlinks out of
+        # BEND_LIB turn named packages into invalid relative paths.
+        for name in set(re.findall(r"^import ([a-z0-9-]+@[0-9.]+)/", source, re.M)):
+            entry = cache / "names" / name
+            if not entry.is_file():
+                continue  # Bend fetches missing packages into the temporary library.
+            package = entry.read_text().strip()
+            if not re.fullmatch(r"0x[0-9a-f]{32}", package):
+                raise ValueError(f"invalid Bend package hash for {name}")
+            (lib / "names").mkdir(exist_ok=True)
+            shutil.copyfile(entry, lib / "names" / name)
+            if (cache / package).is_dir() and not (lib / package).exists():
+                shutil.copytree(cache / package, lib / package)
         vmm = lib / pin
         shutil.copytree(cache / pin, vmm)
         verify(vmm, 0)

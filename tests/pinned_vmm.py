@@ -17,6 +17,7 @@ with tempfile.TemporaryDirectory() as tmp:
     program = Path(tmp) / "probe.bend"
     program.write_text(f"""import Base
 import {pin}/host/hvf.bend as H
+import bend-kube-runtime@0.12.0.0/src/json.bend as J
 
 def main() -> IO(Unit):
   do IO<Unit>:

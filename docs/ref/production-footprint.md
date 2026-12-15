@@ -29,6 +29,23 @@ The changes from the previous production run are small. One run per
 build cannot establish a CPU or memory improvement. Disk rose 0.54 MiB.
 The next guest's packaging changes are excluded from this table.
 
+### ARM64 release kernel diagnostic
+
+Packing the same Alpine kernel for a future release reduced the
+installed Image from 10,424,832 to 7,569,196 bytes (2.72 MiB, 27.4%).
+The two compressed release archives were 10,342,558 and 7,570,606
+bytes. Both kernels expanded to the same 36,306,944 bytes with
+SHA-256 `a81de3107a2319246fc1de458264891ab7412912607158eb0ff55e8daf32be68`.
+The original EFI file remains in the guest build directory.
+
+On macOS ARM64, a locally staged `v1.36.6-2f986adf` host booted each
+format through `vk8s vmm` with 256 MiB, one vCPU, no disks and the
+bend-vmm test initramfs. Both printed `BEND-VMM-BOOT-OK` and powered
+off with status zero. The guard observed 60,032 KiB and 64,208 KiB
+peak physical footprint respectively. Each test took 0.43 seconds,
+so short-lived peaks may be missed. These are boot checks only.
+The production table still uses the published EFI kernel.
+
 ### Balloon fragmentation diagnostic
 
 Two separate boots used the same staged ARM64 guest and a hostPID
