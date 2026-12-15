@@ -1,4 +1,7 @@
 import Base
+import ../../src/layers/dns.bend as DNS
+import ../../src/cli/assets.bend as A
+import ../../src/cli/manifest.bend as MAN
 import 0x2324e729258ea5021b37b97947af4c3f/main.bend as V
 import 0x2324e729258ea5021b37b97947af4c3f/src/vmm/hostfiles.bend as HF
 import bend-kube-runtime@0.12.0.0/src/sys.bend as SY
@@ -1123,34 +1126,109 @@ def Lf.pub(+root: String, +now: U32, fl: P.Fill, +blob: String, +fm: U32) -> IO(
         u => U.Lu.then(String, String & Maybe<&2, SV.Phases>, U.Lu.tmp(64n, root, chain, now),
           tmp => Lf.pub.in(root, now, chain, diff, parent, blob, comp, F.Fill.unz.mib(P.Desc.size(desc)), tmp, fm)))
 
-def Lf.pub.have(m: Maybe<&2, Y.Layer>, +root: String, +now: U32, +fl: P.Fill, blob: IO(Lf.R(String))) ->
+# A release can carry a prebuilt layer. Keep it under the usual layer
+# lock and use the same record, accounting and atomic rename as a fill.
+def Lf.dns.base(r: Result<&1, &1, U32 & String, String>) -> String:
+  match r:
+    case Done{s}:
+      s
+    case Fail{e}:
+      A.Assets.default_base()
+
+def Lf.dns.sync(r: Result<&1, &1, U32 & String, File>) -> IO(Lf.R(Unit)):
+  match r:
+    case Fail{e}:
+      IO.pure(Lf.R(Unit), Fail{"opening prebuilt layer"})
+    case Done{f}:
+      do IO<Lf.R(Unit)>:
+        q : File & L.LayerFs.Res(Unit) <- L.LayerFs.sync_file(f)
+        U.Lu.unpack.synced(LI.Li.write.synced(q), [])
+
+def Lf.dns.ready(r: Result<&1, &1, U32 & String, U32 & (String & String)>, +img: String) -> IO(Lf.R(Unit)):
+  match r:
+    case Done{(0, out)}:
+      IO.bind(Result<&1, &1, U32 & String, File>, Lf.R(Unit), File.open(img, "r"), Lf.dns.sync)
+    case _:
+      IO.pure(Lf.R(Unit), Fail{"no prebuilt layer"})
+
+def Lf.dns.fetch(+tmp: String, f: A.AssetFile) -> IO(Lf.R(Unit)):
+  do IO<Lf.R(Unit)>:
+    base : Result<&1, &1, U32 & String, String> <- IO.get_env("VK8S_ASSETS_URL")
+    cmd : String = DNS.Dns.fetch(tmp, Lf.dns.base(base), MAN.Manifest.version(), f)
+    r : Result<&1, &1, U32 & String, U32 & (String & String)> <- Process.run("/bin/sh", ["-c", cmd], "", 262144, 30000)
+    Lf.dns.ready(r, tmp ++ "/dns-layer.img")
+
+def Lf.dns.put(+tmp: String, +root: String, +now: U32, fl: P.Fill, +fm: U32) -> IO(Lf.R(String & Maybe<&2, SV.Phases>)):
+  match fl:
+    case P.Fill{chain, diff, parent, desc, comp}:
+      Lf.step(String, String & Maybe<&2, SV.Phases>,
+        U.Lu.publish.place.v3(root, now, chain, diff, parent, tmp ++ "/dns-layer.img", F.Use{N.Size.of(68747426), 2}),
+        how => rm => IO.pure(Lf.R(String & Maybe<&2, SV.Phases>), Done{(how, Some{SV.Phases{fm, 0, 0, 0, rm}})}))
+
+def Lf.dns.try(+tmp: String, +root: String, +now: U32, +fl: P.Fill, f: A.AssetFile) -> IO(Lf.R(String & Maybe<&2, SV.Phases>)):
+  do IO<Lf.R(String & Maybe<&2, SV.Phases>)>:
+    r : Lf.R(String & Maybe<&2, SV.Phases>) <- Lf.step(Unit, String & Maybe<&2, SV.Phases>, Lf.dns.fetch(tmp, f),
+      u => fm => Lf.dns.put(tmp, root, now, fl, fm))
+    U.Lu.drop(tmp)
+    return r
+
+def Lf.dns.or(r: Lf.R(String & Maybe<&2, SV.Phases>), fallback: IO(Lf.R(String & Maybe<&2, SV.Phases>))) ->
+  IO(Lf.R(String & Maybe<&2, SV.Phases>)):
+  match r:
+    case Done{x}:
+      IO.pure(Lf.R(String & Maybe<&2, SV.Phases>), Done{x})
+    case Fail{e}:
+      fallback
+
+def Lf.dns.pick(fs: List<&2, A.AssetFile>, +root: String, +now: U32, +fl: P.Fill,
+  fallback: IO(Lf.R(String & Maybe<&2, SV.Phases>))) -> IO(Lf.R(String & Maybe<&2, SV.Phases>)):
+  match fs:
+    case Con{f, Nil{}}:
+      do IO<Lf.R(String & Maybe<&2, SV.Phases>)>:
+        r : Lf.R(String & Maybe<&2, SV.Phases>) <- U.Lu.then(String, String & Maybe<&2, SV.Phases>,
+          U.Lu.tmp(64n, root, Lf.fill.chain(fl), now), tmp => Lf.dns.try(tmp, root, now, fl, f))
+        Lf.dns.or(r, fallback)
+    case _:
+      fallback
+
+# An explicit CLI fill retains the downloaded blob for offline reuse.
+def Lf.dns.auto(hit: Bool, +root: String, +now: U32, +fl: P.Fill,
+  fallback: IO(Lf.R(String & Maybe<&2, SV.Phases>))) -> IO(Lf.R(String & Maybe<&2, SV.Phases>)):
+  match hit:
+    case True{}:
+      Lf.dns.pick(A.Assets.set_files(["dns-layer"], MAN.Manifest.sets()), root, now, fl, fallback)
+    case False{}:
+      fallback
+
+def Lf.pub.have(m: Maybe<&2, Y.Layer>, +root: String, +now: U32, +fl: P.Fill, auto: Bool, blob: IO(Lf.R(String))) ->
   IO(Lf.R(String & Maybe<&2, SV.Phases>)):
   match m:
     case Some{l}:
       U.Lu.then(Unit, String & Maybe<&2, SV.Phases>, U.Lu.rec.use(root, now, l),
         u => IO.pure(Lf.R(String & Maybe<&2, SV.Phases>), Done{("present", None{})}))
     case None{}:
-      Lf.step(String, String & Maybe<&2, SV.Phases>, blob, b => fm => Lf.pub(root, now, fl, b, fm))
+      Lf.dns.auto(auto && DNS.Dns.matches(fl), root, now, fl,
+        Lf.step(String, String & Maybe<&2, SV.Phases>, blob, b => fm => Lf.pub(root, now, fl, b, fm)))
 
 # Lu.layer.locked, timed: present again under the lock, else fetched and
 # published (Lf.pub).
-def Lf.pub.locked(+root: String, +now: U32, +fl: P.Fill, blob: IO(Lf.R(String))) -> IO(Lf.R(String & Maybe<&2, SV.Phases>)):
+def Lf.pub.locked(+root: String, +now: U32, +fl: P.Fill, auto: Bool, blob: IO(Lf.R(String))) -> IO(Lf.R(String & Maybe<&2, SV.Phases>)):
   do IO<Lf.R(String & Maybe<&2, SV.Phases>)>:
     +c : String = Lf.fill.chain(fl)
     m : Maybe<&2, Y.Layer> <- U.Lu.rec.get(root, c)
     st : F.Stat <- U.Lu.stat(Maybe.default(&2, String, Y.Lay.dir(root, c), ""))
     si : F.Stat <- U.Lu.stat(Maybe.default(&2, String, Y.Lay.img.v3(root, c), ""))
-    Lf.pub.have(F.Fill.present.v3(m, st, si), root, now, fl, blob)
+    Lf.pub.have(F.Fill.present.v3(m, st, si), root, now, fl, auto, blob)
 
 # Lu.layer.v2 (fake 0), timed: the layer's lock taken (waiting while
 # another process holds it), then Lf.pub.locked; the lock goes either
 # way.
-def Lf.pub.layer(+root: String, +now: U32, +fl: P.Fill, blob: IO(Lf.R(String))) -> IO(Lf.R(String & Maybe<&2, SV.Phases>)):
+def Lf.pub.layer(+root: String, +now: U32, +fl: P.Fill, auto: Bool, blob: IO(Lf.R(String))) -> IO(Lf.R(String & Maybe<&2, SV.Phases>)):
   do IO<Lf.R(String & Maybe<&2, SV.Phases>)>:
     +path : String = U.Lu.llock.path(root, Lf.fill.chain(fl))
     U.Lu.then(Unit, String & Maybe<&2, SV.Phases>, U.Lu.base.v2(root),
       u => IO.bind(Lf.R(Unit), Lf.R(String & Maybe<&2, SV.Phases>), U.Lu.llock.wait(U32.to_nat(F.Fill.llock.polls.v2()), path, 0),
-        r => U.Lu.llock.with(String & Maybe<&2, SV.Phases>, r, path, Lf.pub.locked(root, now, fl, blob))))
+        r => U.Lu.llock.with(String & Maybe<&2, SV.Phases>, r, path, Lf.pub.locked(root, now, fl, auto, blob))))
 
 # A layer's phases, zero when it had none (present).
 def Lf.phases.of(m: Maybe<&2, SV.Phases>) -> SV.Phases:
@@ -1188,7 +1266,7 @@ def Lf.layer.v2.timed(q: String & Maybe<&2, SV.Phases>, +auto: Bool, +root: Stri
 # layer unpacked and published, each phase timed and logged; with auto,
 # the blob then goes. Its phases (zero when present).
 def Lf.layer.v2(+port: Lup, +reg: String, +repo: String, +root: String, +now: U32, +auto: Bool, +fl: P.Fill) -> IO(Lf.R(SV.Phases)):
-  U.Lu.then(String & Maybe<&2, SV.Phases>, SV.Phases, Lf.pub.layer(root, now, fl, Lf.blob(port, reg, repo, root, now, Lf.fill.desc(fl))),
+  U.Lu.then(String & Maybe<&2, SV.Phases>, SV.Phases, Lf.pub.layer(root, now, fl, auto, Lf.blob(port, reg, repo, root, now, Lf.fill.desc(fl))),
     q => Lf.layer.v2.timed(q, auto, root, reg, now, fl))
 
 def Lf.layers.v2.next(r: Lf.R(U32 & SV.Phases), +p: SV.Phases) -> Lf.R(U32 & SV.Phases):
@@ -1677,7 +1755,7 @@ def Lf.blob.v4(+src: Lsrc, +reg: String, +repo: String, +root: String, +now: U32
 
 # Lf.layer.v2 with the blob through the image cache (Lf.blob.v4).
 def Lf.layer.v4(+src: Lsrc, +reg: String, +repo: String, +root: String, +now: U32, +auto: Bool, +fl: P.Fill) -> IO(Lf.R(SV.Phases)):
-  U.Lu.then(String & Maybe<&2, SV.Phases>, SV.Phases, Lf.pub.layer(root, now, fl, Lf.blob.v4(src, reg, repo, root, now, Lf.fill.desc(fl))),
+  U.Lu.then(String & Maybe<&2, SV.Phases>, SV.Phases, Lf.pub.layer(root, now, fl, auto, Lf.blob.v4(src, reg, repo, root, now, Lf.fill.desc(fl))),
     q => Lf.layer.v2.timed(q, auto, root, reg, now, fl))
 
 # Lf.layers.v2 with Lf.layer.v4.

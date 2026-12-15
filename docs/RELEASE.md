@@ -235,6 +235,13 @@ A pin bump of any of these files:
    with a compatible kernel and sqfstar use `base=xz roles=xz-1m`.
    Without those capabilities the defaults are `base=zstd roles=zstd`.
    Record the codecs along with the tool versions for reproducible builds.
+   For v1.36.6 ARM64 with XZ, check for `dns-layer.img`. The build reads
+   the CoreDNS 1.14.2 layer from the local OCI export or fetches its pinned
+   blob from Docker Hub. If Docker Hub is unavailable and there is no
+   export, the build omits this optimization. Packaging verifies the
+   decoded filesystem again. A macOS ARM64 host fetches this archive
+   only on a cache miss for the exact layer, falling back to ordinary OCI
+   unpacking on failure. It never mounts the archive as a VM disk.
 2. Pack them and pin them: `scripts/release-assets.sh [DIR] ARCH`. This
    writes `out/release/<arch>/` (the archives, `SHA256SUMS`, `VERSION`,
    and copies of `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENSES.md`)

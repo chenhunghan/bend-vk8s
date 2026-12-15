@@ -93,6 +93,12 @@ sets=""
 for s in $(awk '!/^#/ && NF { print $1 }' scripts/guest/sets.txt); do
   [ -f "$src/$s.img" ] && sets="$sets $s"
 done
+# The host also accepts this as a verified OCI layer. Recheck even a
+# manually assembled assets directory before binding the release pin.
+if [ "$arch:$K8S" = arm64:v1.36.6 ] && [ -f "$src/dns-layer.img" ]; then
+  scripts/guest/dns-layer.sh --verify "$src/dns-layer.img"
+  sets="$sets dns-layer"
+fi
 # macOS tar adds AppleDouble ._ members and com.apple.provenance xattr
 # headers, which vk8s rejects ("unexpected archive members") and GNU tar
 # warns about: pack plain members only.

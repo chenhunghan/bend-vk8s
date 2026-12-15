@@ -1565,6 +1565,21 @@ straddling the new 1,024-page threshold. The updated guest had only
 establish average CPU savings or memory behavior after a pod burst.
 See [M4](footprint-decisions.md#m4-idle-memory-compaction-srcguestplanbend-plancompact_turn).
 
+## CoreDNS layer packaging experiment on ARM64
+
+The published guest used 18,759,680 bytes for the final CoreDNS 1.14.2
+SquashFS layer. Packing the same Docker Hub blob at build time with
+XZ, 1 MiB blocks and the ARM64 branch filter produced 11,636,736 bytes.
+That saves 6.79 MiB (38.0%) on this layer. Both images produced the
+same SHA-256 from `unsquashfs -no-progress -pf /dev/stdout`, including
+the root, executable, timestamps, ownership and file capability.
+The host can publish this image directly into the layer store when
+the release pins it. Existing cache entries stay in place until eviction.
+
+This is an isolated file comparison. The production figures above still
+use the published release. Startup time, guest CPU and memory effects
+need a full run with the new release.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run

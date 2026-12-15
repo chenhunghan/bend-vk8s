@@ -126,6 +126,13 @@ empty=out/build/empty-bin; rm -rf "$empty"; mkdir -p "$empty"
 scripts/guest/pack.sh "$k" "$deb" "out/build/vk8s-guest$sfx" "$bb" \
   out/build/cacert.pem "$empty" "$out/vk8s.cpio" "$out/base-$K8S.img"
 scripts/guest/mksets.sh "$a" "$out/sets-$K8S" "$K8S"
+# Optional layer cache entry, never attached as a role disk.
+dns="$a/images/docker.io_coredns_coredns_1.14.2.tar"
+rm -f "$out/sets-$K8S/dns-layer.img"
+if [ "$arch:$K8S:$VK8S_ROLE_COMPRESSION" = arm64:v1.36.6:xz-1m ] &&
+   guest_can_use_xz "$k"; then
+  scripts/guest/dns-layer.sh "$dns" "$out/sets-$K8S/dns-layer.img"
+fi
 ls -la "$out" "$out/sets-$K8S"
 # Refresh a cached build template when its format changes. Existing
 # clusters have their own clones and keep their original filesystems.
@@ -143,7 +150,7 @@ clone() { cp -c "$1" "$2" 2>/dev/null || cp --reflink=auto --sparse=always "$1" 
 # unlink before copying: a running VM keeps the old files it has open
 for f in Image vk8s.cpio data.img; do rm -f "$dst/$f"; clone "$out/$f" "$dst/$f"; done
 rm -f "$dst/base.img"; clone "$out/base-$K8S.img" "$dst/base.img"
-for s in $(awk '!/^#/ && NF { print $1 }' scripts/guest/sets.txt); do
+for s in $(awk '!/^#/ && NF { print $1 }' scripts/guest/sets.txt) dns-layer; do
   rm -f "$dst/$s.img"
   if [ -f "$out/sets-$K8S/$s.img" ]; then clone "$out/sets-$K8S/$s.img" "$dst/$s.img"; fi
 done

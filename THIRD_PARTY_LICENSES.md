@@ -62,7 +62,7 @@ points and adds dispatch by executable name.
 On ARM64 v1.36.6, vk8s [modifies kube-router's command](docs/ref/kube-multicall.md#networkpolicy-controller-on-arm64)
 in `pkg/cmd/kube-router.go` to run only its NetworkPolicy controller.
 
-## Container images (the `images` set, when an asset build has it)
+## Container images and prebuilt layers
 
 | Image | License | Source |
 |---|---|---|
@@ -71,9 +71,10 @@ in `pkg/cmd/kube-router.go` to run only its NetworkPolicy controller.
 | docker.io/coredns/coredns:1.14.2 | Apache-2.0 | https://github.com/coredns/coredns |
 | registry.k8s.io/kube-proxy:v1.36.6 | Apache-2.0 | https://github.com/kubernetes/kubernetes |
 
-Each image also holds its own base layers with their licenses. A
-release without the `images` set holds none of these: the nodes pull
-them from their registries.
+The optional `images` set includes each image's base layers and their
+licenses. The ARM64 `dns-layer.img` asset contains only the unmodified
+CoreDNS 1.14.2 executable layer from the image above. Nodes pull any
+missing layers from their registries.
 
 ## Debian 13 (trixie) packages in the guest root (`base.img`)
 
