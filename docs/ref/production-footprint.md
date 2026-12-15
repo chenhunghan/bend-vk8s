@@ -1646,6 +1646,34 @@ pod and a local archive mirror. The safety guard stopped each test
 when another VM started. Neither reached the ten-minute trim, so these
 observations cover startup only and do not enter the production table.
 
+## Startup trim on a staged ARM64 guest
+
+At `59a2122` the guest schedules one extra trim at supervisor tick 95,
+between memory reclaim passes. The periodic schedule still starts at
+tick 600. On macOS ARM64 we used a fresh isolated home, the local
+`v1.36.6-040948d0` archives and a signed host with SHA-256
+`978149f4efeedef9f420b32ba5c48dc9025b3d75fc62530465dec4368063df8e`.
+The kernel, initramfs, node, control-plane and DNS images matched the
+previous staged guest byte for byte.
+
+We sampled allocated KiB with `du -sk` every five seconds until the
+guest logged a successful journal checkpoint and discard. These two
+samples bracket the pass in the same boot. The home includes the data
+disk and excludes the 4,832 KiB executable.
+
+| Sample | Data disk, KiB | Home, KiB | Home plus executable, MiB |
+| --- | ---: | ---: | ---: |
+| Last sample before trim | 13,312 | 89,584 | 92.20 |
+| First sample after trim | 7,188 | 83,464 | 86.23 |
+
+The node, CoreDNS and kube-proxy reached readiness. We ran
+`kubectl explain pod.spec` and created a ConfigMap before trim, then
+verified its UID and value, patched it and read the change back.
+Both system pods had zero restarts and the API returned ready.
+The mirror had no duplicate DNS blob. Two earlier attempts stopped
+when another VM started. This startup check excludes subsequent journal
+growth and uses unpublished assets, so it is outside the production table.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run
