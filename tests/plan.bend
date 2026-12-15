@@ -378,3 +378,17 @@ def main() -> IO(Unit):
         "--feature-gates|ClusterTrustBundle=true"))
     T.check("no API flags on the scheduler",
       String.eq(String.join(P.Plan.daemon_args("kube-scheduler", ["--leader-elect=false"]), "|"), "--leader-elect=false"))
+    T.check("few small blocks leave reportable memory alone",
+      Bool.not(P.Plan.compact.fragmented("Node 0, zone      DMA     50     6    3  2 0 1 4 0 2 6 73 \n", "2\n")))
+    T.check("one page below the compaction threshold",
+      Bool.not(P.Plan.compact.fragmented("Node 0, zone DMA 1 511 10000\n", "2")))
+    T.check("compaction counts both pages in each order-one block across zones",
+      P.Plan.compact.fragmented("Node 0, zone DMA 2 10 0\nNode 1, zone Normal 2 500 0\n", "2"))
+    T.check("different reporting order retains idle compaction",
+      P.Plan.compact.fragmented("Node 0, zone DMA 0 0 0\n", "9"))
+    T.check("missing or malformed buddy counts retain idle compaction",
+      P.Plan.compact.fragmented("", "2")
+        && P.Plan.compact.fragmented("Node 0, zone DMA 1 0 0\nNode 0, zone Normal ? 0 0\n", "2")
+        && P.Plan.compact.fragmented("Node 0, zone DMA 0 0 0", "2"))
+    T.check("huge order-one counts cannot wrap below the threshold",
+      P.Plan.compact.fragmented("Node 0, zone DMA 0 2147483648 0\n", "2"))

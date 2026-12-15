@@ -138,7 +138,7 @@ The laws are `plan.reclaim_turn.*`, `plan.reclaim_step`, `plan.gauge*`,
 `plan.idle_between.*`, `plan.refaults*` and `plan.file_kib*`
 (laws/plan.bend, under `# Proposed: PID 1's chores, v2`).
 
-## M4. Idle memory compaction (src/guest/plan.bend Plan.idle_compact)
+## M4. Idle memory compaction (src/guest/plan.bend Plan.compact_turn)
 
 bend-vmm (0xe9825c44) returns a ballooned or reported range to macOS only
 in whole 64 KiB blocks, i.e. when all 16 guest pages of a block are free.
@@ -158,6 +158,18 @@ It is due at tick 300 of every 600 (`Plan.compact_due`), off fstrim's
 and reclaim's ticks. The window starts at boot (`Plan.mem_init`), so the
 first compaction can come 5 min after boot; the script took its first
 baseline at 10 min and compacted at 20 min at the earliest.
+
+v3 (2026-12-15). The current guest reports free blocks at order 2,
+four 4 KiB pages per block. After an idle window, PID 1 checks the
+running kernel's reporting order and reads `/proc/buddyinfo`. It adds
+the number of order-0 blocks and twice the number of order-1 blocks
+across all zones. Below 1,024 pages (4 MiB on the stock kernel), it
+skips the write to `compact_memory` and starts the next CPU window.
+The floor is a heuristic for avoiding work on an already quiet node.
+Buddy counts exclude pages held by the balloon and per-CPU free lists,
+so they cannot predict the total host memory a pass could release.
+The previous idle policy still applies at the floor or above, at other
+reporting orders, or when the read fails or the counts are incomplete.
 
 ## M5. The guest kernel with 16 KiB pages (2026-11-15, opt-in)
 

@@ -2541,6 +2541,40 @@ def Plan.compact.act(idle: Bool) -> Chore:
 def Plan.compact_turn(prev: Gauge, now: Gauge) -> Chore:
   Plan.compact.act(Plan.idle_between(prev, now))
 
+# The balloon can report a buddy block at order 2 or above. Count
+# pages in the two smaller orders across zones, saturating before
+# arithmetic. The floor is 4 MiB on the stock 4 KiB kernel.
+# Missing or malformed counters retain the existing pass.
+def Plan.compact.floor() -> U32:
+  1024
+
+def Plan.compact.pages(a: Maybe<&2, U32>, b: Maybe<&2, U32>, rest: U32) -> U32:
+  match a b:
+    case Some{x} Some{y}:
+      +cap = Plan.compact.floor()
+      U32.min(cap, U32.add(rest, U32.add(U32.min(cap, x), U32.mul(2, U32.min(cap, y)))))
+    case _ _:
+      Plan.compact.floor()
+
+def Plan.compact.zone(+ws: List<&2, String>, rest: U32) -> U32:
+  valid = String.eq(Plan.nth(ws, 0n), "Node") && String.eq(Plan.nth(ws, 2n), "zone")
+  a b = U32.read(Plan.nth(ws, 4n)) U32.read(Plan.nth(ws, 5n))
+  Bool.pick(U32, valid && Bool.not(String.is_empty(Plan.nth(ws, 6n))), Plan.compact.pages(a, b, rest), Plan.compact.floor())
+
+def Plan.compact.zones(lines: List<&2, String>) -> U32:
+  match lines:
+    case Nil{}:
+      0
+    case Con{line, more}:
+      Plan.compact.zone(Plan.words(line), Plan.compact.zones(more))
+
+def Plan.compact.fragmented(+buddy: String, order: String) -> Bool:
+  Bool.not(String.eq(String.trim(order), "2"))
+    || U32.is_ge(U32.from_nat(String.length(buddy)), 4096)
+    || Bool.not(String.ends_with(buddy, "\n"))
+    || String.is_empty(String.trim(buddy))
+    || U32.is_ge(Plan.compact.zones(String.lines(String.trim(buddy))), Plan.compact.floor())
+
 # PID 1's memory chore state: the reclaim guard and the compaction
 # window's start. The compaction window starts at boot (stat: /proc/stat
 # then), so the first compaction has a full window at its first run.

@@ -1488,6 +1488,35 @@ measured only installation. The d10cfd2 run above includes this change.
 Run `python3 tests/asset_compression.py` for offline checks with synthetic
 archives, including failed compression and mismatched output.
 
+## Idle compaction diagnostic, 2026-12-15
+
+These runs included a hostPID observer pod and are excluded from the
+production table. Every three seconds it read guest uptime, PID 1's
+user and system ticks, buddy counts and `pgmigrate_success`. On the
+published v1.36.6-0c159773 guest at 307.60 seconds, only 62 free pages
+(248 KiB) were in blocks smaller than the reporting unit. Over the next
+six seconds PID 1 consumed 1.34 CPU seconds and Linux migrated 13,853
+pages. Summed host physical footprint was about 1,049 MiB before the
+pass and 1,058 MiB nine seconds later. Host samples were aligned to
+approximate VM startup. We saw no immediate net memory saving.
+
+We also booted two local builds sequentially with the same host, kernel,
+initramfs, Kubernetes v1.36.6 node disk and Kine control-plane disk.
+Only the guest base image changed. Both reached API, node, CoreDNS and
+kube-proxy readiness. The table covers the first idle compaction window.
+
+| Guest policy | Guest uptime (s) | PID 1 CPU (s) | Pages migrated |
+| --- | ---: | ---: | ---: |
+| Previous | 299.46–323.50 | 1.40 | 16,022 |
+| Check fragmentation | 299.79–323.81 | 0.01 | 0 |
+
+Fragmentation differed between boots. The previous guest went from
+1,074 small-block pages at 311.48 seconds to 1,012 at 314.49 seconds,
+straddling the new 1,024-page threshold. The updated guest had only
+37–39 such pages throughout the window. One pass per build cannot
+establish average CPU savings or memory behavior after a pod burst.
+See [M4](footprint-decisions.md#m4-idle-memory-compaction-srcguestplanbend-plancompact_turn).
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run

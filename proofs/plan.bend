@@ -758,3 +758,12 @@ def L.plan.reclaim.measure_after_backoff():
 
 def L.plan.stat_value.first_malformed():
   {==}
+
+def L.plan.compact.reportable():
+  {==}
+
+def L.plan.compact.fragmented():
+  {==}
+
+def L.plan.compact.missing():
+  {==}

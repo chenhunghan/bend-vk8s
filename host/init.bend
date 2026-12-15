@@ -1113,17 +1113,29 @@ def Init.mem.reclaim(due: Bool, +m: P.Mem, +chan: Chan(P.Chore)) -> IO(P.Mem):
     case False{}:
       IO.pure(P.Mem, m)
 
+# Only an idle window can reach this probe. Keep the CPU baseline
+# moving even when too few pages could benefit from compaction.
+def Init.mem.compact.issue(c: P.Chore, +chan: Chan(P.Chore)) -> IO(Unit):
+  match c:
+    case P.Poke{path, text}:
+      do IO<Unit>:
+        order : String <- Init.read.limit("/sys/module/page_reporting/parameters/page_reporting_order", 32)
+        buddy : String <- Init.read.limit("/proc/buddyinfo", 4096)
+        Init.chore(Bool.pick(P.Chore, P.Plan.compact.fragmented(buddy, order), P.Poke{path, text}, P.Rest{}), chan)
+    case _:
+      IO.pure(Unit, Unit{})
+
 def Init.mem.compact.go(m: P.Mem, +chan: Chan(P.Chore)) -> IO(P.Mem):
   match m:
     case P.Mem{g, c}:
       do IO<P.Mem>:
         stat : String <- Init.mem.cpu()
         +now : P.Gauge = P.Plan.gauge(stat)
-        Init.chore(P.Plan.compact_turn(c, now), chan)
+        Init.mem.compact.issue(P.Plan.compact_turn(c, now), chan)
         return P.Mem{g, now}
 
 # Every 10 min (P.Plan.compact_due), memory is compacted when the node was
-# idle since the last run (or since boot).
+# idle since the last run (or since boot) and free pages are fragmented.
 def Init.mem.compact(due: Bool, +m: P.Mem, +chan: Chan(P.Chore)) -> IO(P.Mem):
   match due:
     case True{}:

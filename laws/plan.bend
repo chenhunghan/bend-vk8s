@@ -1482,3 +1482,14 @@ law plan.reclaim.measure_after_backoff:
     == P.MeasureCache{P.Guard{P.Gauge{True{}, 4000, 3800}, True{}, 9100, 0, False{}}} : P.Reclaim}
 law plan.stat_value.first_malformed:
   {P.Plan.stat_value("unrelated 7\nkey bad\nkey 123\n", "key") == None{} : Maybe<&2, U32>}
+
+# Proposed: avoid moving pages when almost all free buddy blocks can
+# already be reported. Keep the original pass when evidence is missing.
+law plan.compact.reportable:
+  {P.Plan.compact.fragmented("Node 0, zone DMA 50 6 3 2 0 1 4 0 2 6 73\n", "2\n") == False{} : Bool}
+
+law plan.compact.fragmented:
+  {P.Plan.compact.fragmented("Node 0, zone DMA 0 512 0\n", "2\n") == True{} : Bool}
+
+law plan.compact.missing:
+  {P.Plan.compact.fragmented("", "2\n") == True{} : Bool}
