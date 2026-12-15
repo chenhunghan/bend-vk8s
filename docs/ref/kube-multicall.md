@@ -51,6 +51,48 @@ The files above exclude the guest root, kernel, host, shared layers
 and cluster state. See the [later ARM64 boot check](#openapi-route-callback-lifetime-on-arm64)
 for the seven-command build.
 
+## Inlining in the shared ARM64 executable
+
+The v1.36.6 builder passes `-gcflags=k8s.io/...=-l` to Go 1.26.10
+when linking all seven commands. This disables inlining inside packages
+whose import paths match `k8s.io/...`. It keeps the standard library,
+Go runtime and separate role builds on their original compiler settings.
+The build still includes the runtime's function and source locations.
+Both supported Zig versions produced the same file sizes, with a
+separate SHA-256 pin for each toolchain.
+
+| Linux ARM64 | Original | Reduced inlining |
+| --- | ---: | ---: |
+| Executable, bytes | 149,815,561 | 136,118,537 |
+| Node disk with Zig 0.17.1, KiB | 44,516 | 42,244 |
+
+We changed only the executable on the node disk and used the same
+1 MiB XZ blocks. The executable shrank by 9.1% and the disk by 5.1%.
+The other role disks were unchanged.
+
+We ran one complete comparison on macOS ARM64 using locally staged
+guests, Zig 0.17.1 and a hostPID observer. Two earlier control attempts
+stopped at host resource guards and are excluded. Both complete boots
+passed node, API, CoreDNS and kube-proxy readiness, DNS lookup, OpenAPI
+v2 and v3 fetches and `kubectl explain pod.spec`. Each ran three batches
+in separate namespaces. Each batch verified watch replay for a create,
+update and delete, created 300 ConfigMaps with 1 KiB values using two
+clients, then ran two rounds of 24 lists at resource version zero,
+24 ordinary lists and 60 individual GETs.
+
+| Diagnostic | Original | Reduced inlining |
+| --- | ---: | ---: |
+| CPU seconds during all three batches | 10.77 | 10.62 |
+| Elapsed seconds during all three batches | 22.89 | 22.82 |
+| Ordinary list, median of six round medians in ms | 31.27 | 29.08 |
+| Individual GET, median of six round medians in ms | 0.725 | 0.830 |
+| Physical MiB just before the workload | 700.3 | 700.7 |
+
+We sampled summed host process CPU time and physical footprint about
+twice per second. The timing differences and the small increase in
+physical footprint come from one pair. Only the disk reduction is
+established. These builds are outside the production benchmark.
+
 ## kubectl help initialization in ARM64 guests
 
 Go runs kubectl's package initializers in every command linked with it.

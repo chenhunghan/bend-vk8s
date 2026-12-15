@@ -27,3 +27,10 @@ def main() -> IO(Unit):
     verify("combined controller protocol and kubectl", String.contains(both, "--vk8s-paired-v1") && String.contains(both, "case \"kubectl\": entry3.Main()"))
     +build : String = String.join(M.Multi.build([], ".", "combined", True{}, True{}), " ")
     verify("combined build keeps kubectl and node linker", String.contains(build, "-linkmode=internal") && Bool.not(String.contains(build, "-overlay")))
+    verify("combined build limits the compiler flag to Kubernetes packages",
+      String.contains(build, " -gcflags=k8s.io/...=-l -o combined "))
+    +worker_build : String = String.join(M.Multi.build([], ".", "worker", True{}, False{}), " ")
+    verify("independent worker keeps its CLI overlay and compiler defaults",
+      String.contains(worker_build, "-overlay=") && Bool.not(String.contains(worker_build, "-gcflags")))
+    verify("independent control plane keeps compiler defaults",
+      Bool.not(String.contains(String.join(M.Multi.build([], ".", "control", False{}, False{}), " "), "-gcflags")))

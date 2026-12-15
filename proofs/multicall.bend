@@ -43,3 +43,6 @@ def L.multicall.control_only(zig):
 
 def L.multicall.shared_unknown():
   {==}
+
+def L.multicall.independent_flags(node):
+  {==}

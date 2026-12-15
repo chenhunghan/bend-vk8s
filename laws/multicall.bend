@@ -51,3 +51,8 @@ law multicall.control_only:
 
 law multicall.shared_unknown:
   {M.Multi.shared_hash(True{}, True{}, "unknown") == "" : String}
+
+# Proposed: independent builds keep the compiler options of their pins.
+law multicall.independent_flags:
+  for +node: Bool
+  {M.Multi.role_flags(node, False{}) == M.Multi.overlay_flags(node) : +List<String>}

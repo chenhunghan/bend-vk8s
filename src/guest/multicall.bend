@@ -335,9 +335,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "049f0323dc114210a55f30163bff3e6d53bde0706a27ccd56a45c4aa7ceb98ff",
+        "b99f2a2d2e92fe67b72513b1e8bcebf5b136fed75fb7bda8d9f399d108371563",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "8079f4aec6970ef7a436c5248f02cfd6541a9bf7e171e5437037aa98638f2d7c", ""))
+          "df7cf484cbecd3efbba2c493a0f9fa2450c080e94f979e0fffb6414f03938295", ""))
     case _ _:
       ""
 
@@ -493,11 +493,21 @@ def Multi.node_overlay() -> String:
 def Multi.overlay_flags(node: Bool) -> +List<String>:
   Bool.pick(+List<String>, node, ["-overlay=cmd/vk8s-multicall/node.json"], [])
 
+# The shared binary carries all seven commands. Keep one copy of each
+# Kubernetes helper instead of inlining it into callers. Leave the Go
+# runtime, standard library and independent role builds alone.
+def Multi.role_flags(node: Bool, shared: Bool) -> +List<String>:
+  match shared:
+    case True{}:
+      ["-gcflags=k8s.io/...=-l"]
+    case False{}:
+      Multi.overlay_flags(node)
+
 def Multi.build(env: +List<String>, src: String, exe: String, +node: Bool, shared: Bool) -> +List<String>:
   args : +List<String> = ["go", "-C", src, "build", "-p", "1", "-mod=vendor", "-buildvcs=false", "-trimpath",
     "-tags=selinux,notest,grpcnotrace", "-ldflags=" ++ Multi.ldflags(node)]
   List.append(&2, String, env, List.append(&2, String, args,
-    List.append(&2, String, Multi.overlay_flags(node && Bool.not(shared)), ["-o", exe, "./cmd/vk8s-multicall"])))
+    List.append(&2, String, Multi.role_flags(node, shared), ["-o", exe, "./cmd/vk8s-multicall"])))
 
 def Multi.cache(cache: String, arch: String, expected: String) -> String:
   cache ++ "/kube-" ++ Multi.version() ++ "-" ++ arch ++ "-" ++ expected
