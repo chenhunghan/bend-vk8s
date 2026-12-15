@@ -51,9 +51,53 @@ The files above exclude the guest root, kernel, host, shared layers
 and cluster state. See the [later ARM64 boot check](#openapi-route-callback-lifetime-on-arm64)
 for the seven-command build.
 
-## Inlining in the shared ARM64 executable
+## Inlining in the two shared ARM64 executables
 
-The v1.36.6 builder passes `-gcflags=k8s.io/...=-l` to Go 1.26.10
+The v1.36.6 builder passes `-gcflags=all=-l -gcflags=std=` in that
+order for the eight-command Kubernetes executable and the containerd
+and ctr pair. Go 1.26.10 uses the last matching flag for each package.
+The first flag disables inlining and the second restores compiler
+defaults for the standard library, including the runtime. The separate
+worker, control plane and shim keep their previous settings. All
+containerd plugins remain available.
+
+| Linux ARM64 | 94c4d84 | Revised |
+| --- | ---: | ---: |
+| Kubernetes executable, bytes | 136,904,969 | 132,776,201 |
+| Containerd executable, bytes | 46,793,006 | 43,516,206 |
+| Node image, KiB | 36,800 | 34,612 |
+
+Both Zig versions produced the listed executable sizes. The disk
+comparison used Zig 0.17.1 and changed just these two files in the
+same tree with 1 MiB XZ blocks. The 2,188 KiB saving applies to this
+node image. The published guest and production measurements are
+unchanged.
+
+Two local boots on macOS ARM64 used the same staged assets except for
+the node image. We ran the revised build first. Each guest passed
+readiness, DNS, OpenAPI v2, `kubectl explain pod.spec`, watch replay
+and 300 ConfigMap creates. Both mounted a ConfigMap, Secret, hostPath
+and emptyDir in two successive pods. The sorted `ctr plugins ls`
+outputs matched, including healthy CRI, Bend and overlayfs entries.
+
+| Local diagnostic | 94c4d84 | Revised |
+| --- | ---: | ---: |
+| Host VMM CPU seconds over 120 seconds | 3.43 | 3.87 |
+| Kine user and system ticks | 10 | 43 |
+| Median list time in two batches of 24, ms | 27.82, 29.70 | 30.91, 28.64 |
+| Elapsed time for 300 creates, seconds | 0.801 | 0.531 |
+
+The observer pod sampled from guest uptime 123 seconds on the previous
+build and 115 seconds on the revised one. CPU rose in this pair. Kine
+used the same executable in both guests. A second comparison starting
+at 130 seconds of uptime stopped during the revised run when host
+memory fell below the test reserve. The partial pair is excluded.
+Repeat the CPU comparison before release. Only the disk saving has
+been established.
+
+## Earlier seven-command ARM64 build
+
+The earlier v1.36.6 builder passed `-gcflags=k8s.io/...=-l` to Go 1.26.10
 when linking all seven commands. This disables inlining inside packages
 whose import paths match `k8s.io/...`. It keeps the standard library,
 Go runtime and separate role builds on their original compiler settings.

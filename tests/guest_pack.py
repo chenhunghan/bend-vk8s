@@ -180,8 +180,8 @@ def check_multicall(work):
         "LINUX_ARM64": "5ddf7438152813525d4c8388f6e988a7255819f5987fb47b5b22eff10cb7647b",
         "NODE_COMMANDS": ("kubelet", "kubeadm"),
         "SHARED_LINUX_ARM64": {
-            "0.14.1": "fc05fc1fec327104f50605603f06f8d6dc7b0c238d1c10a8d41be936e4d74a34",
-            "0.17.1": "eebf785b48a07164fbf34f3181fb0e54add076e25e42483105ef52b53b340307",
+            "0.14.1": "6d57d486c1866e96986cd9bc15556443b48a542b8120255e9d8265e9bf78b836",
+            "0.17.1": "5b120e2c38a17d7558db748aec37762bdd79d112a1d258444030b1796d8e27cb",
         },
         "NODE_LINUX_ARM64": {
             "0.14.1": "a4c9265083435737891d140139e8f0a891f3672a5eab7144e4bdc143a4ee1af4",
@@ -359,8 +359,8 @@ echo "$digest  $3"
 """)
     sha.chmod(0o755)
     for version, digest in [
-        ("0.14.1", "dc0063b5ad37f4627ada6a4e7757c835a60a911d1689013107999152b61a2602"),
-        ("0.17.1", "4b6166b1824ba9c605fc79ceae0033054f4f45969caec036b5061091f9337003"),
+        ("0.14.1", "9dc8a9d0f9e5fd7bbc905a6f9b9c5dc90c8f1b626494381dc61c8e973b164c35"),
+        ("0.17.1", "21bad93bc1ffcc9af2838577c3729bcdb96fef865818c9f566eedaae73e08eb2"),
     ]:
         zig.write_text(f"#!/bin/sh\necho {version}\n")
         bad = cache / f"containerd-arm64-{digest}"

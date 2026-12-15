@@ -354,9 +354,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "fc05fc1fec327104f50605603f06f8d6dc7b0c238d1c10a8d41be936e4d74a34",
+        "6d57d486c1866e96986cd9bc15556443b48a542b8120255e9d8265e9bf78b836",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "eebf785b48a07164fbf34f3181fb0e54add076e25e42483105ef52b53b340307", ""))
+          "5b120e2c38a17d7558db748aec37762bdd79d112a1d258444030b1796d8e27cb", ""))
     case _ _:
       ""
 
@@ -515,13 +515,16 @@ def Multi.node_overlay() -> String:
 def Multi.overlay_flags(node: Bool) -> +List<String>:
   Bool.pick(+List<String>, node, ["-overlay=cmd/vk8s-multicall/node.json"], [])
 
-# The shared binary carries all eight commands. Keep one copy of each
-# Kubernetes helper instead of inlining it into callers. Leave the Go
-# runtime, standard library and independent role builds alone.
+# For shared commands, avoid inlining across the application and its
+# dependencies. Go uses the last matching flag, so the standard library
+# (including the runtime) keeps the compiler's normal optimizations.
+def Multi.compact_flags() -> +List<String>:
+  ["-gcflags=all=-l", "-gcflags=std="]
+
 def Multi.role_flags(node: Bool, shared: Bool) -> +List<String>:
   match shared:
     case True{}:
-      ["-gcflags=k8s.io/...=-l"]
+      Multi.compact_flags()
     case False{}:
       Multi.overlay_flags(node)
 

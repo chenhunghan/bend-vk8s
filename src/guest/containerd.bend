@@ -18,9 +18,9 @@ def Containerd.source_hash() -> String:
 
 def Containerd.output(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
-    "dc0063b5ad37f4627ada6a4e7757c835a60a911d1689013107999152b61a2602",
+    "9dc8a9d0f9e5fd7bbc905a6f9b9c5dc90c8f1b626494381dc61c8e973b164c35",
     Bool.pick(String, String.eq(zig, "0.17.1"),
-      "4b6166b1824ba9c605fc79ceae0033054f4f45969caec036b5061091f9337003", ""))
+      "21bad93bc1ffcc9af2838577c3729bcdb96fef865818c9f566eedaae73e08eb2", ""))
 
 def Containerd.module() -> String:
   "github.com/containerd/containerd/v2"
@@ -32,9 +32,10 @@ def Containerd.build(env: +List<String>, src: String, exe: String) -> +List<Stri
   +x = " -X " ++ Containerd.module() ++ "/version."
   flags = "-ldflags=-s -w -bindnow -linkmode=internal" ++ x ++ "Version=v2.2.3"
     ++ x ++ "Revision=" ++ Containerd.commit() ++ x ++ "Package=" ++ Containerd.module()
-  List.append(&2, String, M.Multi.tool_env(env, "arm64", True{}),
-    ["go", "-C", src, "build", "-p", "1", "-buildmode=pie", "-tags=urfave_cli_no_docs",
-     "-buildvcs=false", "-mod=vendor", "-trimpath", flags, "-o", exe, "."])
+  args : +List<String> = ["go", "-C", src, "build", "-p", "1", "-buildmode=pie", "-tags=urfave_cli_no_docs"]
+  List.append(&2, String, M.Multi.tool_env(env, "arm64", True{}), List.append(&2, String, args,
+    List.append(&2, String, M.Multi.compact_flags(),
+      ["-buildvcs=false", "-mod=vendor", "-trimpath", flags, "-o", exe, "."])))
 
 # Both upstream packages install a process-wide cli.VersionPrinter.
 # Defer setup until the selected command constructs its app.

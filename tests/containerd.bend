@@ -17,6 +17,9 @@ def main() -> IO(Unit):
     verify("client entry", String.contains(launcher, "case \"ctr\": entry1.Main()"))
     verify("unknown command", String.contains(launcher, "default: os.Exit(64)"))
     verify("no shim", Bool.not(String.contains(launcher, "shim")))
+    verify("paired build keeps plugins and standard library inlining", String.contains(
+      String.join(D.Containerd.build([], ".", "paired"), " "),
+      "-buildmode=pie -tags=urfave_cli_no_docs -gcflags=all=-l -gcflags=std= -buildvcs=false"))
     verify("only selected command initializes CLI", String.eq(
       D.Containerd.cli("func init() {\n}\nfunc New() {\n\tapp := cli.NewApp()\n}\n"),
       "func setupCLI() {\n}\nfunc New() {\n\tsetupCLI()\n\tapp := cli.NewApp()\n}\n"))
