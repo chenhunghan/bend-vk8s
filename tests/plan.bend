@@ -292,6 +292,9 @@ def main() -> IO(Unit):
       String.ends_with(P.Plan.kubelet_config("cluster.local"), "staticPodPath: /etc/kubernetes/manifests\nimageMaximumGCAge: 1h\n"))
     T.check("workers' kubelet-config (kubeadm upload-config) removes images unused for 1h",
       String.ends_with(P.Plan.kubeadm_config(P.Plan.default_cfg("demo", 6443, False{})), "kind: KubeletConfiguration\ncgroupDriver: cgroupfs\nfailSwapOn: false\nresolvConf: /etc/resolv.conf\nimageMaximumGCAge: 1h\n"))
+    T.check("extra startup trim runs once between reclaim passes",
+      P.Plan.fstrim_due(95) && Bool.not(P.Plan.fstrim_due(94) || P.Plan.fstrim_due(96)
+        || P.Plan.fstrim_due(190) || P.Plan.fstrim_due(695)))
     T.check("fstrim runs every 10 min of 1 s ticks",
       Bool.and(Bool.and(P.Plan.fstrim_due(600), P.Plan.fstrim_due(1800)), Bool.not(Bool.or(P.Plan.fstrim_due(1), P.Plan.fstrim_due(601)))))
     T.check("every VM mounts its data disk where fstrim trims it",

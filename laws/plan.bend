@@ -1493,3 +1493,10 @@ law plan.compact.fragmented:
 
 law plan.compact.missing:
   {P.Plan.compact.fragmented("", "2\n") == True{} : Bool}
+
+# Proposed: give back boot writes once, preserving the periodic schedule.
+law plan.fstrim_due.startup:
+  {P.Plan.fstrim_due(95) == True{} : Bool}
+
+law plan.fstrim_due.once:
+  {P.Plan.fstrim_due(190) == False{} : Bool}

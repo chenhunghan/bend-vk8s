@@ -2142,8 +2142,10 @@ def Plan.fstrim() -> Step:
 def Plan.fstrim_every_ticks() -> U32:
   600
 
+# Give back startup writes and the ext4 journal once before the first
+# ten-minute pass. Offset from the 30 s reclaim and 60 s log trim.
 def Plan.fstrim_due(+tick: U32) -> Bool:
-  U32.is_eq((tick % Plan.fstrim_every_ticks() : U32), 0)
+  U32.is_eq(tick, 95) || U32.is_eq((tick % Plan.fstrim_every_ticks() : U32), 0)
 # --- Memory give-back (GOAL section 7; docs/ref/footprint-decisions.md M2).
 # bend-vmm's virtio-balloon returns the pages the guest reports free
 # (virtio_balloon is in the modules list), but the page cache counts as in

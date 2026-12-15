@@ -203,6 +203,12 @@ def L.plan.fstrim_due.between():
 def L.plan.fstrim_due.first_tick():
   {==}
 
+def L.plan.fstrim_due.startup():
+  {==}
+
+def L.plan.fstrim_due.once():
+  {==}
+
 def L.plan.disks.no_online_discard():
   {==}
 
