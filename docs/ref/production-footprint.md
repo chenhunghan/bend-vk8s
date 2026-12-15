@@ -1691,6 +1691,73 @@ The mirror had no duplicate DNS blob. Two earlier attempts stopped
 when another VM started. This startup check excludes subsequent journal
 growth and uses unpublished assets, so it is outside the production table.
 
+## ARM64 guest memory breakdown, 2026-12-16
+
+We booted the locally staged `v1.36.6-2f986adf` twice on macOS with
+isolated homes and ports. The signed host had SHA-256
+`2136cf8dd820a9b0a59124338699e8aaeabc54edf60561d988ca9344bcee56ab`.
+The local mirror supplied unpublished assets from before the OpenAPI
+cache change at `25c3830`. These diagnostics are outside the production
+comparison. Both boots used `vk8s create one` with automatic sleep.
+
+Two minutes after system rollout, before starting the observer, the
+four host processes together occupied 626.22 and 639.85 MiB physical
+memory. After the first journal checkpoint the home and executable
+occupied 83.58 and 83.56 MiB of allocated disk. Each sample came from
+the nearest host process measurement within one second of the disk
+check. The short interval includes startup cleanup.
+
+We then ran a disposable hostPID pod and mapped the shared executable
+read-only with PROT_NONE. We counted resident 4 KiB pages with mincore
+and matched their offsets to the ELF sections of the same Linux build.
+Section boundaries can share a page. The total counts each page once.
+
+| Guest pages, MiB | File size | Resident A | Resident B |
+| --- | ---: | ---: | ---: |
+| Machine code | 51.36 | 41.61 | 41.73 |
+| Read-only data | 22.22 | 19.80 | 19.84 |
+| Go runtime tables | 51.42 | 30.50 | 31.18 |
+| Of which function names | 19.03 | 6.42 | 6.59 |
+| Entire shared executable | 126.63 | 92.51 | 93.64 |
+
+The first harness stopped after collecting the page vector because it
+compared the padded output of `wc -c` as text. After a numeric check
+the second run also read guest memory counters, removed the observer
+and passed readiness, `kubectl explain pod.spec` and ConfigMap creation
+and readback. CoreDNS and kube-proxy reported zero restarts.
+
+With the observer running, Linux reported 258,024 KiB anonymous,
+218,404 KiB cached and 28,584 KiB slab memory. The largest anonymous
+shares from `smaps_rollup` were the API server (81,116 KiB), controller
+manager and scheduler together (46,492 KiB), kubelet (25,632 KiB)
+and containerd (23,736 KiB). Anonymous memory alone came within
+12 MiB of the 263.7 MiB host target. File caching improvements alone
+cannot close the gap at these process sizes.
+
+For comparison we decoded all 127 XZ blocks of the shared executable
+in the newer `25c3830` node image and checked them against the Linux
+ARM64 build byte for byte. They occupied 20,725,912 bytes. Blocks
+entirely within the function name table occupied 1,005,156 bytes,
+or 1,210,124 bytes including both boundary blocks. The corresponding
+range for the whole Go runtime table section was 7,635,504 to
+8,225,840 bytes. Removing names would have limited disk benefit
+and would make stack traces harder to interpret.
+
+### Longer staged boot
+
+In a third boot we collected one host sample per minute without
+starting the observer. After the two-minute settle the same four PIDs
+accumulated 13.98 CPU seconds over 481 seconds (2.91% of one core).
+The VMM accounted for 13.97 seconds. Physical memory ranged from
+614.91 to 631.67 MiB at the sample points. The home plus executable
+grew from 83.55 to 84.10 MiB, then fell to 83.49 MiB after the
+second successful journal checkpoint. At that pass FITRIM reported
+zero bytes trimmed and the writable disk fell from 7,796 to 7,176 KiB.
+
+The safety monitor stopped the run when another VM started. It
+confirmed that no test processes remained. This covers eight of the
+planned ten idle minutes and cannot establish a production result.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run
