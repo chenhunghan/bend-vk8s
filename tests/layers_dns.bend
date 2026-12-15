@@ -1,4 +1,5 @@
 import Base
+import ../src/cli/assets.bend as A
 import ../src/layers/dns.bend as D
 import ../src/layers/pull.bend as P
 import ../src/layers/store.bend as Y
@@ -25,3 +26,10 @@ def main() -> IO(Unit):
     check("other blob", Bool.not(candidate(parent, diff, diff, 20041647, mt)))
     check("other length", Bool.not(candidate(parent, diff, blob, 20041646, mt)))
     check("other encoding", Bool.not(candidate(parent, diff, blob, 20041647, "application/vnd.oci.image.layer.v1.tar+zstd")))
+    check("one pinned archive", D.Dns.bundled([A.AssetFile{"dns-layer.img.tgz", "digest"}]))
+    check("unpublished layer", Bool.not(D.Dns.bundled([])))
+    check("different archive", Bool.not(D.Dns.bundled([A.AssetFile{"node.img.tgz", "digest"}])))
+    check("ambiguous archive", Bool.not(D.Dns.bundled([A.AssetFile{"dns-layer.img.tgz", "a"}, A.AssetFile{"dns-layer.img.tgz", "b"}])))
+    check("manifest requests stay eager", Bool.not(D.Dns.defer_prefetch(False{}, blob, "arm64")))
+    check("other blobs stay eager", Bool.not(D.Dns.defer_prefetch(True{}, diff, "arm64")))
+    check("other platforms stay eager", Bool.not(D.Dns.defer_prefetch(True{}, blob, "amd64")))

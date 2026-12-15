@@ -10,6 +10,7 @@ import ../../src/oci/grammar.bend as G
 import ../../src/oci/serve.bend as SV
 import ../../src/oci/upstream.bend as OU
 import ../../src/layers/pull.bend as P
+import ../../src/layers/dns.bend as DNS
 import ../../src/layers/meta.bend as M
 import ../../src/guest/plan.bend as PL
 import ../oci/blob.bend as B
@@ -1019,6 +1020,15 @@ def Mir.pre.start(p: U32 & MSt, +d: String, +b: Bool, +repo: String, +c: MCfg, +
         there : Maybe<&2, N.Size> <- Mir.size(Mir.blob_path(c, d))
         Mir.step(Mir.add_back(st, id, back), F.Get{id, d, b, Maybe.is_some(&2, N.Size, there), False{}, now}, MCtx{repo, b}, c, inbox, now)
 
+# Only MPre takes this branch. Leave the request counter and all
+# subscribers alone when an optional download is unnecessary.
+def Mir.pre.optional(skip: Bool, st: MSt, +d: String, +b: Bool, +repo: String, +c: MCfg, +inbox: Chan(MEv), +now: U32) -> IO(MSt):
+  match skip:
+    case True{}:
+      IO.pure(MSt, st)
+    case False{}:
+      Mir.pre.start(Mir.next(st), d, b, repo, c, inbox, now)
+
 # The config GET and plan attachment run in the same event. If a
 # client already started this fill, join it. A cache hit or a second
 # plan for the same config can use the normal immediate lookup.
@@ -1070,7 +1080,7 @@ def Mir.ev(ev: MEv, st: MSt, +c: MCfg, +inbox: Chan(MEv), +now: U32) -> IO(MSt):
         st2 : MSt <- Mir.pre.start(Mir.next(st), d, True{}, repo, c, inbox, now)
         Mir.pre.attach(st2, d, repo, ls, c, inbox)
     case MPre{+d, +b, +repo}:
-      Mir.pre.start(Mir.next(st), d, b, repo, c, inbox, now)
+      Mir.pre.optional(DNS.Dns.defer_prefetch(b, d, MCfg.arch(c)), st, d, b, repo, c, inbox, now)
 
 # Bound the inbox wait by the next sweep. Only active fills need the
 # one-second timeout check. Check elapsed time on arrivals too, so a busy

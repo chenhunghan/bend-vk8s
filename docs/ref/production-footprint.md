@@ -1611,6 +1611,41 @@ This is an isolated file comparison. The production figures above still
 use the published release. Startup time, guest CPU and memory effects
 need a full run with the new release.
 
+### Avoiding a duplicate download on a cold pull
+
+We booted the local ARM64 candidate `v1.36.6-79472d58` at `9673361`
+using a file mirror of its archives. The layer server published the
+11,636,736-byte CoreDNS image in 145 ms. Its expiry hint found no
+registry blob. The image cache then finished downloading the
+20,041,647-byte gzip blob and recorded a fresh last-use time. This
+left both copies on disk.
+
+The mirror now skips speculative requests for that precise blob digest
+when the ARM64 manifest includes the CoreDNS archive. A direct GET
+still fetches and caches the original bytes. This also applies when
+the layer download fails, a different codec is requested or the host
+doesn't use prepacked layers. Those paths may wait longer for the
+first GET. Published manifests without the archive keep their existing
+prefetch behavior.
+
+We ran the two macOS hosts sequentially against the TLS registry in
+`tests/stub_registry.sh` with the same candidate pins. A synthetic
+manifest named the real CoreDNS gzip blob and a small unrelated layer.
+Both hosts fetched the config and the small layer. Two seconds later
+the Docker Hub blob directory occupied 19,600 KiB before the change
+and 24 KiB after it. Only the original host had requested the CoreDNS
+blob. A subsequent direct GET returned the full original file on both
+hosts, and both cached copies matched the input byte for byte.
+
+Two local boots used the same staged guest archives. The node, CoreDNS
+and kube-proxy reached readiness and both installed the exact packed
+layer. About half a minute after launch, the image cache occupied
+20,388 KiB before the fix and 812 KiB after it. The difference was
+19,576 KiB, or 19.12 MiB. The tests used isolated homes, an observer
+pod and a local archive mirror. The safety guard stopped each test
+when another VM started. Neither reached the ten-minute trim, so these
+observations cover startup only and do not enter the production table.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run
