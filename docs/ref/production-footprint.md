@@ -2034,3 +2034,37 @@ chain as both parent and label value. Both totals were 933,766 bytes.
 Over twelve pairs in alternating order, median process CPU time fell
 from 47.84 ms to 42.34 ms. The benchmark excludes gRPC, filesystem
 access and the VM. It gives no estimate of whole-cluster CPU savings.
+
+### Second full awake interval on a staged ARM64 release
+
+On 2026-12-16 we repeated the [earlier awake test](#full-awake-interval-with-idle-queue-timers-stopped)
+with the node disk from `85882bc` and the other guest inputs from
+`v1.36.6-ba29f69f`. The signed Darwin ARM64 binary for the local
+`v1.36.6-79e29ef3` release had SHA-256
+`39f0165b070d1abf67dd830f29ba1ae5d9adb8adf2aa41799aee6d1ed2861e91`.
+It predates the snapshotter change in `c088374`. We used an isolated
+home, a local archive mirror and bare `vk8s create one` with automatic
+sleep enabled. The installed kernel, node image and CoreDNS layer
+matched the build outputs byte for byte.
+
+After rollout and two minutes of settling, the same four host processes
+stayed up for 601 seconds. Their combined CPU time rose from 15.46 to
+28.12 seconds. The final disk sample includes 80,100 KiB for the home
+and 4,832 KiB for the executable. Both journal checkpoints completed.
+
+| Metric | Staged sample | Reduction from 75863d7 | Release threshold |
+| --- | ---: | ---: | ---: |
+| Physical memory at end, MiB | 637.67 | 51.6% | 461.475 |
+| CPU, % of one core | 2.1065 | 76.0% | 1.313925 |
+| Allocated disk at end, MiB | 82.94 | 81.1% | 65.871 |
+
+Minute samples ranged from 613.50 to 637.67 MiB physical memory
+and 82.86 to 84.12 MiB allocated disk. Compared with the earlier
+staged run, end memory rose by 8.56 MiB and CPU time by 0.04 seconds.
+One boot per build cannot isolate the effect of the node changes.
+Neither run measures the published release.
+
+CoreDNS and kube-proxy had zero restarts. Readiness, PodSpec lookup
+with `kubectl explain`, a ConfigMap write and read, and a Deployment
+scaled from one to two ready pods with distinct IPs all passed.
+Cleanup left no test processes.
