@@ -2114,6 +2114,13 @@ slot, managed single-node networking and a 900-second idle timeout.
 The installed kernel, node image and CoreDNS layer matched the inputs
 byte for byte. The VM stayed awake.
 
+We subsequently found that the reused base image came from a cached
+Debian tar built before `77226e3`. Rebuilding with the current
+`scripts/guest/debs.py` and pinned packages removed 15 tools and links,
+reducing the Alpine base by 462,848 bytes and the initramfs by 2,560
+bytes. The results below describe the original staged files. We have
+not subtracted the file size changes from the measured allocation.
+
 After system rollout and two minutes of settling, the same four host
 processes used 12.40 CPU seconds over 601 seconds. We summed their
 `ps` times (16.28 to 28.68 seconds) and macOS physical footprints
@@ -2166,3 +2173,181 @@ metadata, the CNI marker and padding. The shared Kubernetes binary
 and the main CoreDNS layer together occupy over 30 MiB, so reducing
 duplication between those builds is worth testing against the
 [earlier CoreDNS experiment](kube-multicall.md#coredns-sharing-experiment-on-arm64).
+
+## Hadron ARM64 kernel experiment, 2026-12-16
+
+We tested the generic Hadron kernel with the vk8s userspace. The
+[cloud configuration](https://github.com/kairos-io/hadron/blob/63f7b6fc37b8565fb4c88c3d66634e2e8919c711/files/kernel/cloud-arm64.config)
+disables 9P and virtio-vsock. The generic build includes both as
+modules. We used the first layer of the Linux ARM64
+[Hadron v0.6.3 Core v4.9.3 image](https://quay.io/repository/kairos/hadron?tab=tags&tag=v0.6.3-core-arm64-generic-v4.9.3),
+with these SHA-256 values.
+
+| Input | SHA-256 |
+| --- | --- |
+| ARM64 manifest | `07c7e3f9fbf58b0d88ef89099d3ccfb56b0e0826af7b109e30e4871420f7bcc3` |
+| First layer | `6e4ec265d66f034709cf9f85715a8924e9d8d9ed1be64721de9e5d798f4162cc` |
+| Raw boot/vmlinuz-7.3.0-hadron | `3de3693313ac1291f1f531b99d083fe54a24b9a7fba3aa4b5c3db83279fd0442` |
+
+We compressed the raw image with the same XZ settings as Alpine
+(`xz -T1 --check=crc32 --lzma2=dict=2MiB,lc=2,lp=2`). We resolved
+both module lists against the matching `usr/lib/modules/7.3.0-hadron`,
+decompressed the selected `.ko.zst` files and removed the `.zst`
+suffixes in the scratch copy of `modules.dep`. The kernel's embedded
+config confirms `CONFIG_NETFILTER_NETLINK=y`, so we listed nfnetlink
+as built in for the resolver. We ran `scripts/guest/pack.sh` with
+the same vk8s binary, Debian files, CA bundle, BusyBox and base XZ
+settings for both kernels. The Alpine outputs matched the staged
+`v1.36.6-821b581e` initramfs and base disk byte for byte.
+
+| File length in bytes | Alpine 6.18.65-0-virt | Hadron 7.3.0 |
+| --- | ---: | ---: |
+| XZ kernel | 7,513,216 | 14,746,004 |
+| Initramfs | 1,359,872 | 1,170,432 |
+| Base disk | 9,244,672 | 8,499,200 |
+| Total | 18,117,760 | 24,415,636 |
+
+The initramfs and base disk carried 3 early and 80 late modules for
+Alpine, 1 early and 68 late for Hadron. The smaller module set offset
+only part of the kernel increase. File lengths exclude filesystem
+allocation effects such as sparse extents.
+
+Run `scripts/bench/guest-kernel.sh VK8S KERNEL VK8S.CPIO BASE.IMG NODE.IMG`
+once per sample with a signed macOS ARM64 host. Use the same node disk
+and pair each kernel with its own initramfs and base disk. Each boot
+used one vCPU, 256 MiB and order 2 free-page reporting. The temporary
+PID 1 loaded the modules, mounted both read-only SquashFS disks and
+cgroup v2, and read a file over virtio-9P. It sampled guest memory
+before running `iptables -V` and `kubelet --version`. We sampled
+macOS VMM physical footprint nine seconds after those commands exited.
+CPU seconds include the entire boot, eleven seconds waiting and poweroff.
+
+| Boot order | Guest MemAvailable, KiB | VMM physical, KiB | VMM CPU seconds |
+| --- | ---: | ---: | ---: |
+| Alpine | 188,452 | 214,656 | 1.854 |
+| Hadron | 150,492 | 241,072 | 2.355 |
+| Hadron | 150,488 | 240,496 | 2.373 |
+| Alpine | 188,360 | 214,624 | 1.854 |
+
+Hadron added 6.01 MiB to the three files and averaged 25.53 MiB
+more host physical memory and 0.51 more CPU seconds per boot. We kept
+Alpine. These numbers cover a kernel and module swap with a short
+startup workload. They do not measure a full Hadron OS, a Kairos
+installation, or an idle Kubernetes cluster.
+
+### Hadron Cloud configuration
+
+The ARM64 `ghcr.io/kairos-io/hadron-cloud:v0.6.3` kernel has a
+17,852,928-byte raw image and compresses to 5,420,752 bytes using
+the same settings. Its embedded config lacks the PL011 console,
+PL031 clock, 9P, virtio-vsock and several netfilter options. This
+smaller file cannot substitute for either kernel in the table.
+
+The experimental [configuration fragment](../../scripts/bench/hadron-arm64.config)
+starts with [Hadron's ARM64 Cloud configuration](https://github.com/kairos-io/hadron/blob/v0.6.3/files/kernel/cloud-arm64.config).
+Use a clean Linux 7.3 source tree and an empty output directory.
+[Hadron v0.6.3](https://github.com/kairos-io/hadron/blob/v0.6.3/sources.yaml)
+pins the source archive to SHA-256
+`87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953`.
+
+```sh
+fragment=$PWD/scripts/bench/hadron-arm64.config
+mkdir -p "$OUT"
+curl -fLsS https://raw.githubusercontent.com/kairos-io/hadron/v0.6.3/files/kernel/cloud-arm64.config -o "$OUT/cloud"
+echo "68f7bb05781caaa474ffe2b0ca4d95935cfe425f8668e0a8cee0dbf62a19db49  $OUT/cloud" | shasum -a 256 -c -
+cat "$OUT/cloud" "$fragment" > "$OUT/.config"
+make -C "$LINUX" O="$OUT" ARCH=arm64 LLVM=1 olddefconfig
+```
+
+The fragment removes PCI, ACPI, EFI and nested virtualization from
+the device-tree guest. It restores the drivers above, keeps 4 KiB
+pages and requests stack and user-copy checks. We verified the
+resolved settings with Clang 22.1.8. For a Linux build with LLVM,
+OpenSSL, kmod and the kernel build dependencies installed, continue
+with the same absolute paths and an empty staging directory.
+
+```sh
+make -C "$LINUX" O="$OUT" ARCH=arm64 LLVM=1 -j1 Image modules
+make -C "$LINUX" O="$OUT" ARCH=arm64 LLVM=1 -j1 INSTALL_MOD_STRIP=1 \
+  INSTALL_MOD_PATH="$STAGE" modules_install
+xz -T1 --check=crc32 --lzma2=dict=2MiB,lc=2,lp=2 -c \
+  "$OUT/arch/arm64/boot/Image" >"$STAGE/Image"
+```
+
+Check for built-in nfnetlink as described above before packing with
+`scripts/guest/pack.sh`. The measured build ran on macOS with a
+case-sensitive scratch volume, GNU Make 4.4.1, GNU sed, Bison 3.8.2
+and LLVM 22.1.8. Local host-tool adaptations provided ELF and byte
+order headers, avoided a Darwin UUID type conflict and used the cpio
+writer's read/write fallback. We derived module dependencies from the
+signed modules' ELF metadata because macOS lacks depmod. The kernel
+used a build-local signing key. These files are experimental and
+their hashes will vary with the key.
+
+### Three kernels with the current guest tools
+
+We regenerated the Debian tar from pinned packages for all three
+builds. All other userspace inputs and the node disk stayed fixed.
+The customized kernel had the early drivers built in and loaded
+69 modules from the base image. Its raw image was 13,258,760 bytes.
+
+| File length in bytes | Alpine | Hadron generic | Customized Cloud |
+| --- | ---: | ---: | ---: |
+| XZ kernel | 7,513,216 | 14,746,004 | 4,209,780 |
+| Initramfs | 1,357,312 | 1,167,872 | 1,139,200 |
+| Base disk | 8,781,824 | 8,036,352 | 7,811,072 |
+| Total | 17,652,352 | 23,950,228 | 13,160,052 |
+
+All six boots passed `scripts/bench/guest-kernel.sh` with the same
+signed host and Kubernetes v1.36.6 node image as above.
+
+| Boot order | Guest MemAvailable, KiB | VMM physical, KiB | VMM CPU seconds |
+| --- | ---: | ---: | ---: |
+| Customized Cloud | 218,012 | 181,392 | 1.672 |
+| Alpine | 188,404 | 213,632 | 1.832 |
+| Hadron generic | 150,368 | 244,144 | 2.353 |
+| Hadron generic | 150,400 | 242,944 | 2.327 |
+| Alpine | 188,388 | 214,864 | 1.837 |
+| Customized Cloud | 218,424 | 181,024 | 1.641 |
+
+Compared with Alpine, the customized kernel saved 4.28 MiB in file
+lengths and averaged 32.27 MiB less host physical memory and 0.18
+fewer CPU seconds per boot. The comparison changes kernel version,
+compiler, configuration and module set together.
+
+### Customized Cloud under API traffic
+
+We ran the [API traffic workload](#mapping-windows-with-api-traffic)
+with each kernel in a 512 MiB, one-vCPU VM. Both used the default
+fault window, order 2 free-page reporting and both executable cache
+hints. Each VM ran Kine over a local Unix socket and kube-apiserver
+on loopback. We loaded the normal early and late module lists before
+generating temporary TLS credentials.
+
+This last detail mattered. A preliminary probe loaded only the balloon
+driver after mounting the disks. It omitted virtio-rng and measured
+7.66 CPU seconds per boot on Customized Cloud versus 4.35 on Alpine.
+A timed follow-up spent 3.74 seconds of guest uptime generating
+credentials on Customized Cloud. With the full list this step took
+0.12 seconds on the first repeat. Loading all modules together prevents
+attributing the difference to one driver.
+
+All four full-list runs passed readiness, 100 authenticated namespace
+lists, PodSpec lookup in OpenAPI v2 and core v1 OpenAPI v3, and final
+readiness. Both memory columns show VMM physical footprint nine
+seconds after the corresponding cache hint.
+
+| Boot order | Ready, KiB | After API traffic, KiB | 100 lists, ms | VMM CPU seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Customized Cloud | 282,145 | 309,761 | 43.02 | 3.049 |
+| Alpine | 321,617 | 348,833 | 29.73 | 3.356 |
+| Alpine | 321,649 | 354,161 | 45.76 | 3.333 |
+| Customized Cloud | 280,529 | 316,161 | 56.02 | 2.990 |
+
+Customized Cloud averaged 37.63 MiB less host memory after the requests
+and 0.33 fewer CPU seconds across the entire boot. The list batches
+averaged 49.52 ms versus 37.74 ms on Alpine. The ranges overlap and
+two samples each cannot establish a latency regression. These probes
+omit the node services, controller manager, scheduler, system pods,
+persistent disk and user workloads. The production default remains
+Alpine pending full-cluster validation and a reproducible release build.
