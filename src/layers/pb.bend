@@ -455,9 +455,11 @@ def Spb.info(i: S.Info) -> List<&2, P.PbField>:
       List.concat(&2, P.PbField, [P.Pb.str(1, name), P.Pb.str(2, parent), P.Pb.u32(3, Spb.kind(kd)),
         P.Pb.msg(4, P.Pb.u32(1, c)), P.Pb.msg(5, P.Pb.u32(1, u)), P.Pb.str_map(6, Spb.pbstrs(ls))])
 
-# StatSnapshotResponse and UpdateSnapshotResponse.
+# StatSnapshotResponse and UpdateSnapshotResponse have just one field.
+# Emit it directly so Pb.encode does not append the whole reply to Nil
+# on every containerd snapshot poll.
 def Spb.stat(i: S.Info) -> List<&2, U32>:
-  P.Pb.encode(P.Pb.msg(1, Spb.info(i)))
+  P.Pb.field(P.PbField{1, P.PLen{P.Pb.encode(Spb.info(i))}})
 
 def Spb.infos(xs: List<&2, S.Info>) -> List<&2, P.PbField>:
   match xs:

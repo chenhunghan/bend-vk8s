@@ -1,4 +1,5 @@
 import Base
+import bend-kube-runtime@0.12.0.0/src/pb.bend as P
 import ../src/layers/snap.bend as S
 import ../src/layers/place.bend as PC
 import ../src/layers/pb.bend as B
@@ -53,6 +54,19 @@ def T.record(+name: String, pl: PC.Place, k: S.SKind, +layer: String, +want: Str
     +ok : Bool = String.eq(T.path(m, layer), want)
     IO.print(Bool.pick(String, ok, "PASS ", "FAIL ") ++ name)
 
+def T.same(xs: List<&2, U32>, ys: List<&2, U32>) -> Bool:
+  match xs ys:
+    case Nil{} Nil{}:
+      True{}
+    case Con{x, xt} Con{y, yt}:
+      U32.is_eq(x, y) && T.same(xt, yt)
+    case _ _:
+      False{}
+
+def T.stat(name: String, +info: S.Info) -> IO(Unit):
+  old new = P.Pb.encode(P.Pb.msg(1, B.Spb.info(info))) B.Spb.stat(info)
+  IO.print(Bool.pick(String, T.same(old, new), "PASS ", "FAIL ") ++ name)
+
 def main() -> IO(Unit):
   do IO<Unit>:
     +s : String = "/containerd.services.snapshots.v1.Snapshots/"
@@ -73,6 +87,10 @@ def main() -> IO(Unit):
     T.check("/Stat", "", "", False{})
     +hex : String = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     +chain : String = "sha256:" ++ hex
+    T.stat("Stat with absent parent and zero timestamps", S.Info{S.KActive{}, "key", "", [], 0, 0})
+    T.stat("Stat with multibyte length and labels",
+      S.Info{S.KCommitted{}, chain, "parent-" ++ chain,
+        [S.Label{"digest", chain}, S.Label{"name", "café"}], 127, 16384})
     +vm : PC.Place = PC.Place.of("", "")
     +native : PC.Place = PC.Place.of("/home/dev/.vk8s/layers", "/node/layers")
     T.record("VM record", vm, S.KCommitted{}, chain, "/mnt/layers-store/" ++ hex ++ ".rec")

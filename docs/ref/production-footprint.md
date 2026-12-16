@@ -2016,3 +2016,21 @@ At 16 KiB the guest consistently cached less data. The VMM saved
 memory only in the two comparisons that also cost more CPU. Timing
 and the number of cache hints changed together, so these results
 cannot isolate their effects. We kept the kernel default.
+
+### Snapshotter metadata serialization
+
+Containerd v2.2.3 polls snapshot statistics every ten seconds. Its
+metadata walk calls Stat on the backing snapshotter for each entry.
+Stat and Update return just one protobuf field. Encoding that field
+directly avoids traversing the serialized reply again to append an
+empty list. This preserves the polling interval and the lookup of
+current state. `tests/snapshot_route.bend` compares the bytes with the
+generic encoder for empty fields, UTF-8 labels and a multibyte length.
+
+On macOS ARM64 we compiled both versions with Bend 2.0.40 and
+`clang -Oz`. Each process used one Bend worker and summed the lengths
+of 5,000 active snapshot replies with a numbered name and a SHA-256
+chain as both parent and label value. Both totals were 933,766 bytes.
+Over twelve pairs in alternating order, median process CPU time fell
+from 47.84 ms to 42.34 ms. The benchmark excludes gRPC, filesystem
+access and the VM. It gives no estimate of whole-cluster CPU savings.

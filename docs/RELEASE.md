@@ -326,3 +326,18 @@ A pin bump of any of these files:
    `gh release create "$(cat out/release/arm64/VERSION)" out/release/arm64/*`.
    Then record it in docs/STATUS.md and update the install lines in
    README.md.
+7. After publishing the macOS ARM64 release, refresh the
+   [README footprint and K3s comparison](../README.md#how-light-it-is).
+   Use the published binary and pinned downloads in a fresh isolated
+   home. Keep the default sleep policy and check that the cluster stays
+   awake throughout the sample. With `scripts/bench/lightest.sh`, run
+   `vk8s`, `lima-k3s-tuned`, `lima-k3s` and `kiac-k3s` one at a time
+   on the same Mac. Pass `2 10` to each for two minutes of settling
+   and ten minutes of measurement. Repeat three times and report
+   medians. Report idle disk after the pinned downloads finish. Label
+   the pre-create size separately because vk8s fetches assets on first
+   use. Record versions, settings, per-pass results and limitations
+   in a new report alongside [round one](ref/bench-round1.md). Link it
+   from the README and revisit the explanation of any differences.
+   Keep the earlier table dated and intact until the new comparison is
+   complete.
