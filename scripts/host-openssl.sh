@@ -53,7 +53,11 @@ codesign -v "$stage/libssl.3.dylib" "$stage/libcrypto.3.dylib"
 lic=$(dirname "$src")/LICENSE.txt
 if [ -f "$lic" ]; then cp "$lic" "$out/LICENSE-openssl.txt"; fi
 for f in libssl.3.dylib libcrypto.3.dylib; do
-  COPYFILE_DISABLE=1 tar -C "$stage" -czf "$out/$f.tgz" "$f"
+  # Editing the install names and signing both update the staging time.
+  # Preserve the input mtime so repacking keeps the same download pin.
+  touch -r "$src/$f" "$stage/$f"
+  COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs --options 'gzip:!timestamp' \
+    -C "$stage" -czf "$out/$f.tgz" "$f"
 done
 sums=$(cd "$out" && shasum -a 256 libssl.3.dylib.tgz libcrypto.3.dylib.tgz)
 touch "$out/SHA256SUMS"

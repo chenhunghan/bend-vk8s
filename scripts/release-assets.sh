@@ -107,7 +107,12 @@ fi
 # macOS tar adds AppleDouble ._ members and com.apple.provenance xattr
 # headers, which vk8s rejects ("unexpected archive members") and GNU tar
 # warns about: pack plain members only.
-tarx=(); [ "$(uname -s)" = Darwin ] && tarx=(--no-mac-metadata --no-xattrs)
+# The archive hashes determine VERSION. A fresh gzip timestamp alone
+# would make an unchanged guest look like an upgrade on every repack.
+tarx=()
+if [ "$(uname -s)" = Darwin ]; then
+  tarx=(--no-mac-metadata --no-xattrs --options 'gzip:!timestamp')
+fi
 # Keep the original kernel in the build tree for older hosts and QEMU.
 kernel=$src
 if [ "$arch" = arm64 ]; then

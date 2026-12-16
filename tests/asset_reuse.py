@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 
 repo = Path(__file__).resolve().parents[1]
 
@@ -22,13 +23,36 @@ def fixture(root):
                  "scripts/guest/release-kernel.py",
                  "LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.md"):
         shutil.copy(repo / name, root / name)
-    subprocess.run(["bash", "scripts/release-assets.sh", src, "arm64"],
-                   cwd=root, check=True, stdout=subprocess.DEVNULL)
+
+    def pack():
+        subprocess.run(["bash", "scripts/release-assets.sh", src, "arm64"],
+                       cwd=root, check=True, stdout=subprocess.DEVNULL)
+
+    pack()
     release = root / "out/release/arm64"
     version = (release / "VERSION").read_text().strip()
     directory = root / version
     release.rename(directory)
     generated = (root / "src/cli/manifest_arm64.bend").read_text()
+    # Cross a gzip timestamp boundary and repack the same inputs.
+    time.sleep(1)
+    pack()
+    assert (release / "VERSION").read_text().strip() == version
+    assert (root / "src/cli/manifest_arm64.bend").read_text() == generated
+    assert (directory / "SHA256SUMS").read_bytes() == (release / "SHA256SUMS").read_bytes()
+
+    # A same-size edit with the same mtime must still invalidate the pin.
+    node = src / "node.img"
+    previous = node.stat()
+    content = node.read_bytes()
+    node.write_bytes(b"X" + content[1:])
+    os.utime(node, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+    pack()
+    assert (release / "VERSION").read_text().strip() != version
+    assert (release / "node.img.tgz").read_bytes() != (directory / "node.img.tgz").read_bytes()
+    assert (release / "Image.tgz").read_bytes() == (directory / "Image.tgz").read_bytes()
+    node.write_bytes(content)
+    print("PASS stable repack and changed node version")
     assert generated.count("A.Member{") == 3
     for name in ("Image", "base.img", "node.img"):
         data = (src / name).read_bytes()

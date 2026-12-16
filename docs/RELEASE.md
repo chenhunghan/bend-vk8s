@@ -251,7 +251,11 @@ A pin bump of any of these files:
    and copies of `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENSES.md`)
    and `src/cli/manifest_<arch>.bend`. Commit the manifest. The generated
    `members()` binds each eligible unpacked file's size and SHA-256 to
-   its archive name and SHA-256. When a pin
+   its archive name and SHA-256. On macOS, repacking the same inputs
+   with the same tools omits the gzip timestamp so the packaging time
+   alone cannot trigger a guest upgrade. The tar members still carry
+   source modification times. The OpenSSL packer restores those times
+   on its staged libraries after signing. When a pin
    changes (kernel, Kubernetes bundle, gVisor, kube-router, an image, a
    Debian package added), bring `THIRD_PARTY_LICENSES.md` up to date
    first: it states versions.
