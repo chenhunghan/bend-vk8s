@@ -1818,3 +1818,97 @@ by ten awake minutes. It measures nginx startup after the idle window.
 The runs above used the functional checks instead. The benchmark drops
 inherited vk8s tuning and local asset overrides. Use the separate
 `vk8s-local` profile for development assets and explicit VM sizes.
+
+## Startup file reclaim on ARM64, 2026-12-16
+
+We booted the staged `v1.36.6-ba29f69f` again on macOS ARM64.
+After system rollout a disposable hostPID observer sampled
+`/proc/uptime`, `/proc/meminfo` and `/proc/vmstat` every five seconds.
+An access check for the root cgroup through PID 1 failed. No manual
+reclaim ran. Host samples are the closest summed physical footprint
+of the four vk8s processes, with about a second of alignment uncertainty.
+These diagnostics include the observer and use unpublished assets.
+
+| Guest uptime, s | Cached, MiB | Mapped, MiB | File pages reclaimed | File refaults | Host, MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 54.92 | 326.6 | 212.0 | 0 | 0 | 782.0 |
+| 59.98 | 88.1 | 67.5 | 68,921 | 4,041 | 782.0 |
+| 64.99 | 202.2 | 118.9 | 68,921 | 35,037 | 663.7 |
+| 85.00 | 210.6 | 129.5 | 68,921 | 37,417 | 649.0 |
+| 130.06 | 213.2 | 132.6 | 68,921 | 38,185 | 653.7 |
+| 135.07 | 173.2 | 136.9 | 68,921 | 39,734 | 660.5 |
+| 165.08 | 173.2 | 136.9 | 68,921 | 39,734 | 628.7 |
+| 185.11 | 173.3 | 136.9 | 68,921 | 39,734 | 628.8 |
+
+Linux scanned 98,369 file pages and reclaimed 269.2 MiB in one pass.
+Within 30 seconds the guest counted 37,417 refaults (146.2 MiB in
+4 KiB pages). The first interval alone exceeded the 2,560-page
+backoff threshold. There were no further file scans during observation.
+The later 40 MiB drop in Cached coincided with the one-time executable
+cache hints at supervisor tick 120. File refaults are page counts,
+so they cannot tell us how many compressed bytes crossed the disk.
+
+Readiness, OpenAPI field help, ConfigMap creation and readback, and
+scaling a Deployment from one replica to two passed after sampling.
+
+### Smaller SquashFS blocks on the node disk
+
+We repeated the observer run with two more staged builds from
+`114aa1f`. We repacked just the node image with the ARM64 BCJ
+filter, XZ and one sqfstar worker, using `xz` and `xz-64k` in
+`scripts/guest/mksqfs.sh`. All 16 entries matched on names, owner,
+mode, timestamp, link targets and decoded file contents. We excluded
+directory lengths from the comparison. The kernel, initramfs, base
+image, control-plane disk and DNS layer matched byte for byte.
+
+Each signed host used its own release manifest and a private mirror.
+We checked the attached disks and local pod networking after
+`vk8s create one`. A separate direct asset path boot lacked that
+networking marker and was excluded. Samples at about 185 seconds
+of guest uptime follow the executable cache hints in all three boots.
+
+| Staged v1.36.6 suffix | Block size | Node image bytes | File refaults | Cached, MiB | Mapped, MiB | Host, MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ba29f69f | 1 MiB | 35,454,976 | 39,734 | 173.3 | 136.9 | 628.8 |
+| 3c2b5fcc | 256 KiB | 38,006,784 | 37,386 | 176.3 | 138.5 | 624.0 |
+| 52757111 | 64 KiB | 42,409,984 | 36,023 | 179.0 | 139.0 | 624.2 |
+
+Smaller blocks reduced refault counts, but both guests retained
+more mapped and cached memory. The host samples differ by less than
+5 MiB with one boot each. We kept 1 MiB blocks to avoid spending
+2.43 or 6.63 MiB of extra disk for an uncertain memory saving.
+All three boots passed the same functional checks. CoreDNS and
+kube-proxy reported zero restarts. Cleanup left no test processes.
+
+### Idle scheduling in the staged guest
+
+A separate boot of `v1.36.6-ba29f69f` used the same hostPID observer.
+After rollout and another 145 seconds, one exec sampled Linux
+`/proc/stat` and every readable `/proc/PID/task/TID/schedstat` twice.
+The shell saved both samples in the pod before returning them.
+Guest uptime went from 166.12 to 316.14 seconds. We matched threads
+by PID and TID, then grouped by the process name from `/proc/PID/stat`.
+
+| Linux process name | CPU time, ms | Times scheduled |
+| --- | ---: | ---: |
+| kubelet | 674.19 | 9,738 |
+| kube-apiserver | 436.76 | 4,585 |
+| kine | 315.91 | 1,569 |
+| containerd | 286.99 | 6,836 |
+| kube-controller | 246.87 | 8,060 |
+| vk8s-guest | 138.32 | 410 |
+| coredns | 109.35 | 2,199 |
+| vk8s-init | 104.56 | 1,190 |
+
+Kubelet and containerd together consumed 36.6% of the 2.628 CPU
+seconds attributed to matched threads. The sample misses short-lived
+threads. Linux reported 73,837 context switches, 56,863 interrupts,
+1.39 seconds of user time, 0.92 seconds of system time and 0.45 seconds
+of softirq time.
+
+Over the enclosing 151 seconds the four macOS process CPU counters
+from `ps` rose by 4.80 seconds. The VMM accounted for 4.79 seconds.
+Its two vCPU threads accounted for about 4.58 seconds on `ps -M`
+and its main thread about 0.19 seconds. The host and guest counters
+overlap. This interval includes probe overhead. Both system pods
+had zero restarts and the API returned ready after observer removal.
