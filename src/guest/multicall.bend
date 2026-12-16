@@ -78,6 +78,62 @@ def Multi.routes(body: String) -> String:
     ++ "\treturn &pathExpression{literals, names, count, routeMatcher{source: expr, re: re}, expr, tokens}, nil\n}\n"
     ++ String.join(tail, "\n")
 
+def Multi.vol_dir() -> String:
+  "/pkg/kubelet/volumemanager/"
+
+def Multi.actual_hash() -> String:
+  "ec51debecdfd14c284f2768600b6fe538c979123667765f3acb49a077e8e887f"
+
+def Multi.desired_hash() -> String:
+  "9f352d1517fe4b6e350eae6f47ea80bd10f7ea129758ba6aa143882d5f459107"
+
+def Multi.reconcile_hash() -> String:
+  "249151da3f2e1ce6c2507549132953a71856f6476a33d00c1c92e25f94a0f6cb"
+
+def Multi.populator_hash() -> String:
+  "8f42b90c41ac0c5eb2bee6dbb755b9de669ec0db3db2e0f7168bdd96b146835b"
+
+# The fast polling loops consume fresh snapshots synchronously. Give
+# each call its own small array. Keep the public methods and alternate
+# implementations untouched, and grow normally for shared volumes.
+def Multi.volume_scan(+name: String, +item: String, +iface: String, +impl: String, +owner: String, +out: String, +size: String) -> String:
+  "\treturn " ++ owner ++ ".fill" ++ name ++ "(nil)\n}\n\n"
+  ++ "func " ++ name ++ "Into(state " ++ iface ++ ", buf []" ++ item ++ ") []" ++ item ++ " {\n"
+  ++ "\tif c, ok := state.(*" ++ impl ++ "); ok { return c.fill" ++ name ++ "(buf[:0]) }\n"
+  ++ "\treturn state." ++ name ++ "()\n}\n\n"
+  ++ "func (" ++ owner ++ " *" ++ impl ++ ") fill" ++ name ++ "(" ++ out ++ " []" ++ item ++ ") []" ++ item ++ " {\n"
+  ++ "\t" ++ owner ++ ".RLock()\n\tdefer " ++ owner ++ ".RUnlock()\n"
+  ++ "\tif " ++ out ++ " == nil || cap(" ++ out ++ ") < len(" ++ size ++ ") {\n"
+  ++ "\t\t" ++ out ++ " = make([]" ++ item ++ ", 0, len(" ++ size ++ "))\n\t}"
+
+def Multi.actual_volumes(body: String) -> String:
+  # No detach candidate means no result storage. Reserve the original
+  # upper bound on the first hit to avoid repeated growth in a bulk drain.
+  lazy = K.Kine.splice(String.lines(body), 1174n, 1176n,
+    "\tunmountedVolumes := []AttachedVolume{}\n"
+    ++ "\tfor _, volumeObj := range asw.attachedVolumes {\n"
+    ++ "\t\tif len(volumeObj.mountedPods) == 0 {\n"
+    ++ "\t\t\tif len(unmountedVolumes) == 0 { unmountedVolumes = make([]AttachedVolume, 0, len(asw.attachedVolumes)) }")
+  String.join(K.Kine.splice(lazy, 1060n, 1062n,
+    Multi.volume_scan("GetAllMountedVolumes", "MountedVolume", "ActualStateOfWorld", "actualStateOfWorld", "asw", "mountedVolume", "asw.attachedVolumes")), "\n")
+
+def Multi.desired_volumes(body: String) -> String:
+  String.join(K.Kine.splice(String.lines(body), 587n, 590n,
+    Multi.volume_scan("GetVolumesToMount", "VolumeToMount", "DesiredStateOfWorld", "desiredStateOfWorld", "dsw", "volumesToMount", "dsw.volumesToMount")), "\n")
+
+def Multi.mount_loop(owner: String) -> String:
+  "\tvar snapshot [8]cache.VolumeToMount\n"
+  ++ "\tfor _, volumeToMount := range cache.GetVolumesToMountInto(" ++ owner ++ ".desiredStateOfWorld, snapshot[:0]) {"
+
+def Multi.reconcile_volumes(body: String) -> String:
+  mount = K.Kine.splice(String.lines(body), 171n, 171n, Multi.mount_loop("rc"))
+  String.join(K.Kine.splice(mount, 150n, 150n,
+    "\tvar snapshot [8]cache.MountedVolume\n"
+    ++ "\tfor _, mountedVolume := range cache.GetAllMountedVolumesInto(rc.actualStateOfWorld, snapshot[:0]) {"), "\n")
+
+def Multi.populate_volumes(body: String) -> String:
+  String.join(K.Kine.splice(String.lines(body), 202n, 202n, Multi.mount_loop("dswp")), "\n")
+
 def Multi.pod_mounts_path() -> String:
   "/pkg/kubelet/cm/pod_container_manager_linux.go"
 
@@ -527,9 +583,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "a9d974cd597be1c8adc27eced7d0f4fc7e97adbc59c8ff0d030a6204780b6a8c",
+        "a741bdaa5c76d5aabcbdcd325c217818cca1ec8a669d247b1d758233d231e8f8",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "a1dec6aebcfe87a211f2307f5d4ceab8438a4180e764bf54819b83907a8dc11b", ""))
+          "47781001fd654bd46f9023c38a2afdd8ad6d3a1e21eacc2fd2f246eaec302cae", ""))
     case _ _:
       ""
 

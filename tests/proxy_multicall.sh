@@ -22,6 +22,10 @@ if [ "$(go env GOOS)" = linux ]; then
   go -C "${roots[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath \
     -run '^Test(VK8SPodMounts|IsCgroupPod)$' ./pkg/kubelet/cm
 fi
+vol=./pkg/kubelet/volumemanager
+cp tests/kubelet/snapshots_test.go "${roots[0]}/$vol/cache/vk8s_snapshots_test.go"
+go -C "${roots[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath \
+  -run '^TestVK8SVolumeSnapshots$' "$vol/cache"
 cp tests/informer/listener_test.go "${roots[0]}/staging/src/k8s.io/client-go/tools/cache/vk8s_listener_test.go"
 go -C "${roots[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath \
   -run '^TestVK8SListenerQueue$' k8s.io/client-go/tools/cache

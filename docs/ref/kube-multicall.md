@@ -51,6 +51,48 @@ The files above exclude the guest root, kernel, host, shared layers
 and cluster state. See the [later ARM64 boot check](#openapi-route-callback-lifetime-on-arm64)
 for the seven-command build.
 
+## Kubelet volume snapshots on ARM64
+
+After system rollout and 145 seconds to settle on the staged
+`v1.36.6-ba29f69f` guest, we collected two kubelet allocation profiles
+around three consecutive 48-second CPU profiles. The sampled difference
+attributed 7.52 MiB to `GetVolumesToMount`, 4.51 MiB to
+`GetAllMountedVolumes` and 4.01 MiB to `GetUnmountedVolumes`.
+These are cumulative allocations over the interval. The profiles
+also include the cost of serving the diagnostic requests.
+
+The shared v1.36.6 builder checks and adapts four files in
+[the kubelet volume manager](https://github.com/kubernetes/kubernetes/tree/1b2171b110bb2a2542e1322035c6583ec86eb976/pkg/kubelet/volumemanager).
+The reconciler and desired state populator supply a local array for up
+to eight entries per call. Each scan still takes a read lock and builds
+a fresh list, then releases the lock before processing entries. More
+than eight volumes trigger the original capacity estimate. A volume
+shared by multiple pods can still grow the list. Other implementations
+keep using the existing interface. The actual state cache allocates
+detach storage only on finding the first unmounted volume.
+
+The upstream cache, reconciler and populator suites passed on macOS
+ARM64. The additional tests cover wrapped implementations, uncertain
+mounts, shared volumes, empty results and capacity overflow.
+
+We ran `BenchmarkVK8SVolumeSnapshots` with Go 1.26.10, one execution
+slot, 50,000 iterations per sample and AB BA order. Each iteration
+lists desired, mounted and unmounted volumes with one pod per volume
+and no pending detaches. We used the original three methods on
+`6d4bb97` and the revised polling calls on the new build. The
+benchmark's unbuffered case on the new build already includes lazy
+detach allocation, so it only isolates the two caller buffers.
+
+| Volumes | Build | µs/iteration | Bytes/iteration | Allocations/iteration |
+| ---: | --- | ---: | ---: | ---: |
+| 5 | Previous | 1.722–1.737 | 2,816 | 3 |
+| 5 | Revised | 0.519–0.561 | 0 | 0 |
+| 32 | Previous | 11.712–11.840 | 19,200 | 3 |
+| 32 | Revised | 9.486–10.149 | 14,336 | 2 |
+
+These measurements exclude the operations performed on each list.
+They do not establish a change in whole-cluster footprint.
+
 ## Kubelet cgroup scans on ARM64
 
 In Kubernetes v1.36.6 the Linux kubelet
