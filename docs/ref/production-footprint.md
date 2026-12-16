@@ -1976,3 +1976,43 @@ At nine seconds the 16 KiB window averaged 18.77 MiB below the
 The 4 KiB window saved another 7.66 MiB. These VMs only reached
 command help. They exclude the work of running a cluster, subsequent
 faults from requests and other host services.
+
+### Mapping windows with API traffic
+
+We ran kube-apiserver and Kine together in a fresh 512 MiB Linux
+ARM64 VM for each sample. The signed host from the local `b024073`
+build booted the kernel and base disk used above, the `85882bc` node
+image and the matching control-plane disk. Each boot used one vCPU,
+order 2 free-page reporting and three read-only disks. A temporary
+initramfs started Kine with SQLite in guest RAM, a Unix socket and
+the API server with its watch cache disabled. Only loopback was up.
+An authenticated client waited for readiness, listed namespaces
+100 times and checked for PodSpec in the OpenAPI v2 and core v1
+OpenAPI v3 documents. All 14 boots passed final readiness and powered
+off cleanly. The tests omit the controller manager, scheduler, node
+services, user pods and persistent disk.
+
+The guest requested `POSIX_FADV_DONTNEED` on both executables after
+the requests. In the first two comparisons it also issued that hint
+at readiness and waited eleven seconds before the requests. The
+last comparison omitted the first hint and waited two seconds.
+We measured VMM physical memory nine seconds after the last hint
+and CPU time across the whole boot. Each row averages two boots.
+Within each comparison we ran the windows in table order and then
+in reverse. The reset trial restored 64 KiB at readiness in both
+arms. The initial setting remained in effect in the other trials.
+
+| Hints | Window, KiB | Guest Cached, MiB | VMM physical, MiB | VMM CPU seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Twice | 64 | 128.64 | 323.26 | 4.410 |
+| Twice | 16 | 101.35 | 298.49 | 4.661 |
+| Twice with reset | 64 | 128.26 | 329.77 | 4.447 |
+| Twice with reset | 16 | 101.45 | 298.34 | 4.668 |
+| After requests | 64 | 127.47 | 330.82 | 4.391 |
+| After requests | 16 | 101.15 | 331.59 | 4.374 |
+| After requests | 32 | 114.70 | 330.11 | 4.380 |
+
+At 16 KiB the guest consistently cached less data. The VMM saved
+memory only in the two comparisons that also cost more CPU. Timing
+and the number of cache hints changed together, so these results
+cannot isolate their effects. We kept the kernel default.
