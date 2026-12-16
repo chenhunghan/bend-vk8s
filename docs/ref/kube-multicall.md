@@ -678,6 +678,75 @@ scripts/bench/guest-init.sh "$vk8s" "$kernel" "$cpio" "$base_img" \
   "$control_node" "$trial_node" "$stock_dns_layer"
 ```
 
+### CoreDNS watching the Kubernetes API on ARM64
+
+We built another shared executable from the same source tree using
+the stock Go 1.26.10 runtime. Use the build command above with
+`-overlay="$W/trial/overlay.json"` in place of the init overlay.
+This keeps the dispatch and CoreDNS flag registration changes.
+The executable occupied 151,257,353 bytes with SHA-256
+`f3c6fbac3cf723577ff34c45ef9195f2a2aad2de73f2543be879fba7b88ef866`.
+The verified node image occupied 38,789,120 bytes with SHA-256
+`d03fdf3b94547f8819114d61aac5895a7df7f9e2a80aefcfac41db6a213e8b0b`.
+It saves 7.92 MiB compared with the original node image and main
+DNS layer together, assuming a fresh install can omit that layer.
+
+The eight help comparisons, CoreDNS version, plugin list and hosts
+lookup passed in `guest-init.sh`. With stock Go the shared commands
+initialized 1,540 packages each. Startup allocations in bytes were
+14,805,304 and 16,930,536 for kubelet, and 5,660,456 and 16,938,712
+for CoreDNS, comparing separate DNS with shared DNS in each case.
+
+We then booted a 512 MiB VM with one vCPU, the customized Hadron
+kernel, Kine on SQLite, the API server and CoreDNS. Every boot used
+new keys, a loopback-only Corefile, read-only disks and an ephemeral
+database. The probe checks the Kubernetes Service address, creates a
+Service, matches the address returned by the API to its DNS A record,
+deletes it and waits until its address disappears. It also checks
+PodSpec in OpenAPI v2 and v3. It hints away unmapped executable pages
+once per file and samples the Mac VMM's physical footprint nine
+seconds later. A final Kubernetes Service lookup and API readiness
+check follow. CPU seconds cover the entire boot through poweroff.
+
+Run each sample separately on an idle ARM64 Mac. The optional final
+argument mounts the stock layer as a fourth disk, so the control
+runs its own CoreDNS executable. The other builds dispatch through
+the shared node executable.
+
+```sh
+scripts/bench/guest-dns.sh "$vk8s" "$kernel" "$cpio" "$base_img" \
+  "$control_node" "$control_plane" "$stock_dns_layer"
+scripts/bench/guest-dns.sh "$vk8s" "$kernel" "$cpio" "$base_img" \
+  "$standard_node" "$control_plane"
+scripts/bench/guest-dns.sh "$vk8s" "$kernel" "$cpio" "$base_img" \
+  "$trial_node" "$control_plane"
+```
+
+All six boots passed, in the order shown. Guest counters are
+components of guest memory and overlap the host measurement.
+
+| DNS executable | VMM at 9 s, KiB | Guest anonymous, KiB | Guest cached, KiB | VMM CPU seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Separate | 383,169 | 133,640 | 173,588 | 7.406 |
+| Shared, stock Go | 360,689 | 144,904 | 141,964 | 7.912 |
+| Shared, init overlay | 348,977 | 128,940 | 153,148 | 7.913 |
+| Shared, init overlay | 347,041 | 128,572 | 153,132 | 7.872 |
+| Shared, stock Go | 358,257 | 144,280 | 142,136 | 7.870 |
+| Separate | 374,241 | 127,268 | 174,000 | 8.357 |
+
+Compared with separate DNS, sharing with stock Go averaged 18.78 MiB
+less VMM memory. Guest file cache fell by 31.00 MiB and anonymous
+memory grew by 13.81 MiB. The init overlay averaged 29.98 MiB less
+VMM memory than separate DNS. Mean boot CPU time ranged from 7.88
+to 7.89 seconds across the three builds. Two samples per build
+cannot establish an idle CPU change.
+
+Stock Go avoids the private init hook. Its extra initialization can
+also cost memory in kubelet, the controller process and other commands
+missing from this probe. We still need a cold cluster running the
+actual Deployment with the normal service account, a worker expansion
+test and a full awake measurement. No production pin has changed.
+
 ## Shared kube-proxy on ARM64
 
 The `proxy-source ARCHIVE WORK` command prepares the Kubernetes portion
