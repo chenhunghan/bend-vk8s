@@ -78,6 +78,33 @@ def Multi.routes(body: String) -> String:
     ++ "\treturn &pathExpression{literals, names, count, routeMatcher{source: expr, re: re}, expr, tokens}, nil\n}\n"
     ++ String.join(tail, "\n")
 
+def Multi.workqueue_path() -> String:
+  "/staging/src/k8s.io/client-go/util/workqueue/queue.go"
+
+def Multi.workqueue_hash() -> String:
+  "9e71bf364d9aa9e8a4d8689183585d9dbb083df9c7ee1125e57586b9398cec7a"
+
+# Only Get starts processing. Publish the last zero before parking under
+# the same lock, so a concurrent Get cannot miss the restart. Shutdown
+# takes that lock before waiting and no later Get can add a goroutine.
+def Multi.workqueue(body: String) -> String:
+  tick = K.Kine.splice(String.lines(body), 365n, 365n,
+    "\t\t\tif q.updateUnfinishedWork() { return }")
+  park = K.Kine.splice(tick, 356n, 357n,
+    "\t\tif q.processing.Len() == 0 {\n"
+    ++ "\t\t\t_, real := q.clock.(clock.RealClock)\n"
+    ++ "\t\t\t_, standard := q.metrics.(*defaultQueueMetrics[T])\n"
+    ++ "\t\t\tq.metricsParked = real && standard\n"
+    ++ "\t\t\treturn q.metricsParked\n\t\t}\n\t}\n\treturn false\n}")
+  method = K.Kine.splice(park, 351n, 351n,
+    "func (q *Typed[T]) updateUnfinishedWork() bool {")
+  restart = K.Kine.splice(method, 280n, 280n,
+    "\tq.processing.Insert(item)\n"
+    ++ "\tif q.metricsParked && !q.shuttingDown {\n"
+    ++ "\t\tq.metricsParked = false\n\t\tq.wg.Go(q.updateUnfinishedWorkLoop)\n\t}")
+  String.join(K.Kine.splice(restart, 211n, 211n,
+    "\tmetricsParked bool // protected by cond.L\n"), "\n")
+
 # The listener delivers the first notification directly. The pinned
 # RingGrowing allocates 16 slots on the first queued event and doubles
 # as needed. A zero initial size leaves delivery and backpressure intact.
@@ -454,9 +481,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "f07a3e75340407415f739257e64b8adeb78cb799fc1a15a50b006347af5f89ec",
+        "30882d64d3c1331a238c6e67988dfd568bf6f4a12a28173f8b2dc7c4e1174d51",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "9c83302d5750f60e1b01220dd7b48e18cbf202155bb3a388a3e7d425015d13fa", ""))
+          "da2bb2d058b4f485e49209c977bb9b97ec9df0b0ac099479554e39fced69aa37", ""))
     case _ _:
       ""
 

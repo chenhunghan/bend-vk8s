@@ -51,6 +51,55 @@ The files above exclude the guest root, kernel, host, shared layers
 and cluster state. See the [later ARM64 boot check](#openapi-route-callback-lifetime-on-arm64)
 for the seven-command build.
 
+## Idle work queue metrics on ARM64
+
+The shared Kubernetes v1.36.6 build checks the hash of
+[client-go's work queue](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/staging/src/k8s.io/client-go/util/workqueue/queue.go#L351-L370)
+before adapting its unfinished work metrics loop. Upstream wakes
+every 500 ms for each queue with metrics. The adapted loop exits after
+publishing zero unfinished work and zero longest processing time when
+no worker is processing an item. The next successful Get starts a new
+loop. Both transitions use the queue lock. Once shutdown takes that
+lock, draining items cannot restart the loop.
+
+The first sample after a restart can take a full period. Busy queues
+retain the original interval. Intermittent bursts can incur the cost
+of starting another goroutine and ticker. Fake clocks and custom
+queueMetrics implementations keep the original loop. Retry delays
+and informer delivery are independent of these metrics.
+
+The upstream work queue suite passed with and without the Go race
+detector. Ten additional race-enabled runs covered repeated wakeups,
+two workers, final zero gauges and concurrent draining shutdown.
+The tests run through `tests/proxy_multicall.sh KUBERNETES_SOURCE.tgz`.
+Set `VK8S_QUEUE_COST=1` and use verbose Go test output to see the
+optional idle sample in `tests/workqueue/cost_test.go`.
+
+On macOS ARM64 we used Go 1.26.10, one execution slot and 128 named
+queues. Each processed one item. After a second to settle we counted
+unfinished work gauge writes over six seconds. Three runs per build
+in AB BA AB order gave 1,467–1,536 writes and 128 idle goroutines
+before the change, zero writes and zero idle queue goroutines after.
+Median CPU for the whole test process fell from 7.04 to 6.37 ms.
+
+We also ran native API servers with fresh Kine databases and the
+paired controller manager and scheduler in AB BA order. We used
+loopback TLS, a temporary Unix socket, one Go execution slot, GOGC 60,
+a 240 MiB soft limit and no nodes. Ten seconds after starting the
+pair, goroutine profiles counted the following metrics loops in both
+trials of each build.
+
+| Process | Previous | Revised |
+| --- | ---: | ---: |
+| API server | 27 | 1 |
+| Controller manager and scheduler | 60 | 2 |
+
+Over the following 35 seconds, summed process CPU including Kine
+was 0.10 and 0.11 seconds before, 0.06 seconds in both revised runs.
+The per-process counters resolve only 0.01 seconds. All three HTTPS
+health checks passed. These short trials cannot establish a VM CPU
+reduction. The Zig 0.17.1 XZ node image grew 4 KiB to 35,454,976 bytes.
+
 ## Informer event queues on ARM64
 
 The shared v1.36.6 executable starts each client-go informer listener
