@@ -78,6 +78,38 @@ def Multi.routes(body: String) -> String:
     ++ "\treturn &pathExpression{literals, names, count, routeMatcher{source: expr, re: re}, expr, tokens}, nil\n}\n"
     ++ String.join(tail, "\n")
 
+def Multi.cgroup_hash() -> String:
+  "d1ffd45654de8134b702d665e021c4c2deb29430aaeff3d4640dc674fb7df6cc"
+
+def Multi.cadvisor_hash() -> String:
+  "60f187a097a92ec82c5f66b32fa8904315903d99d5235847eada1d34bd1f2fa0"
+
+# Keep each original opener. Most cgroup files contain a single number.
+# Read short files on the stack, then use the upstream growing buffer for
+# larger files. A short read is not EOF and the caller owns the descriptor.
+def Multi.cgroup_read(body: String) -> String:
+  reader = K.Kine.splice(String.lines(body), 38n, 40n,
+    "\treturn ReadOpenedFile(fd)\n}\n\n"
+    ++ "func ReadOpenedFile(fd *os.File) (string, error) {\n"
+    ++ "\tvar data [512]byte\n"
+    ++ "\tfor used := 0; used < len(data); {\n"
+    ++ "\t\tn, err := fd.Read(data[used:])\n"
+    ++ "\t\tused += n\n"
+    ++ "\t\tif err != nil {\n"
+    ++ "\t\t\tif err == io.EOF { err = nil }\n"
+    ++ "\t\t\treturn string(data[:used]), err\n\t\t}\n\t}\n"
+    ++ "\tvar buf bytes.Buffer\n"
+    ++ "\tbuf.Grow(2 * len(data))\n\tbuf.Write(data[:])\n"
+    ++ "\t_, err := buf.ReadFrom(fd)")
+  String.join(K.Kine.splice(reader, 6n, 6n, "\t\"fmt\"\n\t\"io\""), "\n")
+
+def Multi.cadvisor_read(body: String) -> String:
+  trim = K.Kine.splice(String.lines(body), 251n, 251n, "\treturn strings.TrimSpace(out)")
+  String.join(K.Kine.splice(trim, 243n, 243n,
+    "\tfd, err := os.Open(cgroupFile)\n"
+    ++ "\tvar out string\n\tif err == nil {\n"
+    ++ "\t\tout, err = cgroups.ReadOpenedFile(fd)\n\t\tfd.Close()\n\t}"), "\n")
+
 def Multi.vol_dir() -> String:
   "/pkg/kubelet/volumemanager/"
 
@@ -585,9 +617,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "876e66a327b135be2f40febee33cdef85bc723c7dd3a042a57b57f1e10fc17f3",
+        "2e6dd52193d1dd0faf31fe31c2225ee52c34107d366b1b74d674bacfad707ea7",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "146ca7563652b1329c331360e35a25c75e1c5ecce93423019d3cde987fedce6f", ""))
+          "2277d9c94424bd7cf9b753c8e47373cad5bb2b11d6f4ca18d19d1303e1ca20b6", ""))
     case _ _:
       ""
 

@@ -18,6 +18,9 @@ cp tests/workqueue/idle_test.go "${roots[0]}/staging/src/k8s.io/client-go/util/w
 cp tests/workqueue/delay_test.go "${roots[0]}/staging/src/k8s.io/client-go/util/workqueue/vk8s_delay_test.go"
 go -C "${roots[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath k8s.io/client-go/util/workqueue
 if [ "$(go env GOOS)" = linux ]; then
+  cp tests/cadvisor/counters_linux_test.go "${roots[0]}/vendor/github.com/google/cadvisor/container/common/vk8s_counters_linux_test.go"
+  go -C "${roots[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath \
+    -run '^TestVK8SCounter' github.com/google/cadvisor/container/common
   cp tests/kubelet/pod_mounts_linux_test.go "${roots[0]}/pkg/kubelet/cm/vk8s_pod_mounts_linux_test.go"
   go -C "${roots[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath \
     -run '^Test(VK8SPodMounts|IsCgroupPod)$' ./pkg/kubelet/cm

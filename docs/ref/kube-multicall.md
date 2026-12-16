@@ -51,6 +51,36 @@ The files above exclude the guest root, kernel, host, shared layers
 and cluster state. See the [later ARM64 boot check](#openapi-route-callback-lifetime-on-arm64)
 for the seven-command build.
 
+## Short cgroup reads on ARM64
+
+The shared v1.36.6 build lets cAdvisor and opencontainers/cgroups
+read small counters into a 512-byte stack array. Each keeps its own
+file opener and closes the descriptor after reading. Reads continue
+until EOF or an error. When the array fills, the reader copies its
+contents into a growing buffer and continues on the same descriptor.
+The kubelet still reads fresh values on the original schedule.
+
+We ran the same Linux ARM64 tests on the sources from `b024073` and
+the revised sources. Temporary files exercised lengths from zero
+through 32,769 bytes, including both sides of the buffer boundary.
+The tests also checked missing files, directories, binary data,
+whitespace and a limit changing from `max` to a number.
+
+In a diskless VM with one vCPU, we mounted cgroup v2 read-only and
+read `cgroup.controllers` 3,000 times per sample in AB BA order.
+Each iteration checked the result against the file contents.
+
+| Reader | Build | µs/read | Bytes allocated/read | Allocations/read |
+| --- | --- | ---: | ---: | ---: |
+| cgroups | Previous | 5.627–5.675 | 1,880 | 10 |
+| cgroups | Revised | 5.243–5.357 | 344 | 8 |
+| cAdvisor | Previous | 9.201–9.230 | 1,896 | 9 |
+| cAdvisor | Revised | 8.032–8.183 | 296 | 6 |
+
+The XZ node image shrank by one 4 KiB block to 35,459,072 bytes.
+These are per-read measurements and a local image size. The effect
+on whole-cluster memory and CPU remains unmeasured.
+
 ## Kubelet volume snapshots on ARM64
 
 After system rollout and 145 seconds to settle on the staged

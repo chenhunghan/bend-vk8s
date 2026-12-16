@@ -232,7 +232,7 @@ def MC.node_overlay(node: Bool, cmd: String) -> IO(Unit):
     case False{}:
       IO.pure(Unit, Unit{})
 
-def MC.volume_source(restore: Bool, +path: String, hash: String, adapt: String -> String) -> IO(Unit):
+def MC.shared_file(restore: Bool, +path: String, hash: String, adapt: String -> String) -> IO(Unit):
   match restore:
     case True{}:
       do IO<Unit>:
@@ -243,13 +243,15 @@ def MC.volume_source(restore: Bool, +path: String, hash: String, adapt: String -
         _ : String <- MC.run("cp", [path, path ++ ".original"])
         MC.adapt(path, hash, adapt)
 
-def MC.volume_sources(+restore: Bool, +src: String) -> IO(Unit):
+def MC.kubelet_sources(+restore: Bool, +src: String) -> IO(Unit):
   do IO<Unit>:
+    MC.shared_file(restore, src ++ "/vendor/github.com/opencontainers/cgroups/file.go", M.Multi.cgroup_hash(), M.Multi.cgroup_read)
+    MC.shared_file(restore, src ++ "/vendor/github.com/google/cadvisor/container/common/helpers.go", M.Multi.cadvisor_hash(), M.Multi.cadvisor_read)
     +dir : String = src ++ M.Multi.vol_dir()
-    MC.volume_source(restore, dir ++ "cache/actual_state_of_world.go", M.Multi.actual_hash(), M.Multi.actual_volumes)
-    MC.volume_source(restore, dir ++ "cache/desired_state_of_world.go", M.Multi.desired_hash(), M.Multi.desired_volumes)
-    MC.volume_source(restore, dir ++ "reconciler/reconciler_common.go", M.Multi.reconcile_hash(), M.Multi.reconcile_volumes)
-    MC.volume_source(restore, dir ++ "populator/desired_state_of_world_populator.go", M.Multi.populator_hash(), M.Multi.populate_volumes)
+    MC.shared_file(restore, dir ++ "cache/actual_state_of_world.go", M.Multi.actual_hash(), M.Multi.actual_volumes)
+    MC.shared_file(restore, dir ++ "cache/desired_state_of_world.go", M.Multi.desired_hash(), M.Multi.desired_volumes)
+    MC.shared_file(restore, dir ++ "reconciler/reconciler_common.go", M.Multi.reconcile_hash(), M.Multi.reconcile_volumes)
+    MC.shared_file(restore, dir ++ "populator/desired_state_of_world_populator.go", M.Multi.populator_hash(), M.Multi.populate_volumes)
 
 def MC.shared_sources(shared: Bool, restore: Bool, +src: String) -> IO(Unit):
   match shared restore:
@@ -272,7 +274,7 @@ def MC.shared_sources(shared: Bool, restore: Bool, +src: String) -> IO(Unit):
         +pods : String = src ++ M.Multi.pod_mounts_path()
         _ : String <- MC.run("cp", [pods, pods ++ ".original"])
         MC.adapt(pods, M.Multi.pod_mounts_hash(), M.Multi.pod_mounts)
-        MC.volume_sources(False{}, src)
+        MC.kubelet_sources(False{}, src)
     case True{} True{}:
       do IO<Unit>:
         +server : String = src ++ M.Multi.server_path()
@@ -281,7 +283,7 @@ def MC.shared_sources(shared: Bool, restore: Bool, +src: String) -> IO(Unit):
         +queue : String = src ++ M.Multi.workqueue_path()
         +delay : String = src ++ M.Multi.delay_path()
         +pods : String = src ++ M.Multi.pod_mounts_path()
-        MC.volume_sources(True{}, src)
+        MC.kubelet_sources(True{}, src)
         _ : String <- MC.run("mv", [pods ++ ".original", pods])
         _ : String <- MC.run("mv", [delay ++ ".original", delay])
         _ : String <- MC.run("mv", [queue ++ ".original", queue])
