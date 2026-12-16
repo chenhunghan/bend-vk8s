@@ -74,6 +74,7 @@ import ./laws/ports.bend as Laws_ports
 import ./laws/multicall.bend as Laws_multicall
 import ./laws/controllers.bend as Laws_controllers
 import ./laws/local_network.bend as Laws_local_network
+import ./laws/local_dns.bend as Laws_local_dns
 import ./laws/cni.bend as Laws_cni
 import ./laws/containerd.bend as Laws_containerd
 import ./laws/kine.bend as Laws_kine

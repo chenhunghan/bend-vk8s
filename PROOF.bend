@@ -75,6 +75,7 @@ import ./proofs/ports.bend as Proofs_ports
 import ./proofs/multicall.bend as Proofs_multicall
 import ./proofs/controllers.bend as Proofs_controllers
 import ./proofs/local_network.bend as Proofs_local_network
+import ./proofs/local_dns.bend as Proofs_local_dns
 import ./proofs/cni.bend as Proofs_cni
 import ./proofs/containerd.bend as Proofs_containerd
 import ./proofs/kine.bend as Proofs_kine

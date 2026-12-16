@@ -1,5 +1,6 @@
 import Base
 import ./local_proxy.bend as X
+import ./local_dns.bend as D
 import ./plan.bend as P
 
 # A managed VM with one local kubelet needs no inter-node routes.
@@ -53,6 +54,7 @@ def LocalNet.setup() -> String:
 def LocalNet.activate() -> String:
   LocalNet.prefix()
   ++ "[ -s \"$conf\" ] || exit 1\n"
+  ++ D.LocalDns.expand()
   ++ X.LocalProxy.expand()
   ++ "k apply -f \"$manifest\" && "
   ++ "k -n kube-flannel rollout status daemonset/kube-flannel-ds --timeout=210s || exit 1\n"

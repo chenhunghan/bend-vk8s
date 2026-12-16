@@ -747,6 +747,18 @@ missing from this probe. We still need a cold cluster running the
 actual Deployment with the normal service account, a worker expansion
 test and a full awake measurement. No production pin has changed.
 
+The guest checks for a `vk8s-dns-v1` file beside kubelet containing
+`coredns-1.14.2-arm64-v1` followed by a newline. Only a fresh managed
+single-node boot with the default manifest and the local proxy can
+use this path. The guest verifies the shared binary's version and
+architecture, then mounts it and its dependencies read-only into the
+existing pause image. The Deployment keeps its normal service account,
+probes and configuration. Failed checks or rollout fall back to the
+stock manifest. Before admitting a worker, the guest restores the
+stock Deployment and waits for readiness. This leaves the Service
+and ConfigMap in place. `tests/local_network_e2e.sh` checks the switch
+when the starting cluster uses shared DNS.
+
 ## Shared kube-proxy on ARM64
 
 The `proxy-source ARCHIVE WORK` command prepares the Kubernetes portion

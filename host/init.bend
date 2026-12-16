@@ -1,6 +1,7 @@
 import Base
 import ../src/guest/controllers.bend as PC
 import ../src/guest/local_network.bend as LN
+import ../src/guest/local_dns.bend as LD
 import bend-kube-runtime@0.12.0.0/src/json.bend as J
 import ../src/guest/plan.bend as P
 import ../src/guest/container_host.bend as CH
@@ -1408,10 +1409,11 @@ def Init.boot_plan(sp: VL.Split, classic: Bool, +cp: Bool, +c: P.Cfg, +gv: Bool,
         +restore : Bool = cp && Bool.not(String.is_empty(String.trim(mark)))
         marker : String <- Init.read.limit(P.Plan.bin() ++ "/vk8s-paired-v1", 32)
         local : Result<&1, &1, U32 & String, String> <- IO.get_env("VK8S_LOCAL_PODS")
-        bridge : Bool = cp && Bool.not(restore) && String.eq(Init.env_or(local, ""), "1")
+        dns : String <- Init.read.limit(P.Plan.bin() ++ "/vk8s-dns-v1", 32)
+        +bridge : Bool = cp && Bool.not(restore) && String.eq(Init.env_or(local, ""), "1")
         +steps : +List<P.Step> = GX.Extras.apply(ex, P.Plan.with_gvisor(gv, Init.join_node(CF.Config.parse(vtext), cp, P.Plan.with_ipv6_off(v6, NP.Netpol.with_cfg.v2(cp, c, Init.with_values(CF.Config.parse(vtext), Init.restore_post(restore, Init.post.of(VL.Values.split(rplan)), post), classic, c,
           Bool.not(String.is_empty(vtext)), v6))))))
-        Init.steps.next(St.ok(s1), Init.steps(PC.Pair.plan(PC.Pair.enabled(cp, marker), c, LN.LocalNet.plan(bridge, steps)), s1), s1)
+        Init.steps.next(St.ok(s1), Init.steps(PC.Pair.plan(PC.Pair.enabled(cp, marker), c, LD.LocalDns.plan(LD.LocalDns.enabled(bridge, dns), LN.LocalNet.plan(bridge, steps))), s1), s1)
 
 def Init.gvisor_note(on: Bool) -> String:
   match on:
