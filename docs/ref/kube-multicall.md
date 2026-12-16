@@ -582,6 +582,102 @@ release build continues to use the stock image. Shipping the trial
 would need a reproducible dependency set, a fallback for older workers
 and checks on the cost of initializing the plugins in every command.
 
+### Isolating DNS initialization from the eight existing commands
+
+We tested CoreDNS 1.14.2 in the Linux ARM64 Kubernetes 1.36.6
+executable with kube-router. The two groups are all eight original
+commands together and CoreDNS alone. Keeping the original group
+intact preserves indirect registrations that were missing in the
+[per-command experiment](#selective-package-initialization-on-arm64).
+The combined graph added 553 packages. All the original packages
+except the dispatcher's main package kept their imports. The build
+uses Kubernetes' vendored versions of common dependencies, including
+the DNS library dependencies already used by kubeadm.
+
+| Bytes | Control | Trial |
+| --- | ---: | ---: |
+| Shared executable before compression | 132,841,737 | 151,519,497 |
+| Node image | 35,459,072 | 38,846,464 |
+| Separate main CoreDNS layer in the probe | 11,636,736 | 0 |
+| Node image plus that layer | 47,095,808 | 38,846,464 |
+
+These two files could save **7.87 MiB** if the Deployment can run
+from the shared executable without pulling the stock image. The
+node image grew by 3.23 MiB, which would also affect workers that
+never run DNS. We verified the packed executable by extracting it
+and comparing every byte. The trial node image SHA-256 was
+`f5c8e878d519bd4cfdc6c87c7eb9f413ec3d343230d73bd44207fb0a6dcbf4e1`.
+
+We booted the customized Hadron kernel with 384 MiB and one vCPU
+twice. The control mounted the original DNS layer and the trial
+used the node disk alone for DNS. Both used the same base image.
+All eight commands returned identical stdout and stderr for help
+after filtering initialization traces. All eight reported 1,257
+initializing packages per command in both boots. Kubelet allocated
+14,804,648 bytes in the control and 14,801,256 in the trial.
+CoreDNS reported 588 versus 638 initializing packages and allocated
+5,660,760 versus 5,695,432 bytes. Both printed the same version
+and plugin list and answered a local A query from the hosts plugin.
+
+These allocations measure startup activity. They do not measure
+resident memory, idle CPU, or a full install. The experiment depends
+on private Go runtime internals and changed library versions. The
+stock image remains the default. A release would need a supported
+initialization strategy, checks on the Kubernetes plugin and custom
+Corefiles in a real Deployment, compatibility with existing workers
+and a cold install that never fetches the separate image.
+
+#### Repeating the initialization probe
+
+Use an empty scratch directory `$W` with an absolute path, the pinned
+Kubernetes archive `$KUBE_TGZ`, Go 1.26.10 and Zig 0.17.1. A second
+build from fresh sources reproduced the trial executable with SHA-256
+`5c1cae285291e9151405f62523a06111a3d5be9980115b0902d5be7fc3e79579`.
+The helper uses the release
+Bend source adaptations and downloads the pinned router inputs.
+Keep the scratch directory outside the Kubernetes tree.
+
+```sh
+set -eu
+bend host/multicall.bend -o "$W/multicall"
+"$W/multicall" shared-source "$KUBE_TGZ" "$W/base"
+base=$(echo "$W"/base/kubernetes-*)
+export GOOS=linux GOARCH=arm64 GOMAXPROCS=1
+cache=$(go env GOMODCACHE)
+go mod download -json github.com/coredns/coredns@v1.14.2 >"$W/core.json"
+grep -Fq '"Sum": "h1:L6ECLwm4Fjg7NJamtGBFDBjk/uqvCJjfgAEhrxh5zJo="' "$W/core.json"
+core=$cache/github.com/coredns/coredns@v1.14.2
+CGO_ENABLED=0 go -C "$core" list -mod=readonly -p 1 -deps \
+  -f '{{if not .Standard}}{{.ImportPath}} {{.Dir}}{{end}}' . >"$W/packages"
+python3 scripts/bench/dns-source.py "$base" "$cache" "$W/packages" "$W/trial"
+export CGO_ENABLED=1 CC='zig cc -target aarch64-linux-gnu.2.17'
+export CGO_CFLAGS='-O2 -g0' CGO_LDFLAGS='-O2 -g0'
+tags=selinux,notest,grpcnotrace
+fmt='{{.ImportPath}} {{.Standard}} {{join .Imports " "}}'
+go -C "$base" list -mod=vendor -deps -tags="$tags" -f "$fmt" \
+  ./cmd/vk8s-multicall >"$W/before"
+tags=$tags,datadog.no_waf
+trial=$W/trial/kubernetes
+go -C "$trial" list -mod=vendor -deps -tags="$tags" -f "$fmt" \
+  -overlay="$W/trial/overlay.json" ./cmd/vk8s-multicall >"$W/after"
+python3 scripts/bench/dns-init.py "$W/before" "$W/after" \
+  "$W/trial/overlay.json" "$W/init"
+go -C "$trial" build -p 1 -mod=vendor -buildvcs=false -trimpath \
+  -tags="$tags" -ldflags="$(cat "$W/base/ldflags")" -gcflags=all=-l \
+  -gcflags=std= -overlay="$W/init/split.json" -o "$W/kubelet" ./cmd/vk8s-multicall
+```
+
+The graph and runtime hashes restrict the overlay to the tested
+inputs. The generated runtime file stays in scratch space. Replace
+only `kubelet` in a scratch copy of the node tree and repack with
+the same 1 MiB XZ blocks. Run the following on an idle Mac with
+the signed ARM64 host and the matching guest files.
+
+```sh
+scripts/bench/guest-init.sh "$vk8s" "$kernel" "$cpio" "$base_img" \
+  "$control_node" "$trial_node" "$stock_dns_layer"
+```
+
 ## Shared kube-proxy on ARM64
 
 The `proxy-source ARCHIVE WORK` command prepares the Kubernetes portion

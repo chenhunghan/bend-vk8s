@@ -827,6 +827,13 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
       MC.guest(M.Multi.supported(version, arch), M.Multi.path(cwd, inputs), M.Multi.path(cwd, cache), M.Multi.path(cwd, work))
     case [p, "proxy-source", archive, work]:
       MC.proxy_source(M.Multi.path(cwd, work), M.Multi.path(cwd, archive))
+    case [p, "shared-source", archive, work]:
+      do IO<Unit>:
+        +dir : String = M.Multi.path(cwd, work)
+        +src : String = dir ++ "/kubernetes-" ++ M.Multi.commit()
+        MC.proxy_source(dir, M.Multi.path(cwd, archive))
+        MC.router.sources(True{}, False{}, dir, src, src ++ "/cmd/vk8s-multicall")
+        MC.write(dir ++ "/ldflags", M.Multi.ldflags(True{}) ++ F.Firewall.ldflags())
     case [p, "node-source", archive, work]:
       do IO<Unit>:
         +dir : String = M.Multi.path(cwd, work)
@@ -852,7 +859,7 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
     case [p, "build", arch, archive, work]:
       MC.standalone(M.Multi.commands(False{}), arch, M.Multi.path(cwd, archive), M.Multi.path(cwd, work))
     case _:
-      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | proxy-source ARCHIVE WORK | node-source ARCHIVE WORK | storage-source ARCHIVE WORK | kine-source ARCHIVE WORK | kine-ctl-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
+      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | proxy-source ARCHIVE WORK | shared-source ARCHIVE WORK | node-source ARCHIVE WORK | storage-source ARCHIVE WORK | kine-source ARCHIVE WORK | kine-ctl-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
 
 def main() -> IO(Unit):
   do IO<Unit>:
