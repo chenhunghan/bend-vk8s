@@ -1043,6 +1043,36 @@ server depends on its configuration.
 
 ## API server route memory
 
+### Share identical query parameter descriptions
+
+The [v1.36.6 installer](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/staging/src/k8s.io/apiserver/pkg/endpoints/installer.go)
+registers many routes with the same list options and pretty-print
+parameter. The ARM64 build shares these read-only parameter objects
+within one service when the name, description and data type all match.
+The lookup table lives only during registration. Each route keeps its
+own parameter list and exclusions. Calls to the exported
+`AddObjectParams` still create independent mutable objects.
+
+We compared native macOS ARM64 builds of `cmd/kube-apiserver` from the
+generated source tree, changing only the installer. Four starts per
+build used a fresh Kine database, the watch cache off, one Go worker,
+`GOGC=60`, a 240 MiB Go memory limit and a 64 KiB heap profiling rate.
+We reversed the order in two pairs. Median allocated Go heap after
+forced garbage collection was as follows.
+
+| Point in the run | Before, MiB | After, MiB |
+| --- | ---: | ---: |
+| Ready | 36.45 | 34.42 |
+| After v2 and all v3 JSON requests | 53.26 | 52.22 |
+| After all v3 protobuf requests | 55.11 | 53.91 |
+
+Both v2 encodings and all 47 v3 documents in JSON and protobuf matched
+the reference hashes in every run. Table columns for pods, services,
+nodes and namespaces also matched. With Zig 0.17.1 and 1 MiB XZ blocks,
+the ARM64 node image grew by 4 KiB, from 35,459,072 to 35,463,168 bytes.
+We checked the packed executable against the build output byte for
+byte. The effect on physical memory in a running VM is unknown.
+
 ### Defer registration stack formatting
 
 The [v1.36.6 path recorder](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/staging/src/k8s.io/apiserver/pkg/server/mux/pathrecorder.go#L107-L113)

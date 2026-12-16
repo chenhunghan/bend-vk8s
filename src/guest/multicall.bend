@@ -24,6 +24,57 @@ def Multi.source_hash() -> String:
 def Multi.go() -> String:
   "go1.26.10"
 
+# Each APIInstaller builds one service serially. Reuse documentation
+# only for identical query parameters in that service. The exported
+# AddObjectParams still returns independent mutable parameters.
+def Multi.installer_path() -> String:
+  "/staging/src/k8s.io/apiserver/pkg/endpoints/installer.go"
+
+def Multi.installer_hash() -> String:
+  "3d1ff85c47417cdacadc44a06c039f58c4f595060a33331546c63b16b2ef37f9"
+
+def Multi.query_line.go(+line: String, +text: String, options: Bool, pretty: Bool) -> String:
+  match options:
+    case True{}:
+      indent = String.take(line, Nat.sub(String.length(line), String.length(text)))
+      indent ++ "if err := docs.add(" ++ String.drop(text, String.length("if err := AddObjectParams("))
+    case False{}:
+      match pretty:
+        case True{}:
+          "\t\t\t\tParam(docs.query(ws, \"string\", " ++ String.drop(line, String.length("\t\t\t\tParam(ws.QueryParameter("))
+        case False{}:
+          line
+
+def Multi.query_line(+line: String) -> String:
+  +text = String.trim(line)
+  Multi.query_line.go(line, text, String.starts_with(text, "if err := AddObjectParams("),
+    String.starts_with(line, "\t\t\t\tParam(ws.QueryParameter(\"pretty\", "))
+
+def Multi.query_lines(lines: +List<String>) -> +List<String>:
+  match lines:
+    case Nil{}:
+      []
+    case Con{h, t}:
+      Con{Multi.query_line(h), Multi.query_lines(t)}
+
+def Multi.installer(body: String) -> String:
+  params = K.Kine.splice(Multi.query_lines(String.lines(body)), 1195n, 1195n,
+    "\t\t\t\troute.Param(docs.query(ws, typeToJSON(sf.Type.String()), jsonName, desc))")
+  cache = K.Kine.splice(params, 1157n, 1156n,
+    "\treturn queryDocs(nil).add(ws, route, obj, excludedNames...)\n}\n\n"
+    ++ "type queryDocs map[[3]string]*restful.Parameter\n\n"
+    ++ "func (docs queryDocs) query(ws *restful.WebService, dataType, name, desc string) *restful.Parameter {\n"
+    ++ "\tkey := [3]string{name, desc, dataType}\n"
+    ++ "\tif p := docs[key]; p != nil {\n\t\treturn p\n\t}\n"
+    ++ "\tp := ws.QueryParameter(name, desc).DataType(dataType)\n"
+    ++ "\tif docs != nil {\n\t\tdocs[key] = p\n\t}\n\treturn p\n}\n\n"
+    ++ "func (docs queryDocs) add(ws *restful.WebService, route *restful.RouteBuilder, obj interface{}, excludedNames ...string) error {")
+  handler = K.Kine.splice(cache, 287n, 287n,
+    "func (a *APIInstaller) registerResourceHandlers(path string, storage rest.Storage, ws *restful.WebService, docs queryDocs) (*metav1.APIResource, *storageversion.ResourceInfo, error) {")
+  String.join(K.Kine.splice(handler, 209n, 210n,
+    "\tdocs := make(queryDocs)\n\tfor _, path := range paths {\n"
+    ++ "\t\tapiResource, resourceInfo, err := a.registerResourceHandlers(path, a.group.Storage[path], ws, docs)"), "\n")
+
 # Registration stacks are only printed when two handlers claim a path.
 # Keep return PCs until then. CallersFrames also expands inlined frames.
 def Multi.mux_path() -> String:
@@ -603,7 +654,7 @@ def Multi.queue_helper() -> String:
   "/pkg/scheduler/backend/queue/testing.go"
 
 def Multi.control_hash() -> String:
-  "5ddf7438152813525d4c8388f6e988a7255819f5987fb47b5b22eff10cb7647b"
+  "826828dde8dff09cf76b100d12d80d35dda011901ca2e75f9d466181076d037e"
 
 def Multi.node_hash(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
@@ -617,9 +668,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "2e6dd52193d1dd0faf31fe31c2225ee52c34107d366b1b74d674bacfad707ea7",
+        "a2316bc55d80c0a4c437147ced83580020130f771b03d3c542de2c59799ba230",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "2277d9c94424bd7cf9b753c8e47373cad5bb2b11d6f4ca18d19d1303e1ca20b6", ""))
+          "42990a0a65c86af740828929339d7ba7313ee3754e3c64a5b9d124839aeadb3e", ""))
     case _ _:
       ""
 
