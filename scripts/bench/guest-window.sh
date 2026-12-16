@@ -19,6 +19,8 @@ $bb mkdir -p /assets /node
 $bb mount -t debugfs debugfs /sys/kernel/debug &&
 $bb mount -t squashfs -o ro /dev/vda /assets &&
 $bb mount -t squashfs -o ro /dev/vdb /node &&
+$bb insmod /lib/modules/virtio_balloon.ko &&
+echo 2 >/sys/module/page_reporting/parameters/page_reporting_order &&
 GOMAXPROCS=1 GOGC=50 GOMEMLIMIT=96MiB /probe
 $bb poweroff -f
 GUEST
@@ -27,7 +29,8 @@ chmod +x "$work/measure"
 cat "$3" >"$work/init.cpio"
 (cd "$work" && printf 'measure\nprobe\n' | cpio -o -H newc) >>"$work/init.cpio"
 for bytes in 65536 16384 4096 4096 16384 65536; do
-  perl -e 'alarm 30; exec @ARGV or die $!' -- "$1" vmm --mem 512 --cpus 1 --kernel "$2" --disk "$4:ro,$5:ro" \
+  python3 "$here/window/observe.py" perl -e 'alarm 30; exec @ARGV or die $!' -- "$1" vmm \
+    --balloon free-page-reporting --mem 512 --cpus 1 --kernel "$2" --disk "$4:ro,$5:ro" \
     --initrd "$work/init.cpio" \
     --cmdline "console=ttyAMA0 rdinit=/measure quiet panic=1 WINDOW=$bytes" \
     </dev/null 2>&1 | tee "$work/console"

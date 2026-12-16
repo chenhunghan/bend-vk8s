@@ -125,6 +125,8 @@ func run(size string) {
 	}
 	dropUnmapped()
 	fmt.Println("window", size, "union", len(union)*4, "KiB host blocks", len(blocks)*16, "KiB")
+	// Keep the commands resident through the host's nine-second sample.
+	time.Sleep(11 * time.Second)
 	for _, l := range strings.Split(read("/proc/meminfo"), "\n") {
 		if strings.HasPrefix(l, "Cached:") || strings.HasPrefix(l, "MemFree:") {
 			fmt.Println(l)

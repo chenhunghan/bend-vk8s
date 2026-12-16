@@ -1949,3 +1949,30 @@ The 4 KiB window increased minor faults further. In an
 a 4 KiB window reduced guest cache while host CPU and physical memory
 rose. These startup samples exclude steady-state requests and do not
 establish a production gain. The default stays at 64 KiB.
+
+### Physical memory after free-page reporting
+
+We repeated the six boots with the guest balloon driver loaded and
+free-page reporting at order 2, as in the production VM. This is now
+the setup in `scripts/bench/guest-window.sh`. The table above came
+from the original probe in `9a4e39f` without reporting. The two
+experiments use the same executable and command sequence.
+
+After pausing the four commands, the probe asks Linux to drop
+unmapped pages of the executable. It then leaves all four processes
+in place for eleven seconds. On macOS ARM64 we sampled the VMM's
+`ri_phys_footprint` at that point and every second through second nine.
+The final samples arrived 9.000–9.010 seconds after the first.
+CPU seconds include VM startup, the idle interval and poweroff.
+
+| Window | Initial KiB | KiB at 9 s | VMM CPU seconds |
+| ---: | ---: | ---: | ---: |
+| 64 KiB | 292,336–293,088 | 235,648–236,880 | 1.712–1.729 |
+| 16 KiB | 291,936–293,296 | 215,168–218,928 | 1.745–1.748 |
+| 4 KiB | 292,368–294,400 | 208,496–209,904 | 1.741–1.755 |
+
+At nine seconds the 16 KiB window averaged 18.77 MiB below the
+64 KiB window. Its mean CPU cost rose by 0.026 seconds per boot.
+The 4 KiB window saved another 7.66 MiB. These VMs only reached
+command help. They exclude the work of running a cluster, subsequent
+faults from requests and other host services.
