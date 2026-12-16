@@ -31,7 +31,7 @@ def check_release_kernel(work):
                     IMAGE=hashlib.sha256(raw).hexdigest()):
         repack(src, dst)
         assert src.read_bytes() == original
-        assert lzma.decompress(dst.read_bytes(), memlimit=32 << 20) == raw
+        assert lzma.decompress(dst.read_bytes(), memlimit=3 << 20) == raw
         dst.unlink()
         src.write_bytes(original[:-1] + b"!")
         repack(src, dst)

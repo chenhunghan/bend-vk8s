@@ -24,9 +24,13 @@ def repack(source, destination):
     if hashlib.sha256(raw).hexdigest() != IMAGE:
         raise ValueError("unexpected Alpine kernel payload")
     # No ARM64 BCJ filter. Older Linux hosts may have liblzma before 5.4.
-    filters = [{"id": lzma.FILTER_LZMA2, "preset": 6, "dict_size": 4 << 20}]
+    # Model the four byte positions of ARM64 instructions separately.
+    # Two literal context bits keep lc + lp within LZMA2's limit of four.
+    filters = [{"id": lzma.FILTER_LZMA2, "preset": 6, "dict_size": 2 << 20,
+                "lp": 2, "lc": 2}]
     packed = lzma.compress(raw, check=lzma.CHECK_CRC32, filters=filters)
-    if lzma.decompress(packed, memlimit=32 << 20) != raw:
+    # Leave room for decoder state in addition to the dictionary.
+    if lzma.decompress(packed, memlimit=3 << 20) != raw:
         raise ValueError("XZ kernel failed read-back")
     destination.write_bytes(packed)
     os.utime(destination, ns=(source.stat().st_atime_ns, source.stat().st_mtime_ns))

@@ -270,8 +270,9 @@ A pin bump of any of these files:
 
    For ARM64 the packer recognizes the Alpine EFI image from
    `v1.36.6-0c159773` by SHA-256. It verifies the uncompressed Linux
-   Image and packs that payload as a single XZ stream with a 4 MiB
-   dictionary. The original build directory keeps the EFI file.
+   Image and packs that payload as a single XZ stream with a 2 MiB
+   dictionary. The packer verifies the result with a 3 MiB decoder
+   limit. The original build directory keeps the EFI file.
    Other kernel hashes and AMD64 pass through unchanged.
 
    Both host build scripts apply bend-vmm `44883f8` in a temporary

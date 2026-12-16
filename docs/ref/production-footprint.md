@@ -46,6 +46,38 @@ peak physical footprint respectively. Each test took 0.43 seconds,
 so short-lived peaks may be missed. These are boot checks only.
 The production table still uses the published EFI kernel.
 
+### Smaller ARM64 kernel decoder dictionary, 2026-12-16
+
+The release packer now uses a 2 MiB XZ dictionary. The LZMA2 literal
+model distinguishes the four byte positions of an ARM64 instruction
+with `lp=2` and uses two bits of the previous byte with `lc=2`.
+The original stream used a 4 MiB dictionary and `lp=0, lc=3`.
+Both use preset 6, CRC32 and no branch filter. The new packer also
+checks the decoded bytes with a 3 MiB decoder memory limit.
+
+On macOS ARM64 we compiled the loader from bend-vmm `44883f8` with
+a test RAM buffer and timed `hvf_load_run` in a fresh child per load.
+We touched the 36,306,944-byte destination before timing and checked
+the Linux SHA-256 and trailing guard bytes afterward. These are medians
+of 16 samples per stream, reversing order on alternate rounds.
+
+| Dictionary and literal settings | Image bytes | Peak process RSS, MiB | Decode CPU, ms |
+| --- | ---: | ---: | ---: |
+| 4 MiB, original | 7,569,196 | 52.74 | 235.03 |
+| 2 MiB, new | 7,513,216 | 50.68 | 241.36 |
+| 3 MiB, new | 7,489,628 | 51.67 | 240.75 |
+| 2 MiB, new with extreme preset | 7,520,524 | 50.70 | 244.07 |
+
+The 2 MiB setting saves 55,980 installed bytes and about 2 MiB of
+peak process RSS for an extra 6.3 ms of CPU per boot. Peak RSS includes
+the test harness. These figures do not measure awake idle CPU or
+steady-state VM memory.
+
+The signed Darwin ARM64 host from `v1.36.6-79e29ef3` booted both the
+original and selected streams through `vk8s vmm` with 256 MiB, one
+vCPU, no disks and the bend-vmm test initramfs. Both emitted
+`BEND-VMM-BOOT-OK` and shut down with status zero.
+
 ### Balloon fragmentation diagnostic
 
 Two separate boots used the same staged ARM64 guest and a hostPID
