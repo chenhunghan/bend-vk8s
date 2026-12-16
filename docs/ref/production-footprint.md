@@ -2100,3 +2100,69 @@ CoreDNS and kube-proxy had zero restarts. Readiness, PodSpec lookup
 with `kubectl explain`, a ConfigMap write and read, and a Deployment
 scaled from one to two ready pods with distinct IPs all passed.
 Cleanup left no test processes.
+
+### ARM64 default launch with the updated kernel and kubelet, 2026-12-16
+
+We staged `v1.36.6-821b581e` from `5bb7a0b` using the previous guest
+inputs with the new node disk and repacked kernel. The signed Darwin
+ARM64 executable had SHA-256
+`d80b15b4403d5c89ca4d0b8752269ea82c423c6d83475a199d14292f9e0633a4`.
+We verified the signature and all 14 release checksums. A fresh
+isolated home used a private mirror of the unpublished archives.
+Bare `vk8s create one` selected two vCPUs, 2,048 MiB, one Go execution
+slot, managed single-node networking and a 900-second idle timeout.
+The installed kernel, node image and CoreDNS layer matched the inputs
+byte for byte. The VM stayed awake.
+
+After system rollout and two minutes of settling, the same four host
+processes used 12.40 CPU seconds over 601 seconds. We summed their
+`ps` times (16.28 to 28.68 seconds) and macOS physical footprints
+via `proc_pid_rusage`. Minute samples in the window ranged from
+603.19 to 627.78 MiB of memory and 82.79 to 84.03 MiB of allocated
+disk. The final disk sample includes the home (80,020 KiB) and
+executable (4,832 KiB).
+
+| Metric | Staged sample | Reduction from 75863d7 | Additional cut for release |
+| --- | ---: | ---: | ---: |
+| Physical memory at end, MiB | 627.78 | 52.4% | 166.31 |
+| CPU, % of one core | 2.0632 | 76.4% | 0.7493 percentage points |
+| Allocated disk at end, MiB | 82.86 | 81.1% | 16.99 |
+
+Both journal checkpoints completed. CoreDNS and kube-proxy reported
+zero restarts. Readiness, PodSpec lookup, a ConfigMap write and read,
+and a Deployment scaling from one to two ready pods with distinct
+addresses passed after the idle window. Cleanup left no test processes.
+One run cannot attribute changes to individual optimizations. This
+sample remains separate from the published release results.
+
+#### Where the disk space went
+
+We measured the installed files with `du -sk` during settling. The
+first nine rows total 76,048 KiB (74.27 MiB). Even without writable
+state or other cached files, these exceed the 65.871 MiB release
+threshold by 8.39 MiB.
+
+| Component | Allocated KiB |
+| --- | ---: |
+| Node disk | 34,628 |
+| Main CoreDNS layer | 11,364 |
+| Base disk | 9,028 |
+| Kernel | 7,340 |
+| Control-plane disk | 5,248 |
+| Host executable | 4,832 |
+| Host TLS libraries | 2,784 |
+| Initramfs | 808 |
+| Compressed data template | 16 |
+| Writable disk at end | 7,356 |
+| Remaining files at end, by subtraction | 1,448 |
+
+We summed the XZ streams for each regular file on the node disk
+and checked the decompressed bytes against the build inputs by
+SHA-256. The shared Kubernetes executable accounted for 20,737,236
+bytes, containerd and ctr for 8,719,992, runc for 2,757,592, the
+shim for 1,956,684, the CNI plugins for 1,095,260 and the pause
+archive for 190,012. The remaining 2,296 bytes include filesystem
+metadata, the CNI marker and padding. The shared Kubernetes binary
+and the main CoreDNS layer together occupy over 30 MiB, so reducing
+duplication between those builds is worth testing against the
+[earlier CoreDNS experiment](kube-multicall.md#coredns-sharing-experiment-on-arm64).
