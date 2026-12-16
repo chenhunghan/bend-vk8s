@@ -791,6 +791,37 @@ server depends on its configuration.
 
 ## API server route memory
 
+### Defer registration stack formatting
+
+The [v1.36.6 path recorder](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/staging/src/k8s.io/apiserver/pkg/server/mux/pathrecorder.go#L107-L113)
+stores a formatted stack for each registered path to diagnose duplicate
+registrations. The ARM64 control-plane builder checks the source hash
+and changes this private map to hold return addresses. A duplicate
+formats both stacks with `runtime.CallersFrames`. The report retains
+function names, files and line numbers, including inlined calls.
+It omits the goroutine header, argument values and instruction offsets.
+Unregister still removes the old trace. Request dispatch is unchanged.
+
+On macOS ARM64 with Go 1.26.10 and one Go execution slot, five runs
+of 1,000 registrations each gave median trace capture times of
+1,805 ns before and 265 ns after. Allocation fell from 1,664 to
+32 bytes per call in this shallow benchmark. Both costs depend on
+call depth. The race detector passed the upstream mux tests and a
+duplicate report test with more than 80 frames. Run
+`tests/storage.sh KUBERNETES_SOURCE.tgz KINE_SOURCE.tgz -run '^TestVK8SRegistrationTrace$' -bench '^BenchmarkVK8SRegistrationTrace$' -benchtime=1000x`.
+
+We compared native API servers with and without this change using
+the [full read sequence](#native-api-server-after-full-reads) above.
+Mean Go heap at readiness fell from 39.61 to 38.26 MiB. After the
+v3 JSON reads it fell from 56.65 to 55.52 MiB, and after protobuf
+from 58.14 to 57.88 MiB. The protobuf ranges overlapped. All eight
+runs matched on v2 and v3 response hashes and table columns. Both
+Linux ARM64 toolchains still produced 132,776,201-byte executables.
+With Zig 0.17.1 the XZ node image grew by 4 KiB to 35,450,880 bytes.
+These trials do not measure host memory or idle CPU in a VM.
+
+### Defer route regular expressions
+
 The [v1.36.6 API server](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/staging/src/k8s.io/apiserver/pkg/server/handler.go)
 uses go-restful's CurlyRouter. It matches requests using path tokens.
 Upstream also keeps a compiled regular expression for each registered

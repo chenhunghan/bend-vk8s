@@ -35,6 +35,8 @@ builder=k8s.io/kube-openapi/pkg/builder
 cp tests/openapi/builder/*_test.go "${ks[0]}/vendor/$builder/"
 cp tests/openapi/*_test.go "${ks[0]}/vendor/$schema/"
 cp tests/printers/*_test.go "${ks[0]}/pkg/printers/internalversion/"
+mux=k8s.io/apiserver/pkg/server/mux
+cp tests/mux/*_test.go "${ks[0]}/staging/src/$mux/"
 routes=github.com/emicklei/go-restful/v3
 cp tests/routes/*_test.go "${ks[0]}/vendor/$routes/"
 v2=k8s.io/kube-openapi/pkg/handler
@@ -42,5 +44,5 @@ cp tests/openapi/v2/routes/*_test.go "${ks[0]}/staging/src/k8s.io/apiserver/pkg/
 cp tests/openapi/v2/*_test.go "${ks[0]}/vendor/$v2/"
 env -u GOWORK VK8S_V3="${ks[0]}/api/openapi-spec/v3" VK8S_SWAGGER="${ks[0]}/api/openapi-spec/swagger.json" \
   VK8S_TEST_KINE="$work/store" go -C "${ks[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath \
-  -tags=selinux,notest,grpcnotrace -count=1 "$@" "$routes" "$schema" "$builder" "$v2" "$i18n" "$fake" \
+  -tags=selinux,notest,grpcnotrace -count=1 "$@" "$routes" "$mux" "$schema" "$builder" "$v2" "$i18n" "$fake" \
   ./pkg/printers ./pkg/printers/internalversion k8s.io/apiserver/pkg/server/routes k8s.io/apiserver/pkg/storage/storagebackend/factory

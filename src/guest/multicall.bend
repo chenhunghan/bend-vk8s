@@ -24,6 +24,32 @@ def Multi.source_hash() -> String:
 def Multi.go() -> String:
   "go1.26.10"
 
+# Registration stacks are only printed when two handlers claim a path.
+# Keep return PCs until then. CallersFrames also expands inlined frames.
+def Multi.mux_path() -> String:
+  "/staging/src/k8s.io/apiserver/pkg/server/mux/pathrecorder.go"
+
+def Multi.mux_hash() -> String:
+  "b109f235fd9ac28acd7244f3121dc15207d8bf0bc026a596cfdd2a7d9f555c62"
+
+def Multi.mux(body: String) -> String:
+  trace = K.Kine.splice(String.lines(body), 107n, 108n,
+    "type registrationStack []uintptr\n\n"
+    ++ "func (s registrationStack) String() string {\n"
+    ++ "\tframes := runtime.CallersFrames(s)\n\tvar b strings.Builder\n"
+    ++ "\tfor {\n\t\tf, more := frames.Next()\n"
+    ++ "\t\tfmt.Fprintf(&b, \"%s\\n\\t%s:%d\\n\", f.Function, f.File, f.Line)\n"
+    ++ "\t\tif !more { return b.String() }\n\t}\n}\n\n"
+    ++ "func (m *PathRecorderMux) trackCallers(path string) {\n"
+    ++ "\tvar buf [64]uintptr\n\tpcs := buf[:]\n"
+    ++ "\tn := runtime.Callers(2, pcs)\n"
+    ++ "\tfor n == len(pcs) {\n\t\tpcs = make([]uintptr, 2*n)\n"
+    ++ "\t\tn = runtime.Callers(2, pcs)\n\t}\n"
+    ++ "\tstack := append(registrationStack(nil), pcs[:n]...)")
+  init = K.Kine.splice(trace, 90n, 90n, "\t\tpathStacks:      map[string]registrationStack{},")
+  fields = K.Kine.splice(init, 55n, 55n, "\tpathStacks map[string]registrationStack")
+  String.join(K.Kine.splice(fields, 22n, 22n, "\t\"runtime\""), "\n")
+
 # CurlyRouter uses tokens. Without a colon the pinned template generator
 # only emits quoted literals and fixed capture groups. Bound that fast
 # path to short, valid UTF-8 expressions. Validate all others eagerly.
@@ -428,9 +454,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "a10f669c1b6e17a31df4a410c0d30972abfba1618e4e96ef95a22f083522c0ff",
+        "f07a3e75340407415f739257e64b8adeb78cb799fc1a15a50b006347af5f89ec",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "f9cf621a493c4db0910451bb23a6081db5b5e7318049add6b6d26c208723a50c", ""))
+          "9c83302d5750f60e1b01220dd7b48e18cbf202155bb3a388a3e7d425015d13fa", ""))
     case _ _:
       ""
 
