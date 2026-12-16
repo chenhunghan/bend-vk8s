@@ -64,9 +64,9 @@ also include the cost of serving the diagnostic requests.
 The shared v1.36.6 builder checks and adapts four files in
 [the kubelet volume manager](https://github.com/kubernetes/kubernetes/tree/1b2171b110bb2a2542e1322035c6583ec86eb976/pkg/kubelet/volumemanager).
 The reconciler and desired state populator supply a local array for up
-to eight entries per call. Each scan still takes a read lock and builds
+to 16 entries per call. Each scan still takes a read lock and builds
 a fresh list, then releases the lock before processing entries. More
-than eight volumes trigger the original capacity estimate. A volume
+than 16 volumes trigger the original capacity estimate. A volume
 shared by multiple pods can still grow the list. Other implementations
 keep using the existing interface. The actual state cache allocates
 detach storage only on finding the first unmounted volume.
@@ -79,7 +79,7 @@ We ran `BenchmarkVK8SVolumeSnapshots` with Go 1.26.10, one execution
 slot, 50,000 iterations per sample and AB BA order. Each iteration
 lists desired, mounted and unmounted volumes with one pod per volume
 and no pending detaches. We used the original three methods on
-`6d4bb97` and the revised polling calls on the new build. The
+`6d4bb97` and the first buffered polling calls at `148a1de`. The
 benchmark's unbuffered case on the new build already includes lazy
 detach allocation, so it only isolates the two caller buffers.
 
@@ -92,6 +92,57 @@ detach allocation, so it only isolates the two caller buffers.
 
 These measurements exclude the operations performed on each list.
 They do not establish a change in whole-cluster footprint.
+
+### Sizing the buffers for a default node
+
+We repeated the kubelet profile on a signed staged build from
+`148a1de`. The two builds used the same kernel, initramfs, base
+disk, control-plane disk and DNS layer. In both runs we checked
+the mounted node image and local pod networking. Each profile
+included three 48-second CPU requests and the surrounding allocation
+profiles. We read kubelet metrics at the start and end of the
+145-second interval.
+
+| Kubelet metric | ba29f69f | 3dbd33ed |
+| --- | ---: | ---: |
+| Allocated bytes | 73,044,176 | 49,283,256 |
+| Allocations | 687,869 | 347,245 |
+| Process CPU seconds | 1.00 | 0.89 |
+| Pod lifecycle relists | 145 | 144 |
+
+Both guests reported three ConfigMap, six host path and two projected
+volumes in both desired and actual state. The original eight slots
+were insufficient. The second sampled allocation profile still
+attributed 9.02 MiB and 4.01 MiB to the desired and mounted lists.
+The cgroup scan fell from 19.01 MiB to 3.00 MiB in those profiles.
+The second guest also included the delayed queue and cgroup changes.
+One boot each cannot isolate their effects.
+
+After profiling the second guest, OpenAPI field help, ConfigMap
+creation and readback and scaling a Deployment to two replicas passed.
+A pod mounted ten empty directories, a ConfigMap and the guest's
+BusyBox executable. It read the ConfigMap value, wrote a distinct
+value to each directory and read all ten back three seconds later.
+Deletion and API readiness passed, and no test processes remained.
+
+We increased the caller arrays to 16 entries to cover this default
+and a few extra mounts. `TestVK8SVolumeSnapshotsDefault` checks for
+zero heap allocations in the three queries with 11 volumes. With
+the same AB BA benchmark settings as above we measured the cost of
+the larger arrays at either side of the new threshold.
+
+| Volumes | Slots | µs/iteration | Bytes/iteration | Allocations/iteration |
+| ---: | ---: | ---: | ---: | ---: |
+| 5 | 8 | 0.530–0.535 | 0 | 0 |
+| 5 | 16 | 0.576–0.616 | 0 | 0 |
+| 11 | 8 | 3.458–3.553 | 4,736 | 2 |
+| 11 | 16 | 1.196–1.217 | 0 | 0 |
+| 32 | 8 | 10.033–10.174 | 14,336 | 2 |
+| 32 | 16 | 10.004–10.047 | 14,336 | 2 |
+
+The larger arrays take more stack space. The five-volume case took
+longer, and the 32-volume timings overlapped. These results cover the
+query functions. The staged guest above used the eight-entry arrays.
 
 ## Kubelet cgroup scans on ARM64
 

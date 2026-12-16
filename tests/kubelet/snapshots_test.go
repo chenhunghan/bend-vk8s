@@ -37,9 +37,9 @@ type wrappedDesired struct{ DesiredStateOfWorld }
 type wrappedActual struct{ ActualStateOfWorld }
 
 func TestVK8SVolumeSnapshots(t *testing.T) {
-	var desired [8]VolumeToMount
-	var actual [8]MountedVolume
-	for _, tc := range [][2]int{{8, 1}, {1, 12}, {15, 2}, {2, 1}, {0, 0}, {9, 0}} {
+	var desired [SnapshotCapacity]VolumeToMount
+	var actual [SnapshotCapacity]MountedVolume
+	for _, tc := range [][2]int{{16, 1}, {1, 18}, {17, 1}, {15, 2}, {2, 1}, {0, 0}, {9, 0}} {
 		n, p := tc[0], tc[1]
 		d, a := snapshotFixture(n, p)
 		for _, wrapped := range []bool{false, true} {
@@ -54,7 +54,7 @@ func TestVK8SVolumeSnapshots(t *testing.T) {
 			if len(list) != n*p || len(mounted) != n*p {
 				t.Fatalf("fixture %v: got %d desired, %d mounted", tc, len(list), len(mounted))
 			}
-			if n*p > 0 && n*p <= 8 && !wrapped && (&list[0] != &desired[0] || &mounted[0] != &actual[0]) {
+			if n*p > 0 && n*p <= SnapshotCapacity && !wrapped && (&list[0] != &desired[0] || &mounted[0] != &actual[0]) {
 				t.Fatal("discarded small buffers")
 			}
 			keys := map[[2]string]bool{}
@@ -79,15 +79,31 @@ func TestVK8SVolumeSnapshots(t *testing.T) {
 	}
 }
 
+// CoreDNS and kube-proxy together use three ConfigMaps, six host paths
+// and two projected volumes on the default single node.
+func TestVK8SVolumeSnapshotsDefault(t *testing.T) {
+	d, a := snapshotFixture(11, 1)
+	allocs := testing.AllocsPerRun(100, func() {
+		var desired [SnapshotCapacity]VolumeToMount
+		var actual [SnapshotCapacity]MountedVolume
+		if len(GetVolumesToMountInto(d, desired[:0])) != 11 || len(GetAllMountedVolumesInto(a, actual[:0])) != 11 || len(a.GetUnmountedVolumes()) != 0 {
+			t.Fatal("wrong volume counts")
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("default volume scans allocated %.0f times per iteration", allocs)
+	}
+}
+
 func BenchmarkVK8SVolumeSnapshots(b *testing.B) {
-	for _, n := range []int{5, 32} {
+	for _, n := range []int{5, 11, 32} {
 		d, a := snapshotFixture(n, 1)
 		for _, fast := range []bool{false, true} {
 			b.Run(fmt.Sprintf("volumes=%d/buffer=%t", n, fast), func(b *testing.B) {
 				b.ReportAllocs()
 				for range b.N {
-					var desired [8]VolumeToMount
-					var actual [8]MountedVolume
+					var desired [SnapshotCapacity]VolumeToMount
+					var actual [SnapshotCapacity]MountedVolume
 					var count int
 					if fast {
 						count = len(GetVolumesToMountInto(d, desired[:0])) + len(GetAllMountedVolumesInto(a, actual[:0]))

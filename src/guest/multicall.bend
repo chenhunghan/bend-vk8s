@@ -114,21 +114,23 @@ def Multi.actual_volumes(body: String) -> String:
     ++ "\tfor _, volumeObj := range asw.attachedVolumes {\n"
     ++ "\t\tif len(volumeObj.mountedPods) == 0 {\n"
     ++ "\t\t\tif len(unmountedVolumes) == 0 { unmountedVolumes = make([]AttachedVolume, 0, len(asw.attachedVolumes)) }")
-  String.join(K.Kine.splice(lazy, 1060n, 1062n,
-    Multi.volume_scan("GetAllMountedVolumes", "MountedVolume", "ActualStateOfWorld", "actualStateOfWorld", "asw", "mountedVolume", "asw.attachedVolumes")), "\n")
+  mounted = K.Kine.splice(lazy, 1060n, 1062n,
+    Multi.volume_scan("GetAllMountedVolumes", "MountedVolume", "ActualStateOfWorld", "actualStateOfWorld", "asw", "mountedVolume", "asw.attachedVolumes"))
+  # The default single node has 11 volumes after system rollout.
+  String.join(K.Kine.splice(mounted, 1057n, 1057n, "\nconst SnapshotCapacity = 16\n"), "\n")
 
 def Multi.desired_volumes(body: String) -> String:
   String.join(K.Kine.splice(String.lines(body), 587n, 590n,
     Multi.volume_scan("GetVolumesToMount", "VolumeToMount", "DesiredStateOfWorld", "desiredStateOfWorld", "dsw", "volumesToMount", "dsw.volumesToMount")), "\n")
 
 def Multi.mount_loop(owner: String) -> String:
-  "\tvar snapshot [8]cache.VolumeToMount\n"
+  "\tvar snapshot [cache.SnapshotCapacity]cache.VolumeToMount\n"
   ++ "\tfor _, volumeToMount := range cache.GetVolumesToMountInto(" ++ owner ++ ".desiredStateOfWorld, snapshot[:0]) {"
 
 def Multi.reconcile_volumes(body: String) -> String:
   mount = K.Kine.splice(String.lines(body), 171n, 171n, Multi.mount_loop("rc"))
   String.join(K.Kine.splice(mount, 150n, 150n,
-    "\tvar snapshot [8]cache.MountedVolume\n"
+    "\tvar snapshot [cache.SnapshotCapacity]cache.MountedVolume\n"
     ++ "\tfor _, mountedVolume := range cache.GetAllMountedVolumesInto(rc.actualStateOfWorld, snapshot[:0]) {"), "\n")
 
 def Multi.populate_volumes(body: String) -> String:
@@ -583,9 +585,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "a741bdaa5c76d5aabcbdcd325c217818cca1ec8a669d247b1d758233d231e8f8",
+        "876e66a327b135be2f40febee33cdef85bc723c7dd3a042a57b57f1e10fc17f3",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "47781001fd654bd46f9023c38a2afdd8ad6d3a1e21eacc2fd2f246eaec302cae", ""))
+          "146ca7563652b1329c331360e35a25c75e1c5ecce93423019d3cde987fedce6f", ""))
     case _ _:
       ""
 
