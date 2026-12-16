@@ -361,6 +361,38 @@ versions, and `kubectl explain pod.spec`. The Linux ARM64 node image
 remained 35,446,784 bytes. These measurements cover the API server
 in isolation and do not establish an idle VM footprint change.
 
+### Returning idle API server pages after startup
+
+We tested a one-time call to Go's `debug.FreeOSMemory` in a private
+macOS ARM64 build of the seven-command launcher at `25c3830`. We also
+tried a separate `runtime.GC` immediately before that call. Both ran
+12 seconds after launcher initialization. The control did neither.
+All runs sampled Go memory statistics at the same times.
+
+Each run used a fresh Kine database, a temporary Unix socket, one Go
+execution slot, GOGC 50 and a 640 MiB soft memory limit. The temporary
+path bypasses the guest's shared Kine connection. We fetched the v3
+discovery index after readiness and checked readiness again after
+60 seconds. All six checks at the end passed. The order was A B C C B A.
+Values are mean API server physical footprint in MiB from macOS
+`proc_pid_rusage`. The last column gives elapsed time for the Go calls.
+
+| Action | 10 s | 12 s, after action | 60 s | Mean elapsed |
+| --- | ---: | ---: | ---: | ---: |
+| A. Control | 87.53 | 87.56 | 88.71 | — |
+| B. FreeOSMemory | 87.20 | 85.60 | 86.97 | 27.8 ms |
+| C. GC then FreeOSMemory | 94.72 | 89.33 | 90.25 | 51.1 ms |
+
+Both C runs had completed one fewer automatic collection at ten
+seconds. Their larger initial drop did not produce the lowest final
+footprint. At 60 seconds B averaged 1.74 MiB below A. The control
+already had just 5.04 MiB of idle heap spans left to return, measured
+as `HeapIdle - HeapReleased`. Its in-use spans occupied 53.99 MiB,
+including 38.71 MiB of allocated objects. Returning idle spans cannot
+release unused space within those active spans. We kept the existing
+collector policy. This small native trial does not measure guest CPU
+or establish a sustained saving in the Linux VM.
+
 ### Earlier discovery-only comparison
 
 We loaded all 64 JSON fixtures in Kubernetes `api/openapi-spec/v3`
