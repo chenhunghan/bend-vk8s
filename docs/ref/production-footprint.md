@@ -2361,3 +2361,39 @@ two samples each cannot establish a latency regression. These probes
 omit the node services, controller manager, scheduler, system pods,
 persistent disk and user workloads. The production default remains
 Alpine pending full-cluster validation and a reproducible release build.
+
+### First full cluster boot with the customized kernel
+
+On macOS ARM64 we staged the unpublished guest `v1.36.6-a092f624`.
+The ad hoc signed Darwin executable had SHA-256
+`fa3b57bedce2211f2b5298f363e9891200cc6b14e6e9992102a4e5f966b80de1`.
+All 14 release checksums passed. A fresh isolated home and private
+download mirror kept the installed clusters separate. We used
+`vk8s create one` with the default two vCPUs, 2,048 MiB, one Go
+execution slot, free-page reporting and managed pod networking.
+
+The node reported `7.3.0-vk8s-hadron`. The API was ready and CoreDNS
+and kube-proxy rolled out. The VM attached the expected three
+read-only disks. The installed kernel, initramfs, base disk, node
+disk and CoreDNS layer matched the staged files byte for byte.
+Repacking with the matching kernel config and the original built-in
+module list also reproduced the initramfs and base disk exactly.
+
+| Allocated space, KiB | Earlier staged Alpine | Customized Cloud |
+| --- | ---: | ---: |
+| Kernel | 7,340 | 4,112 |
+| Base disk | 9,028 | 7,628 |
+| Initramfs | 808 | 732 |
+| All three | 17,176 | 12,472 |
+
+The difference of 4,704 KiB includes the refreshed Debian files
+described above. The guest assets, main DNS layer and executable
+alone occupied 55,148 + 11,364 + 4,832 KiB, or 69.67 MiB. That
+exceeds the release disk target by 3.80 MiB before writable state.
+
+The host safety guard ended the first attempt after minute eight
+when free memory fell below the reserve. The four processes together
+used 598.95 MiB of physical memory at that sample. Allocated space
+including the executable was 79.43 MiB. Cleanup removed the test
+cluster and all four processes. We exclude this interrupted sample
+from the ten-minute comparison.
