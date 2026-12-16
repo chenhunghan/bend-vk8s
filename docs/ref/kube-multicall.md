@@ -51,6 +51,51 @@ The files above exclude the guest root, kernel, host, shared layers
 and cluster state. See the [later ARM64 boot check](#openapi-route-callback-lifetime-on-arm64)
 for the seven-command build.
 
+## Delayed work queues on ARM64
+
+The shared v1.36.6 builder checks the hash of
+[client-go's delaying queue](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/staging/src/k8s.io/client-go/util/workqueue/delaying_queue.go#L147-L158)
+and restores the source after building. Queues using the standard
+typed queue and real clock now start their worker, ten-second ticker
+and 1,000-entry channel on the first positive delay. The caller records
+the deadline before starting the worker. Immediate adds still count
+retries. Once started, the original loop handles all pending items and
+continues until shutdown. Shutdown uses the same sync.Once to wait
+for startup or prevent it entirely.
+
+The upstream suite passed normally and with the Go race detector.
+Ten further race-enabled runs tested immediate adds, concurrent first
+delays, replacing a long delay with a shorter one and concurrent
+shutdown. With Go 1.26.10 on macOS ARM64 and one execution slot,
+`TestVK8SDelayCost` processed one immediate item per unnamed queue,
+waited 100 ms and forced GC. Three fresh processes per build in
+AB BA AB order gave these ranges for 128 live queues.
+
+| Metric | Previous | Revised |
+| --- | ---: | ---: |
+| Extra goroutines | 128 | 0 |
+| Extra heap bytes | 1,356,528–1,356,848 | 131,584–131,632 |
+
+Four fresh API servers per build returned matching OpenAPI hashes
+and table columns. Mean Go heap after GC fell from 38.45 to 38.07 MiB
+at readiness and from 56.10 to 55.46 MiB after JSON reads, then rose
+from 57.36 to 57.57 MiB after protobuf reads. The ranges overlap at
+every stage. CRD creation, schema changes, removal, server-side apply
+and `kubectl explain pod.spec` passed.
+
+We also started fresh native API servers with Kine, controller manager
+and scheduler in AB BA order. After ten seconds both original runs
+had 26 delayed workers in the API server and 60 in the controller
+manager and scheduler combined. Both revised runs had two and four
+respectively. The three HTTPS health checks passed. Over the next
+35 seconds summed CPU time including Kine was 0.06 seconds in both
+original runs and 0.06 and 0.07 seconds in the revised runs. With
+0.01-second counter resolution we observed no clear CPU saving.
+
+The Zig 0.17.1 XZ node image grew 4 KiB to 35,459,072 bytes.
+These are build and native process diagnostics. The production
+guest and its measured footprint remain unchanged.
+
 ## Idle work queue metrics on ARM64
 
 The shared Kubernetes v1.36.6 build checks the hash of

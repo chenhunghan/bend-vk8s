@@ -78,6 +78,37 @@ def Multi.routes(body: String) -> String:
     ++ "\treturn &pathExpression{literals, names, count, routeMatcher{source: expr, re: re}, expr, tokens}, nil\n}\n"
     ++ String.join(tail, "\n")
 
+def Multi.delay_path() -> String:
+  "/staging/src/k8s.io/client-go/util/workqueue/delaying_queue.go"
+
+def Multi.delay_hash() -> String:
+  "6a69f92137eb880d6b335a5a1aad1fb98f38cfe14a9aeb9528c5b2accfe8fcb3"
+
+# A real queue needs its timer, buffer and worker only on the first delay.
+# Shutdown either waits for startup or consumes the same Once without
+# starting anything. Keep custom queues and simulated clocks eager.
+def Multi.delays(body: String) -> String:
+  send = K.Kine.splice(String.lines(body), 266n, 266n,
+    "\tcase q.waitingForAddCh <- &waitFor[T]{data: item, readyAt: readyAt}:")
+  start = K.Kine.splice(send, 262n, 262n,
+    "\treadyAt := q.clock.Now().Add(duration)\n"
+    ++ "\tif q.start != nil { q.startOnce.Do(q.start) }")
+  stop = K.Kine.splice(start, 244n, 244n,
+    "\t\tq.startOnce.Do(func(){})\n\t\tif q.heartbeat != nil { q.heartbeat.Stop() }")
+  fields = K.Kine.splice(stop, 172n, 172n,
+    "\tstartOnce sync.Once\n\tstart func()")
+  worker = K.Kine.splice(fields, 157n, 157n,
+    "\tret.start = func() {\n"
+    ++ "\t\tret.heartbeat = c.NewTicker(maxWait)\n"
+    ++ "\t\tret.waitingForAddCh = make(chan *waitFor[T], 1000)\n"
+    ++ "\t\tgo ret.waitingLoop(logger)\n\t}\n"
+    ++ "\t_, real := c.(clock.RealClock)\n\t_, standard := q.(*Typed[T])\n"
+    ++ "\tif !real || !standard { ret.startOnce.Do(ret.start) }")
+  init = K.Kine.splice(worker, 150n, 153n,
+    "\t\tclock: c,\n\t\tstopCh: make(chan struct{}),")
+  String.join(K.Kine.splice(init, 147n, 147n,
+    "func newDelayingQueue[T comparable](logger klog.Logger, c clock.WithTicker, q TypedInterface[T], name string, provider MetricsProvider) *delayingType[T] {"), "\n")
+
 def Multi.workqueue_path() -> String:
   "/staging/src/k8s.io/client-go/util/workqueue/queue.go"
 
@@ -481,9 +512,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "30882d64d3c1331a238c6e67988dfd568bf6f4a12a28173f8b2dc7c4e1174d51",
+        "ccc7f02ab1de167812f3446c4bf04c85689f8c8a995d3adf937a827212a15001",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "da2bb2d058b4f485e49209c977bb9b97ec9df0b0ac099479554e39fced69aa37", ""))
+          "2c9443ac1e73f66e242a8f0d6c234ae18c83c3adbafd06457c651dce6473bdad", ""))
     case _ _:
       ""
 

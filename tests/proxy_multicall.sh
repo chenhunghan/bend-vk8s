@@ -15,6 +15,7 @@ unset GOWORK
 export GOPROXY=off
 cp tests/workqueue/cost_test.go "${roots[0]}/staging/src/k8s.io/client-go/util/workqueue/vk8s_cost_test.go"
 cp tests/workqueue/idle_test.go "${roots[0]}/staging/src/k8s.io/client-go/util/workqueue/vk8s_idle_test.go"
+cp tests/workqueue/delay_test.go "${roots[0]}/staging/src/k8s.io/client-go/util/workqueue/vk8s_delay_test.go"
 go -C "${roots[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath k8s.io/client-go/util/workqueue
 cp tests/informer/listener_test.go "${roots[0]}/staging/src/k8s.io/client-go/tools/cache/vk8s_listener_test.go"
 go -C "${roots[0]}" test -p 1 -mod=vendor -buildvcs=false -trimpath \

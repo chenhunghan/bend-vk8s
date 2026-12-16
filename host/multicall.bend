@@ -247,12 +247,17 @@ def MC.shared_sources(shared: Bool, restore: Bool, +src: String) -> IO(Unit):
         +queue : String = src ++ M.Multi.workqueue_path()
         _ : String <- MC.run("cp", [queue, queue ++ ".original"])
         MC.adapt(queue, M.Multi.workqueue_hash(), M.Multi.workqueue)
+        +delay : String = src ++ M.Multi.delay_path()
+        _ : String <- MC.run("cp", [delay, delay ++ ".original"])
+        MC.adapt(delay, M.Multi.delay_hash(), M.Multi.delays)
     case True{} True{}:
       do IO<Unit>:
         +server : String = src ++ M.Multi.server_path()
         +path : String = src ++ M.Multi.informer_path()
         _ : String <- MC.run("mv", [server ++ ".original", server])
         +queue : String = src ++ M.Multi.workqueue_path()
+        +delay : String = src ++ M.Multi.delay_path()
+        _ : String <- MC.run("mv", [delay ++ ".original", delay])
         _ : String <- MC.run("mv", [queue ++ ".original", queue])
         _ : String <- MC.run("mv", [path ++ ".original", path])
         IO.pure(Unit, Unit{})
