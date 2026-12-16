@@ -65,6 +65,29 @@ def check_kernel(work):
     print("PASS gzip round trip, reproducibility, prepacked input and failed replacement")
 
 
+def check_builtin_netlink(work):
+    root = work / "netlink"
+    modules = root / "lib/modules/7.3-test"
+    modules.mkdir(parents=True)
+    (modules / "modules.builtin").touch()
+    (modules / "modules.dep").touch()
+    (root / "boot").mkdir()
+    config = root / "boot/config-7.3-test"
+    config.with_name("config-other").write_text("CONFIG_NETFILTER_NETLINK=y\n")
+    order = root / "order"
+    cmd = ["python3", guest / "modules.py", root, root / "ko", "/lib/modules",
+           order, "nfnetlink"]
+    for setting in (None, "m", "n"):
+        if setting:
+            config.write_text(f"CONFIG_NETFILTER_NETLINK={setting}\n")
+        failed = subprocess.run(cmd, capture_output=True)
+        assert failed.returncode and b"unknown modules: nfnetlink" in failed.stderr
+    config.write_text("CONFIG_NETFILTER_NETLINK=y\n")
+    subprocess.run(cmd, check=True)
+    assert order.read_bytes() == b""
+    print("PASS built-in nfnetlink requires the matching kernel config")
+
+
 def check_defaults(work):
     kernel = work / "kernel"
     (kernel / "lib/modules/6.18-test").mkdir(parents=True)
@@ -464,6 +487,7 @@ echo "$digest  $3"
 with tempfile.TemporaryDirectory() as tmp:
     check_kernel(Path(tmp))
     check_release_kernel(Path(tmp))
+    check_builtin_netlink(Path(tmp))
     check_defaults(Path(tmp))
     check_roles(Path(tmp))
     check_multicall(Path(tmp))

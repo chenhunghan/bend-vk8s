@@ -20,6 +20,13 @@ if wanted[:1] == ["--after"]:
 kdir = os.path.join(root, "lib/modules", os.listdir(os.path.join(root, "lib/modules"))[0])
 builtin = {os.path.basename(l.strip()).split(".")[0].replace("-", "_")
            for l in open(os.path.join(kdir, "modules.builtin"))}
+# Linux 7.3 can link nfnetlink into the kernel without listing a
+# standalone object in modules.builtin. Require the exact build's config.
+config = os.path.join(root, "boot", "config-" + os.path.basename(kdir))
+if "nfnetlink" not in builtin and os.path.isfile(config):
+    with open(config) as f:
+        if "CONFIG_NETFILTER_NETLINK=y" in f.read().splitlines():
+            builtin.add("nfnetlink")
 dep, byname = {}, {}
 for line in open(os.path.join(kdir, "modules.dep")):
     mod, _, rest = line.partition(":")

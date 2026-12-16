@@ -1,5 +1,6 @@
 """Cross-release copy-on-write installs with a local release and no VM."""
 import hashlib
+import lzma
 import os
 from pathlib import Path
 import shutil
@@ -28,7 +29,23 @@ def fixture(root):
         subprocess.run(["bash", "scripts/release-assets.sh", src, "arm64"],
                        cwd=root, check=True, stdout=subprocess.DEVNULL)
 
+    image = src / "Image"
+    original = image.read_bytes()
+    image.write_bytes(lzma.compress(original, preset=1))
     pack()
+    manifest = root / "src/cli/manifest_arm64.bend"
+    assert "# Direct XZ kernel" in manifest.read_text().splitlines()
+    host = root / "old-host"
+    host.write_bytes(bytes.fromhex("cffaedfe 0c000001") + bytes(64))
+    host.chmod(0o755)
+    rejected = subprocess.run(["bash", "scripts/release-assets.sh", "--binary",
+                               "darwin", host, "arm64"], cwd=root,
+                              text=True, capture_output=True)
+    assert rejected.returncode and "direct XZ kernel support" in rejected.stderr
+    print("PASS prepacked XZ requires a decoder in the host binary")
+    image.write_bytes(original)
+    pack()
+    assert "# Direct XZ kernel" not in manifest.read_text().splitlines()
     release = root / "out/release/arm64"
     version = (release / "VERSION").read_text().strip()
     directory = root / version

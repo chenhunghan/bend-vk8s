@@ -2270,12 +2270,22 @@ with the same absolute paths and an empty staging directory.
 make -C "$LINUX" O="$OUT" ARCH=arm64 LLVM=1 -j1 Image modules
 make -C "$LINUX" O="$OUT" ARCH=arm64 LLVM=1 -j1 INSTALL_MOD_STRIP=1 \
   INSTALL_MOD_PATH="$STAGE" modules_install
+release=$(cat "$OUT/include/config/kernel.release")
+install -Dm644 "$OUT/.config" "$STAGE/boot/config-$release"
+depmod -b "$STAGE" "$release"
 xz -T1 --check=crc32 --lzma2=dict=2MiB,lc=2,lp=2 -c \
   "$OUT/arch/arm64/boot/Image" >"$STAGE/Image"
+xz -dc "$STAGE/Image" | cmp - "$OUT/arch/arm64/boot/Image"
 ```
 
-Check for built-in nfnetlink as described above before packing with
-`scripts/guest/pack.sh`. The measured build ran on macOS with a
+Pass `$STAGE` as the kernel root to `scripts/guest/pack.sh`. The resolver
+recognizes built-in nfnetlink from `CONFIG_NETFILTER_NETLINK=y` in the
+matching config when Linux omits it from `modules.builtin`. Keep that
+file unmodified. Use `$STAGE/Image` in the staged release directory.
+The release packer marks precompressed XZ kernels as requiring a host
+with a direct XZ decoder.
+
+The measured build ran on macOS with a
 case-sensitive scratch volume, GNU Make 4.4.1, GNU sed, Bison 3.8.2
 and LLVM 22.1.8. Local host-tool adaptations provided ELF and byte
 order headers, avoided a Darwin UUID type conflict and used the cpio
