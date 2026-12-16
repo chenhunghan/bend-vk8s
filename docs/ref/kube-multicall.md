@@ -511,6 +511,47 @@ booted with that image, reached API, node, proxy and DNS readiness and
 printed localized kubectl help in English and Simplified Chinese.
 These guest changes need a release before they reach plain installs.
 
+## Selective package initialization on ARM64
+
+For two builds of the same version, run
+`scripts/bench/guest-init.sh VK8S KERNEL VK8S.CPIO BASE.IMG CONTROL.NODE.IMG TRIAL.NODE.IMG`
+with a signed ARM64 host. It boots each read-only disk separately
+with one vCPU and 384 MiB. It runs all eight names against the shared
+executable with `GODEBUG=inittrace=1`, sums startup allocations and
+compares SHA-256 hashes of both help streams after removing Go traces.
+A difference requires review. This checks only startup and help.
+
+The control reproduced the `5bb7a0b` Kubernetes executable byte for
+byte. A temporary Go 1.26.10 build overlay selected initialization
+tasks by command name and transitive imports from `go list -deps`.
+It kept the standard library, included both controllers for the
+paired path and ran all tasks for unknown commands. It looked up
+each task's first function by package at startup. The compressed
+file grew from 20,737,236 to 20,786,200 bytes.
+
+Each control command initialized 1,257 packages and allocated about
+14.8 MB during initialization. In the trial kubelet allocated 8.86 MB,
+the API server 9.73 MB, the controller manager 11.23 MB and kube-proxy
+7.52 MB. Most of the allocation difference did not translate into
+physical memory savings. With the four commands paused in help output
+by the [window probe](../../scripts/bench/guest-window.sh), we measured
+the following at the default 64 KiB fault window in four separate
+512 MiB boots.
+
+| Build in run order | Shared executable resident union, KiB | VMM physical footprint at 9 s, KiB |
+| --- | ---: | ---: |
+| Control | 79,804 | 234,224 |
+| Trial | 89,772 | 225,072 |
+| Trial | 89,644 | 227,136 |
+| Control | 79,736 | 233,392 |
+
+The VMM averaged 7.52 MiB less while the executable occupied 9.71 MiB
+more resident memory. These short probes cannot predict idle cluster
+memory. All eight commands exited successfully, but kubeadm lost 28
+long options and kube-proxy lost 25, including cAdvisor flags.
+Package initialization can register options outside a command's direct
+import tree. We discarded the overlay and kept normal Go initialization.
+
 ## CoreDNS sharing experiment on ARM64
 
 A local test linked all CoreDNS 1.14.2 plugins into the seven-command
