@@ -129,6 +129,26 @@ def Multi.routes(body: String) -> String:
     ++ "\treturn &pathExpression{literals, names, count, routeMatcher{source: expr, re: re}, expr, tokens}, nil\n}\n"
     ++ String.join(tail, "\n")
 
+# In GenericPLEG identical running/exited container IDs and states cannot
+# generate lifecycle events. Keep the upstream reinspection and cache
+# paths, including when a reinspection was requested during the scan.
+def Multi.pleg_hash() -> String:
+  "683e8f6e94554970d51a467eea0638ccc291248d475eac90d3a42bfad5297cd3"
+
+def Multi.pleg(body: String) -> String:
+  call = K.Kine.splice(String.lines(body), 340n, 341n,
+    "\tallContainers := lifecycleCandidates(oldPod, pod)")
+  String.join(call, "\n") ++ "\n"
+    ++ "func sameLifecycle(a, b []*kubecontainer.Container) bool {\n"
+    ++ "\tif len(a) != len(b) { return false }\n"
+    ++ "\tfor i, c := range a {\n"
+    ++ "\t\tif c.State != kubecontainer.ContainerStateRunning && c.State != kubecontainer.ContainerStateExited { return false }\n"
+    ++ "\t\tif c.ID != b[i].ID || c.State != b[i].State { return false }\n"
+    ++ "\t}\n\treturn true\n}\n\n"
+    ++ "func lifecycleCandidates(old, current *kubecontainer.Pod) []*kubecontainer.Container {\n"
+    ++ "\tif old != nil && current != nil && sameLifecycle(old.Containers, current.Containers) && sameLifecycle(old.Sandboxes, current.Sandboxes) {\n"
+    ++ "\t\treturn nil\n\t}\n\treturn getContainersFromPods(old, current)\n}\n"
+
 def Multi.cgroup_hash() -> String:
   "d1ffd45654de8134b702d665e021c4c2deb29430aaeff3d4640dc674fb7df6cc"
 
@@ -668,9 +688,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "a2316bc55d80c0a4c437147ced83580020130f771b03d3c542de2c59799ba230",
+        "d5a6b956f5ec1f023b7cf5791a4c0c0c625faa6b76ffda75cfa4d1dc80411c0c",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "42990a0a65c86af740828929339d7ba7313ee3754e3c64a5b9d124839aeadb3e", ""))
+          "f0b496ee8de80dc2ca71d2b47072368004d5f3f88944892b12c9f0da57db76f1", ""))
     case _ _:
       ""
 

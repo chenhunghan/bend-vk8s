@@ -250,6 +250,7 @@ def MC.shared_file(restore: Bool, +path: String, hash: String, adapt: String -> 
 
 def MC.kubelet_sources(+restore: Bool, +src: String) -> IO(Unit):
   do IO<Unit>:
+    MC.shared_file(restore, src ++ "/pkg/kubelet/pleg/generic.go", M.Multi.pleg_hash(), M.Multi.pleg)
     MC.shared_file(restore, src ++ "/vendor/github.com/opencontainers/cgroups/file.go", M.Multi.cgroup_hash(), M.Multi.cgroup_read)
     MC.shared_file(restore, src ++ "/vendor/github.com/google/cadvisor/container/common/helpers.go", M.Multi.cadvisor_hash(), M.Multi.cadvisor_read)
     +dir : String = src ++ M.Multi.vol_dir()

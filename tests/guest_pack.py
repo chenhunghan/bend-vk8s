@@ -205,8 +205,8 @@ def check_multicall(work):
         "LINUX_ARM64": "826828dde8dff09cf76b100d12d80d35dda011901ca2e75f9d466181076d037e",
         "NODE_COMMANDS": ("kubelet", "kubeadm"),
         "SHARED_LINUX_ARM64": {
-            "0.14.1": "a2316bc55d80c0a4c437147ced83580020130f771b03d3c542de2c59799ba230",
-            "0.17.1": "42990a0a65c86af740828929339d7ba7313ee3754e3c64a5b9d124839aeadb3e",
+            "0.14.1": "d5a6b956f5ec1f023b7cf5791a4c0c0c625faa6b76ffda75cfa4d1dc80411c0c",
+            "0.17.1": "f0b496ee8de80dc2ca71d2b47072368004d5f3f88944892b12c9f0da57db76f1",
         },
         "NODE_LINUX_ARM64": {
             "0.14.1": "a4c9265083435737891d140139e8f0a891f3672a5eab7144e4bdc143a4ee1af4",

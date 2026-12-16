@@ -51,6 +51,54 @@ The files above exclude the guest root, kernel, host, shared layers
 and cluster state. See the [later ARM64 boot check](#openapi-route-callback-lifetime-on-arm64)
 for the seven-command build.
 
+## Kubelet lifecycle comparisons on ARM64
+
+The [v1.36.6 pod lifecycle event generator](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/pkg/kubelet/pleg/generic.go#L336-L350)
+polls the runtime and compares successive pod records. The shared ARM64
+build checks whether the running and exited containers and sandboxes
+have the same full IDs and states in the same order. If so, there are
+no events to generate. The kubelet skips building a set of IDs and
+looking each one up in both records. It still checks for a pending
+reinspection. New or missing pods, reordered lists, changed states and
+states other than running or exited follow the original algorithm.
+
+The poll interval and CRI requests are unchanged. We considered
+Kubernetes' alpha EventedPLEG. In [containerd v2.2.3](https://github.com/containerd/containerd/blob/77c84241c7cbdd9b4eca2591793e3d4f4317c590/internal/cri/server/helpers.go#L350-L369),
+a failed sandbox lookup can produce an event with no sandbox status.
+In an isolated Go test with the upstream fake runtime, we seeded the
+cache with a running container and delivered a stop event without
+sandbox status. [EventedPLEG](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/pkg/kubelet/pleg/evented.go#L220-L232)
+discarded it and still reported healthy. After the global cache time
+advanced, a newer-than query returned the old running state. In a
+separate test, a regular relist observed the exit and emitted
+`ContainerDied`. We kept polling.
+
+`tests/kubelet/lifecycle_test.go` compares the generated events with
+the upstream algorithm across 324 transitions. On macOS ARM64 with
+Go 1.26.10, one execution slot and the release inlining settings,
+one 250 ms benchmark per case measured the comparison below. Each
+pod had one sandbox and unchanged running containers.
+
+| Containers | Before, ns | After, ns | Bytes allocated before | After |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 235.9 | 9.8 | 280 | 0 |
+| 8 | 1,060 | 32.2 | 960 | 0 |
+| 32 | 5,710 | 126.3 | 4,480 | 0 |
+
+These are costs per pod comparison. The benchmark excludes runtime
+calls, changes to pod status and the rest of the relist.
+
+We also booted the Zig 0.17.1 node image in an isolated ARM64 VM
+with the signed Darwin host from `v1.36.6-79e29ef3`. Kubelet reported
+EventedPLEG off. The relist interval counter advanced from 168 to 313
+in 145 seconds. A container wrote a marker to an emptyDir, exited
+successfully and saw the marker after its first restart. A ConfigMap
+mount and reads and writes across ten emptyDir volumes passed. A
+Deployment scaled from one to two ready pods with distinct addresses.
+This boot used local assets and ran Flannel, so it only tests
+functionality. The node image occupied 35,459,072 bytes, 4 KiB less
+than the preceding query parameter build.
+
 ## Short cgroup reads on ARM64
 
 The shared v1.36.6 build lets cAdvisor and opencontainers/cgroups
