@@ -1912,3 +1912,40 @@ Its two vCPU threads accounted for about 4.58 seconds on `ps -M`
 and its main thread about 0.19 seconds. The host and guest counters
 overlap. This interval includes probe overhead. Both system pods
 had zero restarts and the API returned ready after observer removal.
+
+### Startup mapping windows on ARM64
+
+Linux can populate several adjacent page table entries on a single
+file fault. To isolate the cost we booted six 512 MiB, one-vCPU VMs
+with the staged Alpine kernel, base disk and initramfs and the node
+image from `85882bc`. The two disks were read-only. Each boot used
+a private initramfs extension. Run this diagnostic on macOS ARM64 with
+
+```sh
+scripts/bench/guest-window.sh "$vk8s" "$kernel" "$cpio" "$base_img" "$node_img"
+```
+
+The probe sets `fault_around_bytes` in the test guest and starts
+kube-apiserver, kube-controller-manager, kubelet and kube-proxy with
+`--help`. It stops each process at its first output and keeps all four
+alive. We count each present file page of the shared executable once
+by offset, excluding private copies. We separately group the guest
+physical frame numbers into aligned 16 KiB regions. These are the
+regions those pages touch. Other data can share them, so freeing a
+region's file pages need not reduce the Mac's physical footprint.
+
+| Window | File pages, KiB | 16 KiB regions, KiB | Minor faults | Major faults |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 KiB | 79,584–79,908 | 82,944–82,976 | 21,272–21,458 | 93–94 |
+| 16 KiB | 53,380–53,628 | 61,232–63,792 | 29,567–29,697 | 92–93 |
+| 4 KiB | 33,292–33,356 | 54,208–54,336 | 49,092–49,173 | 92–95 |
+
+Each range covers two fresh boots in ABC CBA order. Fault counts
+sum the four processes and include their other mappings.
+
+The 16 KiB window reduced mapped bytes while increasing minor faults.
+The 4 KiB window increased minor faults further. In an
+[earlier full-cluster trial](footprint-2026-12-11.md#ten-minute-awake-measurements)
+a 4 KiB window reduced guest cache while host CPU and physical memory
+rose. These startup samples exclude steady-state requests and do not
+establish a production gain. The default stays at 64 KiB.
