@@ -250,6 +250,9 @@ def MC.shared_sources(shared: Bool, restore: Bool, +src: String) -> IO(Unit):
         +delay : String = src ++ M.Multi.delay_path()
         _ : String <- MC.run("cp", [delay, delay ++ ".original"])
         MC.adapt(delay, M.Multi.delay_hash(), M.Multi.delays)
+        +pods : String = src ++ M.Multi.pod_mounts_path()
+        _ : String <- MC.run("cp", [pods, pods ++ ".original"])
+        MC.adapt(pods, M.Multi.pod_mounts_hash(), M.Multi.pod_mounts)
     case True{} True{}:
       do IO<Unit>:
         +server : String = src ++ M.Multi.server_path()
@@ -257,6 +260,8 @@ def MC.shared_sources(shared: Bool, restore: Bool, +src: String) -> IO(Unit):
         _ : String <- MC.run("mv", [server ++ ".original", server])
         +queue : String = src ++ M.Multi.workqueue_path()
         +delay : String = src ++ M.Multi.delay_path()
+        +pods : String = src ++ M.Multi.pod_mounts_path()
+        _ : String <- MC.run("mv", [pods ++ ".original", pods])
         _ : String <- MC.run("mv", [delay ++ ".original", delay])
         _ : String <- MC.run("mv", [queue ++ ".original", queue])
         _ : String <- MC.run("mv", [path ++ ".original", path])

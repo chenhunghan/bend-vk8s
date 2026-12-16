@@ -78,6 +78,21 @@ def Multi.routes(body: String) -> String:
     ++ "\treturn &pathExpression{literals, names, count, routeMatcher{source: expr, re: re}, expr, tokens}, nil\n}\n"
     ++ String.join(tail, "\n")
 
+def Multi.pod_mounts_path() -> String:
+  "/pkg/kubelet/cm/pod_container_manager_linux.go"
+
+def Multi.pod_mounts_hash() -> String:
+  "73797b23f60f0f13fd412813116ebb76d8e187ffe76f3c55884c946a852d4ae6"
+
+# On cgroup v2 every controller points to the same hierarchy. Keep a
+# fresh set per cleanup so subsequent passes see new and removed pods.
+def Multi.pod_mounts(body: String) -> String:
+  String.join(K.Kine.splice(String.lines(body), 270n, 270n,
+    "\tscanned := make(map[string]struct{})\n"
+    ++ "\tfor _, val := range m.subsystems.MountPoints {\n"
+    ++ "\t\tif _, seen := scanned[val]; seen { continue }\n"
+    ++ "\t\tscanned[val] = struct{}{}"), "\n")
+
 def Multi.delay_path() -> String:
   "/staging/src/k8s.io/client-go/util/workqueue/delaying_queue.go"
 
@@ -512,9 +527,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "ccc7f02ab1de167812f3446c4bf04c85689f8c8a995d3adf937a827212a15001",
+        "a9d974cd597be1c8adc27eced7d0f4fc7e97adbc59c8ff0d030a6204780b6a8c",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "2c9443ac1e73f66e242a8f0d6c234ae18c83c3adbafd06457c651dce6473bdad", ""))
+          "a1dec6aebcfe87a211f2307f5d4ceab8438a4180e764bf54819b83907a8dc11b", ""))
     case _ _:
       ""
 

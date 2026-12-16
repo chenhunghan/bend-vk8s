@@ -51,6 +51,41 @@ The files above exclude the guest root, kernel, host, shared layers
 and cluster state. See the [later ARM64 boot check](#openapi-route-callback-lifetime-on-arm64)
 for the seven-command build.
 
+## Kubelet cgroup scans on ARM64
+
+In Kubernetes v1.36.6 the Linux kubelet
+[records one mount per controller](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/pkg/kubelet/cm/helpers_linux.go#L262-L285).
+All cgroup v2 controllers share a root. During pod cleanup,
+[GetAllPodsFromCgroups](https://github.com/kubernetes/kubernetes/blob/1b2171b110bb2a2542e1322035c6583ec86eb976/pkg/kubelet/cm/pod_container_manager_linux.go#L257-L312)
+reads each of the three QoS directories on every mount. The shared
+build now visits each distinct mount path once per call. This keeps
+separate hierarchies visible and retains the original directory
+filtering, systemd name conversion and error handling. A change to a
+directory after its scan can wait until the next cleanup. The set
+of visited paths is local to the call. The builder checks the source
+hash before editing and restores the original file after building.
+
+We ran the upstream `TestIsCgroupPod` and the new `TestVK8SPodMounts`
+in a diskless 512 MiB Linux ARM64 VM. Both passed twice. The fixture
+exercises repeated and separate mounts, missing directories, a
+symlink, a rename between calls and a non-directory error.
+
+`BenchmarkVK8SPodMounts` puts one pod directory and 60 ordinary files
+in each QoS directory on tmpfs. With one vCPU, Go 1.26.10, 150 calls
+per sample and AB BA order, the two runs per build gave these ranges.
+
+| Controllers on one mount | Build | µs/call | Bytes/call | Allocations/call |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | Previous | 41.9–43.1 | 23,537 | 436 |
+| 1 | Revised | 47.0–52.2 | 23,537 | 436 |
+| 8 | Previous | 313.4–325.4 | 185,494 | 3,474 |
+| 8 | Revised | 44.8–46.5 | 23,537 | 436 |
+
+One-controller timings were slower in these short runs. Eight
+controllers needed 87.3% fewer allocated bytes for this operation.
+The fixture measures directory scanning in isolation. It omits kernel
+cgroup file generation and other work in the kubelet sync loop.
+
 ## Delayed work queues on ARM64
 
 The shared v1.36.6 builder checks the hash of
