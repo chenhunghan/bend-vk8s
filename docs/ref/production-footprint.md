@@ -1758,6 +1758,53 @@ The safety monitor stopped the run when another VM started. It
 confirmed that no test processes remained. This covers eight of the
 planned ten idle minutes and cannot establish a production result.
 
+### Full awake interval with idle queue timers stopped
+
+We staged `v1.36.6-ba29f69f` locally using the node disk from
+`114aa1f` and the other guest inputs from `v1.36.6-2f986adf`.
+The signed Darwin ARM64 executable had SHA-256
+`7b5089d756c4cfc3ae7e29ec232d747006d1f5b9b5fde9af3e1d933ca3843c74`.
+The new node disk includes the OpenAPI v3 cache, deferred route
+trace formatting and client-go queue timer changes. The host
+downloaded pinned archives from a local mirror in an isolated home.
+We checked the attached disks and compared the installed node image,
+kernel and CoreDNS layer byte for byte with their build outputs.
+This guest is unpublished and excluded from the production table.
+
+We ran `vk8s create one` with automatic sleep enabled. Two minutes
+after system rollout, we started a ten-minute sample. The four PIDs
+remained the same. Their summed CPU time rose from 16.48 to 29.10
+seconds over 601 seconds. We sampled macOS physical footprint via
+`proc_pid_rusage` and allocated disk via `du -sk`. Disk includes the
+home and the executable. No observer pod ran during the measurement.
+
+| Metric | Staged sample | 80% target |
+| --- | ---: | ---: |
+| Physical memory at end, MiB | 629.11 | 263.70 |
+| CPU, % of one core | 2.100 | 1.7519 |
+| Allocated disk at end, MiB | 82.92 | 87.83 |
+
+Minute samples ranged from 605.96 to 629.11 MiB physical memory
+and 82.86 to 84.12 MiB allocated disk in the measurement window.
+Both journal checkpoints completed. The writable disk occupied
+7,360 KiB at the end. Another VM on this Mac had brief CPU bursts.
+Two earlier boots stopped during settling when the host activity
+guard fired. One completed run cannot isolate the effect of timers.
+
+We repeated the procedure with the earlier staged
+`v1.36.6-2f986adf` guest. The guard stopped that comparison when
+another VM started. Over the first 180 seconds after settling in
+each boot, CPU time was 5.07 seconds for the earlier build and
+3.96 seconds for the newer one. This is a short comparison of
+different builds under different background loads.
+
+After the idle sample CoreDNS and kube-proxy had zero restarts.
+Readiness, `kubectl explain pod.spec` and ConfigMap creation and
+readback passed. We created a Deployment using the cached pause
+image, waited for rollout and scaled from one to two replicas.
+Both pods were ready with distinct IPv4 addresses. We deleted the
+Deployment and checked readiness again. Cleanup left no test processes.
+
 ## Repeating the default benchmark
 
 From the repository root on macOS, with out/vk8s built, run
