@@ -30,7 +30,12 @@ awk '!/^#/ && NF' "$sets" > "$w/sets"
 if [ -n "$version" ]; then
   # Both roles can share the source archive, compiler and temporary Go cache.
   bend "$here/../../host/multicall.bend" -o "$w/multicall"
-  "$w/multicall" guest "$version" "${ARCH:?}" "$a" "$out/.kube-cache" "$w/multi.noindex"
+  # Resolve the source staging helper from the checkout even when the
+  # packer was invoked from another directory with relative paths.
+  inputs=$(cd "$a" && pwd)
+  dest=$(cd "$out" && pwd)
+  build=$(cd "$w" && pwd)
+  (cd "$here/../.." && "$build/multicall" guest "$version" "${ARCH:?}" "$inputs" "$dest/.kube-cache" "$build/multi.noindex")
 fi
 while read -r s files <&3; do
   # Stream the selected files from the original tree directly to sqfstar.

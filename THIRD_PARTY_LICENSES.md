@@ -36,16 +36,17 @@ Homebrew's `openssl@3`; its license is the release's
 
 These components come from the release bundle of
 https://github.com/loft-sh/kubernetes v1.36.6 (Apache-2.0), with
-packaging changes for new ARM64 builds. The control-plane disk combines
-kube-apiserver, kube-controller-manager, kube-scheduler and kubectl in
-one executable built from [upstream Kubernetes v1.36.6](https://github.com/kubernetes/kubernetes/tree/1b2171b110bb2a2542e1322035c6583ec86eb976).
-With a pinned Zig version, the node disk combines kubelet and kubeadm
-in a second executable from the same source. vk8s adapts the Go entry
-points and adds dispatch by executable name.
+packaging changes for new ARM64 builds. Complete ARM64 role builds with
+a pinned Zig version share one executable on the node disk. It includes
+the seven [upstream Kubernetes v1.36.6](https://github.com/kubernetes/kubernetes/tree/1b2171b110bb2a2542e1322035c6583ec86eb976)
+commands below, kube-router and CoreDNS. vk8s adapts the Go entry
+points, limits CoreDNS flag registration to the DNS command and adds
+dispatch by executable name.
 
 | Component | Version | License | Source |
 |---|---|---|---|
-| Kubernetes (kube-apiserver, kube-controller-manager, kube-scheduler, kubelet, kubeadm, kubectl) | v1.36.6 | Apache-2.0 | https://github.com/kubernetes/kubernetes |
+| Kubernetes (kube-apiserver, kube-controller-manager, kube-scheduler, kubelet, kubeadm, kubectl, kube-proxy) | v1.36.6 | Apache-2.0 | https://github.com/kubernetes/kubernetes |
+| CoreDNS (shared ARM64 executable) | v1.14.2 | Apache-2.0 | https://github.com/coredns/coredns/tree/v1.14.2 |
 | etcd (etcd, etcdctl, etcdutl) | v3.6.16 | Apache-2.0 | https://github.com/etcd-io/etcd |
 | kine | v0.14.16.vcluster.4 | Apache-2.0 | https://github.com/loft-sh/kine |
 | konnectivity | v0.34.0 | Apache-2.0 | https://github.com/kubernetes-sigs/apiserver-network-proxy |

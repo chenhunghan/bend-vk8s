@@ -1,19 +1,17 @@
-"""Stage the CoreDNS sharing probe from an adapted eight-command tree.
+"""Map CoreDNS packages from the Go module cache into a private guest build.
 
-Build inputs are read from Go's module cache. The output directory must
-be new. Only its private copy of Kubernetes receives the extra packages.
+The Bend builder resolves the package graph, checks CoreDNS and generates
+both entry points before invoking this helper. Never modify the Go cache.
 """
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
-import shutil
-import subprocess
 
 
 def dependencies(cache, listing):
-    # Hash module-relative paths so the probe can use any GOMODCACHE.
+    # Hash module-relative paths to allow any GOMODCACHE.
     lines = []
     for line in listing.read_text().splitlines():
         pkg, path = line.split(" ", 1)
@@ -28,27 +26,22 @@ def dependencies(cache, listing):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("source", "cache", "listing", "output", "multicall"):
+    for name in ("source", "cache", "work"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
     src = args.source.resolve()
-    out = args.output.resolve()
-    if src == out or src in out.parents:
-        parser.error("use an output directory outside Kubernetes")
-    modules = (src / "vendor/modules.txt").read_text()
+    out = args.work.resolve()
+    vendor = src / "vendor"
+    modules = (vendor / "modules.txt").read_text()
     known = set(modules.splitlines())
     extra = {}
-    for pkg, path in dependencies(args.cache.resolve(), args.listing):
+    for pkg, path in dependencies(args.cache, out / "packages"):
         if pkg in known or (src / "staging/src" / pkg).is_dir() or pkg == "github.com/coredns/coredns":
             continue
         root = next(part for part in (path, *path.parents) if "@" in part.name)
         name = pkg.removesuffix("/" + str(path.relative_to(root)))
         extra.setdefault((name, root), []).append(pkg)
 
-    out.mkdir()
-    tree = out / "kubernetes"
-    shutil.copytree(src, tree, symlinks=True)
-    vendor = tree / "vendor"
     overlay = {}
     for (name, root), packages in sorted(extra.items()):
         version = root.name.split("@")[1]
@@ -66,11 +59,12 @@ def main():
                 if path.is_file() and not path.name.endswith(("_test.go", ".mod", ".sum")):
                     overlay[str(dest / path.name)] = str(path)
 
+    if hashlib.sha256(modules.encode()).hexdigest() != "5a6f30133e2f4757d69e32ad156325ab6cb9f2d9c95f705c46114eb6089aa163":
+        raise ValueError("unexpected combined guest vendor list")
     (vendor / "modules.txt").write_text(modules)
-    entry = tree / "cmd/vk8s-multicall/main.go"
+    entry = src / "cmd/vk8s-multicall/main.go"
     run = str(vendor / "github.com/coredns/coredns/coremain/run.go")
     generated = out / "entry"
-    subprocess.run([args.multicall.resolve(), "dns-entry", overlay[run], generated], check=True)
     overlay[str(entry)] = str(generated / "main.go")
     overlay[run] = str(generated / "run.go")
     (out / "overlay.json").write_text(json.dumps({"Replace": overlay}))

@@ -65,7 +65,7 @@ GitHub codeload by commit and the Go 1.26.10 toolchain. These inputs
 are outside the mirror. `host/multicall.bend` checks the
 source and Linux executable SHA-256. A first build needs Go 1.26.10
 or a Go 1.21+ launcher that can fetch it. Use Zig 0.14.1 or 0.17.1
-to [combine the seven Kubernetes commands and kube-router](ref/kube-multicall.md#one-executable-for-seven-kubernetes-commands)
+to [combine the seven Kubernetes commands, kube-router and CoreDNS](ref/kube-multicall.md#one-executable-for-seven-kubernetes-commands)
 and build SQLite-only Kine. Verify each `Multi.shared_hash` with
 the corresponding toolchain and extract node.img and control-plane.img
 into the same directory to test the six Kubernetes paths and kube-router. Run
@@ -83,6 +83,15 @@ When changing Kubernetes versions, review the [node build overlay](ref/kube-mult
 against kubeadm's uses of generic CLI flags. Run
 `tests/node_multicall.sh KUBERNETES_SOURCE.tgz` with the pinned Go
 toolchain and verify worker join on the booted candidate.
+
+The shared build also resolves CoreDNS 1.14.2 through the Go module
+cache. On upgrades, verify the [CoreDNS source checks](ref/kube-multicall.md#generating-the-shared-coredns-entry-points-in-bend),
+the dependency digest in `scripts/guest/dns-overlay.py` and both Zig
+output hashes. Confirm the node image contains `vk8s-dns-v1` only
+with the verified shared executable. Run `tests/local_dns.py` with
+Python 3 and check Service resolution and custom Corefiles in the
+guest before and after the first worker joins. Keep the separate DNS
+layer for the fallback Deployment.
 
 The combined ARM64 build fetches the pinned kube-router v2.12.0
 codeload archive and the go-iptables and go-version module ZIPs from

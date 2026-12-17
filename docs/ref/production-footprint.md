@@ -2683,3 +2683,29 @@ shared executable went from 78,224 KiB immediately after the hint to
 seconds it occupied 97,032 KiB and the host footprint was 562.16 MiB.
 We kept the kernel window and the single cleanup pass. The reduced
 window raised CPU cost even when restored before the file hints.
+
+### Reproducing the shared DNS role disks from the guest builder
+
+We ran the versioned ARM64 builder for v1.36.6 with the six Kubernetes
+inputs, Go 1.26.10 and each supported Zig version. The first run per
+toolchain started without the corresponding executable in the role
+cache. We reused local copies of the verified upstream archives,
+a populated Go module cache and Go build objects. The second run
+reused the verified executable without staging DNS sources. Both
+paths created the node marker and control-plane links.
+
+| Zig | SHA-256 of the node executable |
+| --- | --- |
+| 0.14.1 | `27190df3d9ee5daa7821e3637726580d34d7cce21eaf333abd4a34ffe13e8c9e` |
+| 0.17.1 | `f3c6fbac3cf723577ff34c45ef9195f2a2aad2de73f2543be879fba7b88ef866` |
+
+We then used `mksets.sh` with the full node and control-plane inputs,
+the verified 0.17.1 cache, one compression worker and the normal
+1 MiB XZ role format. Both outputs matched the staged cb345cf2 disks
+byte for byte. The node digest was
+`9690e0cb9f332ff9d17232ce9979e6aa1f28ad9c3eda700f172b216ba075028b`
+and the control-plane digest was
+`3a1ada49a55141a7f0059cbdb432fdfdbf1a3e48b7867948a03e8fc1aaaade48`.
+This integrates the earlier DNS saving into the builder. Count it
+once. The published assets have not changed. The worker transition
+checks used simulated commands and still need a live release test.

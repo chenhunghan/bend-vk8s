@@ -44,7 +44,9 @@ def main() -> IO(Unit):
       F.Firewall.entry("func Main() error {\n\tif err := Main(); err != nil {\n"),
       "func run() error {\n\tpflag.CommandLine = pflag.NewFlagSet(os.Args[0], pflag.ExitOnError)\n\tif err := run(); err != nil {\n"))
     +build : String = String.join(M.Multi.build([], ".", "combined", True{}, True{}), " ")
-    verify("combined build keeps kubectl and node linker", String.contains(build, "-linkmode=internal") && Bool.not(String.contains(build, "-overlay")))
+    verify("combined build keeps kubectl and node linker", String.contains(build, "-linkmode=internal") && Bool.not(String.contains(build, "node.json")))
+    verify("combined build includes the pinned DNS overlay",
+      String.contains(build, "-overlay=../dns/overlay.json") && String.contains(build, ",datadog.no_waf"))
     verify("combined build keeps standard library inlining",
       String.contains(build, " -gcflags=all=-l -gcflags=std= -o combined "))
     +worker_build : String = String.join(M.Multi.build([], ".", "worker", True{}, False{}), " ")

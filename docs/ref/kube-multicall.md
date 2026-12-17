@@ -7,7 +7,10 @@ use those downloads.
 ## One executable for seven Kubernetes commands
 
 When both role inputs are complete, ARM64 v1.36.6 builds with Zig
-0.14.1 or 0.17.1 link the six installed Kubernetes commands, kube-proxy and kube-router once.
+0.14.1 or 0.17.1 link the six installed Kubernetes commands,
+kube-proxy, kube-router and CoreDNS 1.14.2 once. The
+[DNS build](#generating-the-shared-coredns-entry-points-in-bend)
+uses the stock Go runtime.
 The node disk holds the executable as `kubelet` with relative links
 for `kubeadm` and the stock `kube-router`. The
 control-plane disk holds four relative links to `kubelet`. Standalone
@@ -578,7 +581,7 @@ The extra packages also initialized in kubelet. Its initialization
 trace showed 22,293,896 and 22,281,448 bytes allocated in two runs,
 up from 20,097,856. The trial still pulled the stock image before
 patching the Deployment. No whole-cluster saving was measured. The
-release build continues to use the stock image. Shipping the trial
+release build then used the stock image. Shipping the trial
 would need a reproducible dependency set, a fallback for older workers
 and checks on the cost of initializing the plugins in every command.
 
@@ -622,7 +625,7 @@ and plugin list and answered a local A query from the hosts plugin.
 These allocations measure startup activity. They do not measure
 resident memory, idle CPU, or a full install. The experiment depends
 on private Go runtime internals and changed library versions. The
-stock image remains the default. A release would need a supported
+stock image was the default at the time. A release would need a supported
 initialization strategy, checks on the Kubernetes plugin and custom
 Corefiles in a real Deployment, compatibility with existing workers
 and a cold install that never fetches the separate image.
@@ -643,13 +646,6 @@ bend host/multicall.bend -o "$W/multicall"
 "$W/multicall" shared-source "$KUBE_TGZ" "$W/base"
 base=$(echo "$W"/base/kubernetes-*)
 export GOOS=linux GOARCH=arm64 GOMAXPROCS=1
-cache=$(go env GOMODCACHE)
-go mod download -json github.com/coredns/coredns@v1.14.2 >"$W/core.json"
-grep -Fq '"Sum": "h1:L6ECLwm4Fjg7NJamtGBFDBjk/uqvCJjfgAEhrxh5zJo="' "$W/core.json"
-core=$cache/github.com/coredns/coredns@v1.14.2
-CGO_ENABLED=0 go -C "$core" list -mod=readonly -p 1 -deps \
-  -f '{{if not .Standard}}{{.ImportPath}} {{.Dir}}{{end}}' . >"$W/packages"
-python3 scripts/bench/dns-source.py "$base" "$cache" "$W/packages" "$W/trial" "$W/multicall"
 export CGO_ENABLED=1 CC='zig cc -target aarch64-linux-gnu.2.17'
 export CGO_CFLAGS='-O2 -g0' CGO_LDFLAGS='-O2 -g0'
 tags=selinux,notest,grpcnotrace
@@ -657,11 +653,13 @@ fmt='{{.ImportPath}} {{.Standard}} {{join .Imports " "}}'
 go -C "$base" list -mod=vendor -deps -tags="$tags" -f "$fmt" \
   ./cmd/vk8s-multicall >"$W/before"
 tags=$tags,datadog.no_waf
-trial=$W/trial/kubernetes
+# Stage only in the private source tree created by shared-source.
+"$W/multicall" dns-source "$base" "$W/base"
+trial=$base
 go -C "$trial" list -mod=vendor -deps -tags="$tags" -f "$fmt" \
-  -overlay="$W/trial/overlay.json" ./cmd/vk8s-multicall >"$W/after"
+  -overlay="$W/base/dns/overlay.json" ./cmd/vk8s-multicall >"$W/after"
 python3 scripts/bench/dns-init.py "$W/before" "$W/after" \
-  "$W/trial/overlay.json" "$W/init"
+  "$W/base/dns/overlay.json" "$W/init"
 go -C "$trial" build -p 1 -mod=vendor -buildvcs=false -trimpath \
   -tags="$tags" -ldflags="$(cat "$W/base/ldflags")" -gcflags=all=-l \
   -gcflags=std= -overlay="$W/init/split.json" -o "$W/kubelet" ./cmd/vk8s-multicall
@@ -680,27 +678,39 @@ scripts/bench/guest-init.sh "$vk8s" "$kernel" "$cpio" "$base_img" \
 
 ### Generating the shared CoreDNS entry points in Bend
 
-The source staging command above takes the compiled Bend builder as
-its last argument. It invokes `dns-entry RUN_GO WORK` with CoreDNS
-1.14.2's coremain/run.go and a new output directory. The builder
-checks the upstream file's SHA-256 before creating the directory.
-It generates the launcher with the full plugin import and a direct
+The complete ARM64 v1.36.6 guest build resolves CoreDNS only on
+a shared executable cache miss. The source probe above uses the
+same staging function. It adds entries to the private vendor tree,
+so use a fresh shared-source directory. The builder checks the
+CoreDNS module sum and the SHA-256 of go.mod, go.sum and
+coremain/run.go. It runs Go's dependency listing for Linux ARM64
+with cgo off, matching the upstream command. The package list digest
+covers import names and module-relative source paths.
+
+The helper in `scripts/guest/dns-overlay.py` leaves existing Kubernetes
+packages in place and maps the remaining files from Go's module cache.
+The final cgo build includes `datadog.no_waf` to match the upstream
+non-cgo dependency. It uses the stock Go runtime. The experimental
+init overlay above stays outside the release build.
+
+Bend generates the launcher with the full plugin import and a direct
 call to coremain.Run. Only the coredns command registers coremain's
 global flags. The original eight numbered entries retain their indices.
-The Python helper still assembles the dependency overlay for this
-experiment. The production guest build still uses eight commands.
+The generated files matched the earlier probe byte for byte. Appending
+a newline to the upstream file failed the digest check before either
+output was created.
 
-The generated main.go and run.go matched the earlier probe byte for
-byte. Appending one newline to the upstream file failed the digest
-check before either output was created. With Go 1.26.10, Zig 0.17.1
-and the stock runtime, the regenerated overlay reproduced the
-151,257,353-byte executable and SHA-256 below.
+The node role receives `vk8s-dns-v1` only after the executable matches
+the compiler-specific pin. The managed single-node plan can then run
+CoreDNS from the shared executable. The regular DNS layer remains
+available for fallback and worker expansion. A worker-only or partial
+build omits the marker.
 
 ### CoreDNS watching the Kubernetes API on ARM64
 
 We built another shared executable from the same source tree using
 the stock Go 1.26.10 runtime. Use the build command above with
-`-overlay="$W/trial/overlay.json"` in place of the init overlay.
+`-overlay="$W/base/dns/overlay.json"` in place of the init overlay.
 This keeps the dispatch and CoreDNS flag registration changes.
 The executable occupied 151,257,353 bytes with SHA-256
 `f3c6fbac3cf723577ff34c45ef9195f2a2aad2de73f2543be879fba7b88ef866`.

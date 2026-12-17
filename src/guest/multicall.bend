@@ -688,9 +688,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "d5a6b956f5ec1f023b7cf5791a4c0c0c625faa6b76ffda75cfa4d1dc80411c0c",
+        "27190df3d9ee5daa7821e3637726580d34d7cce21eaf333abd4a34ffe13e8c9e",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "f0b496ee8de80dc2ca71d2b47072368004d5f3f88944892b12c9f0da57db76f1", ""))
+          "f3c6fbac3cf723577ff34c45ef9195f2a2aad2de73f2543be879fba7b88ef866", ""))
     case _ _:
       ""
 
@@ -821,6 +821,21 @@ def Multi.dns_launcher() -> String:
 
 # CoreDNS 1.14.2 coremain/run.go registers global flags in init.
 # Keep that initialization local to the command using those flags.
+def Multi.dns_module() -> String:
+  "github.com/coredns/coredns@v1.14.2"
+
+def Multi.dns_sum() -> String:
+  "\"Sum\": \"h1:L6ECLwm4Fjg7NJamtGBFDBjk/uqvCJjfgAEhrxh5zJo=\""
+
+def Multi.dns_mod_hash() -> String:
+  "f0b793dac86aa21537b037d374112c5c50ada52a98f88ad4170ee24ce0de2feb"
+
+def Multi.dns_sum_hash() -> String:
+  "71a4d804be68b48e22ee59235733ea2a7e2127edc6c8dec2db8d00c2a21723ad"
+
+def Multi.dns_marker() -> String:
+  "coredns-1.14.2-arm64-v1\n"
+
 def Multi.dns_run_hash() -> String:
   "7e2b3741676524fe54a369dbd77b535776366b6941386b0dc345506f9767ff6d"
 
@@ -882,13 +897,13 @@ def Multi.compact_flags() -> +List<String>:
 def Multi.role_flags(node: Bool, shared: Bool) -> +List<String>:
   match shared:
     case True{}:
-      Multi.compact_flags()
+      Con{"-overlay=../dns/overlay.json", Multi.compact_flags()}
     case False{}:
       Multi.overlay_flags(node)
 
 def Multi.build(env: +List<String>, src: String, exe: String, +node: Bool, +shared: Bool) -> +List<String>:
   args : +List<String> = ["go", "-C", src, "build", "-p", "1", "-mod=vendor", "-buildvcs=false", "-trimpath",
-    "-tags=selinux,notest,grpcnotrace", "-ldflags=" ++ Multi.ldflags(node) ++ Bool.pick(String, shared, FW.Firewall.ldflags(), "")]
+    "-tags=selinux,notest,grpcnotrace" ++ Bool.pick(String, shared, ",datadog.no_waf", ""), "-ldflags=" ++ Multi.ldflags(node) ++ Bool.pick(String, shared, FW.Firewall.ldflags(), "")]
   List.append(&2, String, env, List.append(&2, String, args,
     List.append(&2, String, Multi.role_flags(node, shared), ["-o", exe, "./cmd/vk8s-multicall"])))
 

@@ -376,6 +376,39 @@ def MC.router.sources(shared: Bool, restore: Bool, +work: String, +src: String, 
         _ : String <- MC.run("rm", ["-rf", router, vendor ++ "/coreos/go-iptables", vendor ++ "/hashicorp/go-version"])
         IO.pure(Unit, Unit{})
 
+def MC.dns.entry(+source: String, +dir: String) -> IO(Unit):
+  do IO<Unit>:
+    MC.verify(source, M.Multi.dns_run_hash(), "CoreDNS coremain/run.go")
+    body : String <- MC.run("cat", [source])
+    _ : String <- MC.run("mkdir", [dir])
+    MC.write(dir ++ "/run.go", M.Multi.dns_run(body))
+    MC.write(dir ++ "/main.go", M.Multi.dns_launcher())
+
+# Select dependencies using the upstream non-cgo Linux build. The final
+# cgo build keeps Kubernetes' existing packages wherever the graphs overlap.
+def MC.dns.sources(shared: Bool, +work: String, +src: String, +env: +List<String>) -> IO(Unit):
+  match shared:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
+      do IO<Unit>:
+        +dir : String = work ++ "/dns"
+        _ : String <- MC.run("mkdir", [dir])
+        +go : +List<String> = List.append(&2, String, env, ["GOWORK=off", "GOOS=linux", "GOARCH=arm64", "CGO_ENABLED=0", "go", "-C"])
+        info : String <- MC.run("env", List.append(&2, String, go, [dir, "mod", "download", "-json", M.Multi.dns_module()]))
+        MC.check(String.contains(info, M.Multi.dns_sum()), "unexpected CoreDNS module checksum")
+        path : String <- MC.run("env", List.append(&2, String, go, [dir, "env", "GOMODCACHE"]))
+        +cache : String = String.trim(path)
+        +core : String = cache ++ "/" ++ M.Multi.dns_module()
+        MC.verify(core ++ "/go.mod", M.Multi.dns_mod_hash(), "CoreDNS go.mod")
+        MC.verify(core ++ "/go.sum", M.Multi.dns_sum_hash(), "CoreDNS go.sum")
+        MC.dns.entry(core ++ "/coremain/run.go", dir ++ "/entry")
+        packages : String <- MC.run("env", List.append(&2, String, go, [core, "list", "-mod=readonly", "-p", "1", "-deps",
+          "-f", "{{if not .Standard}}{{.ImportPath}} {{.Dir}}{{end}}", "."]))
+        MC.write(dir ++ "/packages", packages)
+        _ : String <- MC.run("python3", ["scripts/guest/dns-overlay.py", src, cache, dir])
+        IO.pure(Unit, Unit{})
+
 def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +shared: Bool, +exe: String) -> IO(Unit):
   do IO<Unit>:
     +src : String = work ++ "/kubernetes-" ++ M.Multi.commit()
@@ -384,7 +417,8 @@ def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +share
     MC.extract(extracted, work, archive)
     MC.command_sources(node, shared, src, cmd)
     MC.router.sources(shared, False{}, work, src, cmd)
-    base : +List<String> <- MC.compiler(work)
+    +base : +List<String> <- MC.compiler(work)
+    MC.dns.sources(shared, work, src, base)
     env : +List<String> = M.Multi.tool_env(base, arch, node)
     MC.proxy_sources(shared, False{}, src)
     MC.shared_sources(shared, False{}, src)
@@ -749,6 +783,7 @@ def MC.roles(hash: String, +control: Bool, node: Bool, +worker: String, +cache: 
     case shared:
       do IO<Unit>:
         MC.pinned(False{}, True{}, True{}, cache, work, shared)
+        MC.write(work ++ "/bin/node/vk8s-dns-v1", M.Multi.dns_marker())
         +dir : String = work ++ "/bin/control-plane"
         _ : String <- MC.run("mkdir", [dir])
         MC.links(M.Multi.commands(False{}), dir, "kubelet")
@@ -829,14 +864,12 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
     case [p, "proxy-source", archive, work]:
       MC.proxy_source(M.Multi.path(cwd, work), M.Multi.path(cwd, archive))
     case [p, "dns-entry", upstream, work]:
+      MC.dns.entry(M.Multi.path(cwd, upstream), M.Multi.path(cwd, work))
+    case [p, "dns-source", src, work]:
       do IO<Unit>:
         +dir : String = M.Multi.path(cwd, work)
-        +source : String = M.Multi.path(cwd, upstream)
-        MC.verify(source, M.Multi.dns_run_hash(), "CoreDNS coremain/run.go")
-        body : String <- MC.run("cat", [source])
-        _ : String <- MC.run("mkdir", [dir])
-        MC.write(dir ++ "/run.go", M.Multi.dns_run(body))
-        MC.write(dir ++ "/main.go", M.Multi.dns_launcher())
+        env : +List<String> <- MC.compiler(dir)
+        MC.dns.sources(True{}, dir, M.Multi.path(cwd, src), env)
     case [p, "shared-source", archive, work]:
       do IO<Unit>:
         +dir : String = M.Multi.path(cwd, work)
@@ -869,7 +902,7 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
     case [p, "build", arch, archive, work]:
       MC.standalone(M.Multi.commands(False{}), arch, M.Multi.path(cwd, archive), M.Multi.path(cwd, work))
     case _:
-      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | proxy-source ARCHIVE WORK | shared-source ARCHIVE WORK | dns-entry RUN_GO WORK | node-source ARCHIVE WORK | storage-source ARCHIVE WORK | kine-source ARCHIVE WORK | kine-ctl-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
+      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | proxy-source ARCHIVE WORK | shared-source ARCHIVE WORK | dns-entry RUN_GO WORK | dns-source SHARED_TREE WORK | node-source ARCHIVE WORK | storage-source ARCHIVE WORK | kine-source ARCHIVE WORK | kine-ctl-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
 
 def main() -> IO(Unit):
   do IO<Unit>:

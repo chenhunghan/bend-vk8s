@@ -263,6 +263,24 @@ chmod +x "$3"
     print("PASS role-specific markers and unversioned rebuild without stale markers")
 
 
+def check_dns_dependencies(work):
+    root = work / "dns source"
+    vendor = root / "vendor"
+    vendor.mkdir(parents=True)
+    modules = vendor / "modules.txt"
+    modules.write_text("original\n")
+    cache = work / "go cache"
+    stage = work / "dns work"
+    stage.mkdir()
+    (stage / "packages").write_text(f"example.com/unexpected {cache}/example.com/unexpected@v1.0.0\n")
+    result = subprocess.run(["python3", guest / "dns-overlay.py", root, cache, stage],
+                            capture_output=True)
+    assert result.returncode and b"unexpected CoreDNS dependencies" in result.stderr
+    assert modules.read_text() == "original\n" and list(vendor.iterdir()) == [modules]
+    assert not (stage / "overlay.json").exists()
+    print("PASS unexpected DNS package graph leaves the vendor tree untouched")
+
+
 def check_multicall(work):
     # Independent release fixtures. A changed pin must also update this test.
     config = {
@@ -271,8 +289,8 @@ def check_multicall(work):
         "LINUX_ARM64": "826828dde8dff09cf76b100d12d80d35dda011901ca2e75f9d466181076d037e",
         "NODE_COMMANDS": ("kubelet", "kubeadm"),
         "SHARED_LINUX_ARM64": {
-            "0.14.1": "d5a6b956f5ec1f023b7cf5791a4c0c0c625faa6b76ffda75cfa4d1dc80411c0c",
-            "0.17.1": "f0b496ee8de80dc2ca71d2b47072368004d5f3f88944892b12c9f0da57db76f1",
+            "0.14.1": "27190df3d9ee5daa7821e3637726580d34d7cce21eaf333abd4a34ffe13e8c9e",
+            "0.17.1": "f3c6fbac3cf723577ff34c45ef9195f2a2aad2de73f2543be879fba7b88ef866",
         },
         "NODE_LINUX_ARM64": {
             "0.14.1": "a4c9265083435737891d140139e8f0a891f3672a5eab7144e4bdc143a4ee1af4",
@@ -360,6 +378,7 @@ esac
         for disk in node_image, image:
             subprocess.run(["unsquashfs", "-processors", "1", "-mem", "8M",
                             "-no-progress", "-d", root, disk], check=True)
+        assert (root / "vk8s-dns-v1").read_text() == "coredns-1.14.2-arm64-v1\n"
         assert (root / "vk8s-paired-v1").read_text() == "vk8s-paired-v1\n"
         for name in config["COMMANDS"] + config["NODE_COMMANDS"]:
             assert (root / name).samefile(root / "kubelet")
@@ -534,4 +553,5 @@ with tempfile.TemporaryDirectory() as tmp:
     check_defaults(Path(tmp))
     check_roles(Path(tmp))
     check_role_markers(Path(tmp))
+    check_dns_dependencies(Path(tmp))
     check_multicall(Path(tmp))
