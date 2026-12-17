@@ -13,9 +13,9 @@ def Kine.source_hash() -> String:
 
 def Kine.output(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
-    "216c1bae64d85db50a627b33cb52d42411eb812d32c4cc82d3818225234c4105",
+    "87cd31de3114c841c0548cfb387aea8355fbb1bdcf108468cdcd5dcc96a18bb8",
     Bool.pick(String, String.eq(zig, "0.17.1"),
-      "20611163030c64ade02dacc0a4b51d89676d6c161d2be88c8e272c465865af6a", ""))
+      "d3dcbe0ad14b8ff8eae80b906847047bfc036862fca5dbcb96e88abac82bd03f", ""))
 
 # Replace only the list of blank imports in pkg/endpoint/init.go.
 def Kine.registration() -> String:
@@ -25,9 +25,16 @@ def Kine.flags() -> String:
   +x = String.append(" -X ", "github.com/k3s-io/kine/pkg/version.")
   "-s -w" ++ x ++ "GitCommit=c56253a" ++ x ++ "Version=v0.14.16.vcluster.4 -linkmode=external -extldflags=-static"
 
+# The default 1000-page WAL occupies about 4 MiB on an idle node.
+# Apply defaults to each SQLite connection, including pool replacements.
+# Checkpoint after 128 pages and keep at most 640 KiB on log reuse.
+# A transaction or a pinned reader can still grow the WAL as needed.
+def Kine.cflags() -> String:
+  "-DSQLITE_USE_ALLOCA=1 -DSQLITE_DEFAULT_WAL_AUTOCHECKPOINT=128 -DSQLITE_DEFAULT_JOURNAL_SIZE_LIMIT=655360 -Os -g0"
+
 def Kine.build(env: +List<String>, src: String, exe: String) -> +List<String>:
   List.append(&2, String, env, ["GOOS=linux", "GOARCH=arm64", "CGO_ENABLED=1",
-    "CC=zig cc -target aarch64-linux-musl", "CGO_CFLAGS=-DSQLITE_USE_ALLOCA=1 -Os -g0", "CGO_LDFLAGS=-Os -g0",
+    "CC=zig cc -target aarch64-linux-musl", "CGO_CFLAGS=" ++ Kine.cflags(), "CGO_LDFLAGS=-Os -g0",
     "go", "-C", src, "build", "-p", "1", "-mod=readonly", "-buildvcs=false", "-trimpath",
     "-ldflags=" ++ Kine.flags(), "-o", exe, "."])
 
@@ -79,9 +86,9 @@ def Kine.ctl_input() -> String:
 
 def Kine.ctl_output(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
-    "a54bb5f55d30df2537b338f0d46f317e7cf959978a6f1a05473dcd5e972620f9",
+    "ee4f00554c99e106529b82548d16a50805488e3e94c9bb00073e2a2b346a512d",
     Bool.pick(String, String.eq(zig, "0.17.1"),
-      "1d9cb225655c45543264087924fd7cbdb1655c2adf62e4c248c53789d8fab81d", ""))
+      "bab2c0024fa93f97c89654c0ba5a96b74c04d298d7ff5bf74216c504c6776b59", ""))
 
 def Kine.ctl_main_hash() -> String:
   "3b9adeb44093951c872e6c36a25920fbe4eeb4e9dd2f1d70bbb37301936548ab"

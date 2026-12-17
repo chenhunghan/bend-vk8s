@@ -18,7 +18,7 @@ src=("$work"/src/kine-*)
 old=("$work"/standalone/kine-*)
 export GOWORK=off CGO_ENABLED=1
 go -C "${old[0]}" build -p 1 -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o "$work/previous" .
-go -C "${src[0]}" build -p 1 -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o "$work/kine" .
+CGO_CFLAGS="$(cat "$work/src/cflags")" go -C "${src[0]}" build -p 1 -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o "$work/kine" .
 ln -s kine "$work/etcdctl"
 "$work/etcdctl" version | grep -Fx 'etcdctl version: 3.6.16'
 "$work/kine" --version | grep '^kine version '

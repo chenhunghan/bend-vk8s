@@ -2586,3 +2586,35 @@ creation and readback, scaling a Deployment to two pods and resolving
 a Service passed. CoreDNS and kube-proxy had zero restarts. One pair
 cannot isolate boot variation. The full run gave no evidence of the
 memory saving seen in the smaller test. We discarded the PID 1 change.
+
+### Smaller SQLite write-ahead log on arm64
+
+We staged v1.36.6-49d6b671 with the same components as 08a43e29 except
+for the control-plane image. Both Kine builds now ask SQLite to checkpoint
+after 128 pages instead of 1,000 and retain at most 640 KiB when reusing
+the log. This is a reuse limit. Large transactions or a reader holding
+an old snapshot can still grow the file. The SQLite test checks both
+cases and reads back the data after reuse. Page size and synchronous
+mode stayed the same.
+
+| Staged default | End physical MiB | CPU seconds / awake seconds | CPU, one core | Allocated MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 08a43e29 | 546.55 | 8.76 / 601 | 1.4576% | 69.10 |
+| 49d6b671 | 546.88 | 9.14 / 600 | 1.5233% | 65.91 |
+
+The isolated default create used a local mirror and the earlier
+two-CPU Hadron kernel. After two minutes to settle and ten minutes
+awake, assets and cluster state occupied 67,492 KiB, about 40 KiB over
+the interim disk target. Allocation varied during the sample. The log
+ended at 655,360 bytes versus 4,148,872 in a separate inspection of the
+earlier build. Both journal checkpoints passed. API readiness, PodSpec
+help, ConfigMap readback, scaling to two pods and Service DNS passed
+with zero CoreDNS or kube-proxy restarts. One run per build provides
+no evidence of a CPU or memory improvement.
+
+More frequent checkpoints cost write throughput. In a native macOS
+arm64 single-connection test with automatic checkpoints enabled,
+2,000 revision writes took 155 and 143 ms with the old defaults and
+207 and 199 ms with the new ones (old, new, new, old). Mean time per
+write rose about 36.5%, from 74.4 to 101.6 microseconds. Measure
+write-heavy workloads through the guest API before release.

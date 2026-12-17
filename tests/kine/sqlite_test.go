@@ -35,6 +35,83 @@ func vk8sOpenBatch(t testing.TB, path string, batch int64) *generic.Generic {
 	return d
 }
 
+// A checkpoint threshold must not cap a transaction or invalidate an older
+// snapshot. SQLite can recycle the oversized log after the reader finishes.
+func TestVK8SWALReuse(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	db := vk8sOpen(t, path).DB
+	db.SetMaxOpenConns(3)
+	ctx := t.Context()
+	const limit = 640 << 10
+	for i := 0; i < 2; i++ {
+		conn, err := db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		for name, want := range map[string]int{"wal_autocheckpoint": 128, "journal_size_limit": limit} {
+			var got int
+			if err := conn.QueryRowContext(ctx, "PRAGMA "+name).Scan(&got); err != nil || got != want {
+				t.Fatalf("connection %d %s = %d, want %d, error %v", i, name, got, want, err)
+			}
+		}
+	}
+	if _, err := db.Exec("CREATE TABLE wal_probe (value BLOB)"); err != nil {
+		t.Fatal(err)
+	}
+	// Use a private cache so SQLite's shared table locks do not serialize
+	// the reader and writer before they reach the WAL.
+	reader, err := sql.Open("sqlite3", "file:"+path+"?mode=ro&cache=private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	tx, err := reader.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	checkSnapshot := func() {
+		t.Helper()
+		var count int
+		if err := tx.QueryRow("SELECT count(*) FROM wal_probe").Scan(&count); err != nil || count != 0 {
+			t.Fatal(count, err)
+		}
+	}
+	size := func() int64 {
+		t.Helper()
+		info, err := os.Stat(path + "-wal")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Size()
+	}
+	checkSnapshot()
+	if _, err := db.Exec("INSERT INTO wal_probe VALUES(zeroblob(1048576))"); err != nil {
+		t.Fatal(err)
+	}
+	checkSnapshot()
+	if n := size(); n <= limit {
+		t.Fatalf("expected a growing WAL with a pinned reader, got %d bytes", n)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	// The first commit can now finish the checkpoint. The next reuses it.
+	for i := 0; i < 2; i++ {
+		if _, err := db.Exec("INSERT INTO wal_probe VALUES(zeroblob(1))"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := size(); n > limit {
+		t.Fatalf("recycled WAL retained %d bytes", n)
+	}
+	var total int
+	if err := reader.QueryRow("SELECT sum(length(value)) FROM wal_probe").Scan(&total); err != nil || total != 1048578 {
+		t.Fatal(total, err)
+	}
+}
+
 func TestVK8SPointLookup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
 	t.Run("older-store", func(t *testing.T) {

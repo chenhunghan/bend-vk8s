@@ -470,6 +470,7 @@ def MC.kine.unpack(+work: String, archive: String) -> IO(Unit):
   do IO<Unit>:
     _ : String <- MC.run("mkdir", [work])
     MC.kine.source(work, archive)
+    MC.write(work ++ "/cflags", K.Kine.cflags())
 
 # Resolve for the guest target even when preparing native integration
 # tests. Check the module graph and sums before the read-only build.

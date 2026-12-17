@@ -24,7 +24,7 @@ if grep -Ex 'k8s.io/client-go/(dynamic|kubernetes)/fake' "$work/control"; then
   echo "unexpected fake client in control plane" >&2
   exit 1
 fi
-GOWORK=off CGO_ENABLED=1 go -C "${store[0]}" build -p 1 -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o "$work/store" .
+GOWORK=off CGO_ENABLED=1 CGO_CFLAGS="$(cat "$work/kine/cflags")" go -C "${store[0]}" build -p 1 -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o "$work/store" .
 cp tests/openapi/params/*_test.go "${ks[0]}/staging/src/k8s.io/apiserver/pkg/endpoints/"
 cp tests/storage/*_test.go "${ks[0]}/staging/src/k8s.io/apiserver/pkg/storage/storagebackend/factory/"
 fake=k8s.io/client-go/kubernetes/fake
