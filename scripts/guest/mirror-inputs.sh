@@ -73,6 +73,12 @@ uploads them.
   Its source is https://busybox.net/downloads/ with `main/busybox` of
   aports (the commit is in the package's `.PKGINFO`).
 
+- ARM64 supplements for the Hadron root come from Alpine aports
+  main/iproute2 (GPL-2.0-or-later), main/ipset (GPL-2.0-only),
+  main/elfutils (libelf, GPL-2.0-or-later or LGPL-3.0-or-later)
+  and community/cpio (GPL-3.0-or-later). See the corresponding APKBUILD
+  at the aports commit in each package for sources and patches.
+
 Each package carries Alpine's signature and its `.PKGINFO` (version,
 aports commit, build date).
 
@@ -163,6 +169,8 @@ items() {
       echo "$arch-${pin% *} ${pin#* } apk $arch $pkg"
     done
   done
+  out=$(python3 -I scripts/guest/hadron-userspace.py --pins) || return 1
+  awk '$3 != "cloud" { print "aarch64-" $1, $2, "hadron", $3, $1 }' <<<"$out"
   echo "$CACERT_FILE $CACERT_SHA256 cacert"
   out=$(python3 -I scripts/guest/debs.py --pins) || return 1
   awk '{ print $4, $5, "deb", $1, $2, $3 }' <<<"$out"
@@ -178,6 +186,7 @@ fetch() {
   local name=$1 sum=$2 kind=$3; shift 3
   case $kind in
     apk) alpine_get "$1" "$2" "$t/$name" ;;
+    hadron) pin_get "https://dl-cdn.alpinelinux.org/alpine/$ALPINE_BRANCH/$1/aarch64/$2" "$t/$name" "$sum" ;;
     cacert) pin_get "${CACERT_URL:-https://curl.se/ca}/$name" "$t/$name" "$sum" ;;
     deb) DEB_ARCH=$1 DEB_CACHE=$t/debs python3 -I scripts/guest/debs.py --fetch "$2" && mv "$t/debs/$3" "$t/$name" ;;
     asset) ARCH=$1 scripts/guest/fetch-assets.sh --download >/dev/null && { ln -f "$2" "$t/$name" 2>/dev/null || cp "$2" "$t/$name"; } ;;

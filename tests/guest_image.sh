@@ -286,10 +286,12 @@ check "arm64: no /lib64 link" bash -c "! grep -q '^l lib64 ' '$tmp/cpio.txt'"
 check "stage 0 loads the early list" grep -q '/etc/vk8s/modules.early' scripts/guest/stage0.sh
 check "stage 0 mounts /dev/vda read-only at /assets" grep -q 'mount -t squashfs -o ro /dev/vda /newroot/assets' scripts/guest/stage0.sh
 check "stage 0 runs /sbin/vk8s-init" grep -q 'switch_root /newroot /sbin/vk8s-init' scripts/guest/stage0.sh
-# build.sh compiles host/init.bend's C once, for glibc (dynamic): no
-# static musl PID 1 beside it.
-check "build.sh: one zig cc of init.c" test "$(grep -c '^[^#]*zig cc .*init\.c' scripts/guest/build.sh)" = 1
-check "build.sh: no musl build" bash -c "! grep -q '^[^#]*linux-musl' scripts/guest/build.sh"
+# PID 1 and vk8s-guest share one dynamically linked executable. Exercise
+# the actual target selection without compiling C or fetching a root.
+. scripts/guest/pins.sh
+check "ARM64 v1.36.6 uses musl" test "$(guest_target arm64 v1.36.6)" = aarch64-linux-musl
+check "AMD64 retains glibc" test "$(guest_target amd64 v1.36.6)" = x86_64-linux-gnu.2.38
+check "other Kubernetes versions retain glibc" test "$(guest_target arm64 v1.36.5)" = aarch64-linux-gnu.2.38
 
 # The role sets (scripts/guest/mksets.sh from sets.txt) on a fake bin/
 # that holds every entry of sets.txt: gVisor and etcd are optional sets

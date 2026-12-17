@@ -82,6 +82,6 @@ def Cni.launcher() -> String:
   M.Multi.simple("github.com/containernetworking/plugins", Cni.commands())
 
 def Cni.build(env: +List<String>, src: String, exe: String) -> +List<String>:
-  List.append(&2, String, M.Multi.tool_env(env, "arm64", False{}),
+  List.append(&2, String, M.Multi.tool_env(env, "arm64", False{}, False{}),
     ["go", "-C", src, "build", "-p", "1", "-mod=vendor", "-buildvcs=false", "-trimpath",
      "-ldflags=-s -w -X github.com/containernetworking/plugins/pkg/utils/buildversion.BuildVersion=v1.9.1", "-o", exe, "."])

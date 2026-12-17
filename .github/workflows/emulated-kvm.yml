@@ -53,7 +53,7 @@ jobs:
         # the build's, the smoke's (run in the L1 from this root) and QEMU
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang libx11-dev squashfs-tools e2fsprogs netcat-openbsd zstd cpio qemu-system-arm >/dev/null
+          sudo apt-get install -y -qq llvm clang libx11-dev squashfs-tools e2fsprogs netcat-openbsd zstd cpio qemu-system-arm >/dev/null
           qemu-system-aarch64 --version | head -1
           nproc; free -g; df -h "$HOME"
       - uses: actions/cache@v4

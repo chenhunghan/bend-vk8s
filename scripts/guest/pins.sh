@@ -102,3 +102,14 @@ alpine_get() {
   pin_get "${ALPINE:-https://dl-cdn.alpinelinux.org/alpine/$ALPINE_BRANCH/main/$1}/$apk" "$3" "$sum" \
     "$INPUTS_MIRROR/$1-$apk"
 }
+
+# PID 1 and vk8s-guest are one dynamic executable. The ARM64 pair
+# matches the shared role build in Multi.supported.
+guest_target() {
+  case "$1:$2" in
+    arm64:v1.36.6) echo aarch64-linux-musl ;;
+    arm64:*) echo aarch64-linux-gnu.2.38 ;;
+    amd64:*) echo x86_64-linux-gnu.2.38 ;;
+    *) return 1 ;;
+  esac
+}

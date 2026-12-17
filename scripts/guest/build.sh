@@ -15,7 +15,7 @@
 #                squashfs modules, symlinks into the base disk (pack.sh)
 #   base.img     squashfs, read-only, every VM's /dev/vda: under
 #                guest/, vk8s-guest (host/init.bend; also PID 1 through
-#                the link sbin/vk8s-init), glibc, libssl, iptables, the
+#                the link sbin/vk8s-init), libc, libssl, iptables, the
 #                other modules, the CA roots
 #   <set>.img    one squashfs disk per role set of the Kubernetes binaries
 #                (out/assets/<ver>/bin, or <ver>-amd64; scripts/guest/
@@ -32,10 +32,11 @@
 # and a guest kernel with SquashFS XZ and the corresponding XZ decoder.
 # ARCH picks the arch: arm64/aarch64 or amd64/x86_64 (default uname -m).
 # scripts/guest/fetch-assets.sh with the same ARCH fetches the binaries.
-# Needs: bend, zig, python3, curl, squashfs-tools 4.6+ (brew install
+# Needs: bend, zig, llvm-readelf (ARM64 v1.36.6), python3, curl,
+# squashfs-tools 4.6+ (brew install
 # squashfs: sqfstar and unsquashfs) and e2fsprogs for the data disk (brew install e2fsprogs).
 # Every downloaded input is pinned by SHA-256 (scripts/guest/pins.sh,
-# scripts/guest/debs.lock; docs/ref/review-bend-vk8s-pr-48.md #2), and a
+# scripts/guest/hadron-userspace.py and scripts/guest/debs.lock), and a
 # cached one whose pin changed is fetched again.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -91,26 +92,29 @@ if [ -z "$bb" ]; then
   fi
 fi
 [ -x "$bb" ] || { echo "need a static $arch busybox at \$BUSYBOX_BIN"; exit 1; }
-# the one guest binary: Bend -> C -> dynamic glibc, /usr/bin/vk8s-guest.
-# It dlopens OpenSSL (bend-kube-runtime's TLS client, the TLS server
-# effects) from the Debian root, and it is the node's containerd proxy
-# snapshotter (`vk8s-guest snapshotter`, host/snapshotter.bend). It is
-# PID 1 too: pack.sh links /sbin/vk8s-init to it, and stage 0 mounts the
-# base disk (glibc's loader and libraries) before it runs PID 1.
+# PID 1 loads OpenSSL from the same root as the role binaries. Keep
+# the ARM64 selection in sync with Multi.supported in src/guest/multicall.bend.
 scripts/lib/bend.sh host/init.bend -o out/build/init.c
-# Split the generated CPU code into serial size-optimized compilations.
-# The single-unit build remains available for debugging.
-if [ "${VK8S_SMALL_BUILD:-1}" = 1 ]; then
-  python3 scripts/compact-bend.py --guest out/build/init.c "out/build/vk8s-guest$sfx" "$zarch-linux-gnu.2.38"
+target=$(guest_target "$arch" "$K8S")
+if [[ $target == *-musl ]]; then
+  root=out/build/hadron-root.tar
+  scripts/guest/hadron-root.sh "$root"
+  python3 scripts/compact-bend.py --guest out/build/init.c "out/build/vk8s-guest$sfx" "$target"
 else
-  zig cc -target "$zarch-linux-gnu.2.38" -O2 -w -s out/build/init.c -lm -ldl -lpthread -o "out/build/vk8s-guest$sfx"
+  # Split the generated CPU code into serial size-optimized compilations.
+  # The single-unit build remains available for debugging.
+  if [ "${VK8S_SMALL_BUILD:-1}" = 1 ]; then
+    python3 scripts/compact-bend.py --guest out/build/init.c "out/build/vk8s-guest$sfx" "$target"
+  else
+    zig cc -target "$target" -O2 -w -s out/build/init.c -lm -ldl -lpthread -o "out/build/vk8s-guest$sfx"
+  fi
+  # glibc runtime (vk8s-guest's libssl) and the iptables/conntrack userland,
+  # each .deb pinned by scripts/guest/debs.lock
+  root=out/build/debroot$sfx.tar
+  [ -f "$root" ] && [ "$root" -nt scripts/guest/debs.py ] \
+    && [ "$root" -nt scripts/guest/debs.txt ] && [ "$root" -nt scripts/guest/debs.lock ] \
+    || DEB_ARCH=$arch VK8S_INPUTS_MIRROR=$INPUTS_MIRROR python3 scripts/guest/debs.py "$root" $(cat scripts/guest/debs.txt)
 fi
-# glibc runtime (vk8s-guest's libssl) and the iptables/conntrack userland,
-# each .deb pinned by scripts/guest/debs.lock
-deb=out/build/debroot$sfx.tar
-[ -f "$deb" ] && [ "$deb" -nt scripts/guest/debs.py ] \
-  && [ "$deb" -nt scripts/guest/debs.txt ] && [ "$deb" -nt scripts/guest/debs.lock ] \
-  || DEB_ARCH=$arch VK8S_INPUTS_MIRROR=$INPUTS_MIRROR python3 scripts/guest/debs.py "$deb" $(cat scripts/guest/debs.txt)
 # CA roots for image pulls (Mozilla's bundle, as curl.se publishes it),
 # the dated file of pins.sh, from curl.se ($CACERT_URL), else our mirror
 # release
@@ -134,7 +138,7 @@ fi
 guest_compression_defaults "$k"
 echo "guest compression: base=$VK8S_BASE_COMPRESSION roles=$VK8S_ROLE_COMPRESSION"
 empty=out/build/empty-bin; rm -rf "$empty"; mkdir -p "$empty"
-scripts/guest/pack.sh "$k" "$deb" "out/build/vk8s-guest$sfx" "$bb" \
+scripts/guest/pack.sh "$k" "$root" "out/build/vk8s-guest$sfx" "$bb" \
   out/build/cacert.pem "$empty" "$out/vk8s.cpio" "$out/base-$K8S.img"
 scripts/guest/mksets.sh "$a" "$out/sets-$K8S" "$K8S"
 # Optional layer cache entry, never attached as a role disk.

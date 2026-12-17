@@ -130,11 +130,11 @@ echo "proxy-$mode" >>calls
 [ "$FAIL" != "proxy-$mode" ]
 """)
     tools = base / "assets/guest/usr/sbin"
-    libs = base / "assets/guest/usr/lib/aarch64-linux-gnu"
+    libs = base / "assets/guest/usr/lib"
     tools.mkdir(parents=True)
     (libs / "xtables").mkdir(parents=True)
     executable(tools / "xtables-nft-multi", "exit 97")
-    loader = libs / "ld-linux-aarch64.so.1"
+    loader = libs / "libc.so"
     proxy_marker = base / "run/vk8s-local-proxy"
     assert run(proxy, fail="registration") == ["proxy-stock", "stock"]
     assert run(proxy, nodes="") == ["proxy-stock", "stock"]

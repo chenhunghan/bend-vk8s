@@ -6,12 +6,14 @@ import subprocess
 import sys
 
 
+# Ubuntu's squashfs-tools 4.6 supports separate queue sizes in MiB.
+# Newer releases also support -mem, which 4.6 rejects.
 def verify(image, root, entry):
     source = root / entry
     if source.is_symlink():
         tool = os.environ.get("UNSQUASHFS", "unsquashfs")
         listing = subprocess.check_output(
-            [tool, "-processors", "1", "-mem", "8M", "-no-wildcards", "-lln", image, entry],
+            [tool, "-processors", "1", "-data-queue", "4", "-frag-queue", "4", "-no-wildcards", "-lln", image, entry],
             text=True)
         suffix = f" squashfs-root/{entry} -> {os.readlink(source)}"
         if not any(line.startswith("l") and line.endswith(suffix) for line in listing.splitlines()):
@@ -22,7 +24,7 @@ def verify(image, root, entry):
             verify(image, root, entry / name)
         return
     tool = os.environ.get("UNSQUASHFS", "unsquashfs")
-    args = [tool, "-processors", "1", "-mem", "8M", "-no-wildcards", "-cat", image, entry]
+    args = [tool, "-processors", "1", "-data-queue", "4", "-frag-queue", "4", "-no-wildcards", "-cat", image, entry]
     with source.open("rb") as original, subprocess.Popen(args, stdout=subprocess.PIPE) as reader:
         while True:
             chunk = original.read(128 * 1024)

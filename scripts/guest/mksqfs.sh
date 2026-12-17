@@ -93,6 +93,6 @@ if [ "${1:-}" = --entries ]; then
 elif [ "$compression" != zstd ]; then
   # Read every block, including fragments, without extracting names
   # that may differ only by case on the guest filesystem.
-  "${UNSQUASHFS:-unsquashfs}" -processors 1 -mem 32M -no-progress -pf - "$img" >/dev/null
+  "${UNSQUASHFS:-unsquashfs}" -processors 1 -data-queue 16 -frag-queue 16 -no-progress -pf /dev/stdout "$img" >/dev/null
 fi
 mv -f "$img" "$destination"

@@ -13,14 +13,14 @@ def Proxy.volume(name: String, path: String, kind: String) -> String:
 def Proxy.mounts() -> String:
   Proxy.mount("command", "/usr/local/bin/kube-proxy")
   ++ "\n" ++ Proxy.mount("tools", "/usr/sbin")
-  ++ "\n" ++ Proxy.mount("loader", "/lib/ld-linux-aarch64.so.1")
-  ++ "\n" ++ Proxy.mount("libs", "/usr/lib/aarch64-linux-gnu")
+  ++ "\n" ++ Proxy.mount("loader", "/lib/ld-musl-aarch64.so.1")
+  ++ "\n" ++ Proxy.mount("libs", "/usr/lib")
 
 def Proxy.volumes() -> String:
   Proxy.volume("command", "/var/lib/vcluster/bin/kubelet", "File")
   ++ "\n" ++ Proxy.volume("tools", "/assets/guest/usr/sbin", "Directory")
-  ++ "\n" ++ Proxy.volume("loader", "/assets/guest/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "File")
-  ++ "\n" ++ Proxy.volume("libs", "/assets/guest/usr/lib/aarch64-linux-gnu", "Directory")
+  ++ "\n" ++ Proxy.volume("loader", "/assets/guest/usr/lib/libc.so", "File")
+  ++ "\n" ++ Proxy.volume("libs", "/assets/guest/usr/lib", "Directory")
 
 # cmd/kubeadm/app/phases/addons/proxy/manifests.go at v1.36.6.
 # The pause image is already pinned for the sandbox. Its non-root

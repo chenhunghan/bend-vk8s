@@ -4,6 +4,13 @@ New ARM64 v1.36.6 guest builds use this layout by default. Existing
 vk8s binaries still download the published role disks. The [live measurements](production-footprint.md)
 use those downloads.
 
+The ARM64 v1.36.6 shared Kubernetes binary, containerd and PID 1
+use the musl loader from Hadron Cloud. The Go linker sets the loader
+explicitly. CoreDNS and kube-proxy mount the same runtime read-only
+from the base disk. Keep the loader, pod mounts and executable hashes
+together when updating the guest. The standalone worker-only build
+continues to target glibc.
+
 ## One executable for seven Kubernetes commands
 
 When both role inputs are complete, ARM64 v1.36.6 builds with Zig

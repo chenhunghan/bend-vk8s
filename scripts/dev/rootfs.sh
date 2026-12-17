@@ -37,7 +37,7 @@ out=${1:-out/dev-vm}
 SUITE=trixie
 MIRROR=${MIRROR:-http://deb.debian.org/debian}
 SIZE=${DEV_VM_IMG_SIZE:-3G}
-PKGS=systemd,systemd-sysv,udev,dbus,libpam-systemd,iproute2,iptables,nftables,conntrack,kmod,curl,ca-certificates,openssh-server,sudo,busybox-static,procps,iputils-ping,less,netbase
+PKGS=musl,systemd,systemd-sysv,udev,dbus,libpam-systemd,iproute2,iptables,nftables,conntrack,kmod,curl,ca-certificates,openssh-server,sudo,busybox-static,procps,iputils-ping,less,netbase
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 w=$(mktemp -d)
 trap 'as_root rm -rf "$w"' EXIT

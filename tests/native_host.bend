@@ -138,6 +138,10 @@ def T.script() -> String:
 
 def main() -> IO(Unit):
   do IO<Unit>:
+    T.check("native loader follows the supplied root",
+      NH.NHost.musl_missing(False{}, "squashfs-root/guest/usr/lib/ld-musl-aarch64.so.1")
+      && Bool.not(NH.NHost.musl_missing(True{}, "squashfs-root/guest/usr/lib/ld-musl-aarch64.so.1"))
+      && Bool.not(NH.NHost.musl_missing(False{}, "squashfs-root/guest/usr/lib/ld-linux-aarch64.so.1")))
     T.check("host node: nothing of the VM's, no fixed port or host path left", Bool.not(T.any(T.vm_left(), T.text(True{}, False{}))))
     T.check("host node, etcd: nothing of the VM's left", Bool.not(T.any(T.vm_left(), T.text(True{}, True{}))))
     T.check("control plane only: nothing of the VM's left", Bool.not(T.any(T.vm_left(), T.text(False{}, False{}))))

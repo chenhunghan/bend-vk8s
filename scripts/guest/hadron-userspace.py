@@ -1,9 +1,7 @@
-"""Pack the experimental ARM64 musl root for a private comparison.
+"""Build the ARM64 v1.36.6 root from pinned Hadron Cloud and Alpine inputs.
 
-Use the single Hadron Cloud v0.6.3 ARM64 layer as cloud0.tgz, plus
-the named Alpine v3.24/main/aarch64 packages. No image is executed or
-extracted on the host. This tar needs a matching musl guest and role
-disks. See docs/ref/production-footprint.md.
+Read only the selected files from archives. No guest program runs on
+the build host. The kernel and stage 0 BusyBox are packed separately.
 """
 import argparse
 import hashlib
@@ -17,6 +15,7 @@ import tarfile
 
 PINS = {
     "cloud0.tgz": "cea6ae9dad0c85bd713fd819e53e8cdc6db72f951d315379496100ab0c4efa1e",
+    "cpio-2.15-r0.apk": "4703295a22b5028adf50398ca320ec6adc125c24acb49b04d02a7dc4ecdc776d",
     "iproute2-7.0.0-r0.apk": "fbcfeece6ecf0d8273e946dcfbafc22c5a86982273f6e7763db06a52a329786b",
     "iproute2-minimal-7.0.0-r0.apk": "5ef23a7fd11df32dae739de6f3faca463711809eeab0391c38ad268636ee0b70",
     "iproute2-ss-7.0.0-r0.apk": "aedabd90cdd393d3c90c3dd71d60d25722ab229e6b6e3e112c820f20c9b778dc",
@@ -48,7 +47,7 @@ def inputs(directory):
                             continue
                     elif p in ("sbin/ip", "sbin/tc", "sbin/ss", "sbin/bridge"):
                         p = "usr/" + p
-                    elif p != "usr/sbin/ipset" and not p.startswith(("usr/lib/libipset.so", "usr/lib/libelf")):
+                    elif p not in ("usr/sbin/ipset", "usr/bin/cpio") and not p.startswith(("usr/lib/libipset.so", "usr/lib/libelf")):
                         continue
                     if member.issym():
                         files[p] = (member.linkname, None)
@@ -56,7 +55,6 @@ def inputs(directory):
                         files[p] = ("", archive.extractfile(member).read())
     files.update({
         "usr/lib/libc.musl-aarch64.so.1": ("libc.so", None),
-        "usr/bin/cpio": ("/bin/busybox", None),
         "usr/bin/ip": ("../sbin/ip", None),
         "usr/bin/ss": ("../sbin/ss", None),
     })
@@ -64,8 +62,12 @@ def inputs(directory):
 
 
 def closure(files):
-    # dlopen users include the Bend TLS runtime and the iptables extensions.
-    todo = ["usr/lib/" + name for name in ("libc.so", "ld-musl-aarch64.so.1", "libssl.so.3", "libcrypto.so.3")]
+    # The container backend extracts with GNU cpio -D and
+    # --no-absolute-filenames. A BusyBox applet lacks those options.
+    if not files.get("usr/bin/cpio", ("", None))[1]:
+        raise ValueError("missing GNU cpio")
+    # Keep libgcc for setup scripts. Other dlopen users include the Bend TLS runtime and the iptables extensions.
+    todo = ["usr/lib/" + name for name in ("libc.so", "ld-musl-aarch64.so.1", "libssl.so.3", "libcrypto.so.3", "libgcc_s.so.1")]
     todo.extend(p for p in files if p.startswith(("usr/sbin/", "usr/bin/", "usr/lib/xtables/")))
     selected = {}
     while todo:
@@ -76,10 +78,8 @@ def closure(files):
             raise ValueError(f"missing dependency {path}")
         target, data = selected[path] = files[path]
         if target:
-            # BusyBox is in the initramfs.
-            if target != "/bin/busybox":
-                linked = posixpath.join(posixpath.dirname(path), target)
-                todo.append(posixpath.normpath(linked).lstrip("/"))
+            linked = posixpath.join(posixpath.dirname(path), target)
+            todo.append(posixpath.normpath(linked).lstrip("/"))
         else:
             info = subprocess.check_output(["llvm-readelf", "-d", "-"], input=data).decode()
             todo.extend("usr/lib/" + n for n in re.findall(r"NEEDED.*?\[(.*?)\]", info))
@@ -101,6 +101,12 @@ def pack(directory, output):
 
 
 if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["--pins"]:
+        for name, digest in PINS.items():
+            repo = "community" if name.startswith("cpio-") else "main"
+            print(name, digest, "cloud" if name == "cloud0.tgz" else repo)
+        sys.exit(0)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", type=Path)
     parser.add_argument("output", type=Path)

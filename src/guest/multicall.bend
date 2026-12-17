@@ -688,9 +688,9 @@ def Multi.shared_hash(control: Bool, node: Bool, +zig: String) -> String:
   match control node:
     case True{} True{}:
       Bool.pick(String, String.eq(zig, "0.14.1"),
-        "27190df3d9ee5daa7821e3637726580d34d7cce21eaf333abd4a34ffe13e8c9e",
+        "e6d6816bd76ae287510da14ecdc5a1e36426b6f2031a639c56a15c2f66da500c",
         Bool.pick(String, String.eq(zig, "0.17.1"),
-          "f3c6fbac3cf723577ff34c45ef9195f2a2aad2de73f2543be879fba7b88ef866", ""))
+          "182cfd0d98d93a4b434c1bb3c19a0c8697e89a88a78c2a352dfbf09a47f80772", ""))
     case _ _:
       ""
 
@@ -856,10 +856,18 @@ def Multi.ldflags(node: Bool) -> String:
   "-s -w" ++ Bool.pick(String, node, " -linkmode=internal", "")
     ++ Multi.metadata("client-go/pkg/version") ++ Multi.metadata("component-base/version")
 
-def Multi.compile_env(node: Bool) -> +List<String>:
+def Multi.musl_loader() -> String:
+  " -I /lib/ld-musl-aarch64.so.1"
+
+# cgo discovers its dynamic imports with an intermediate link. Request
+# a shared object so Zig 0.14 also records musl symbols there. Go links
+# the executable internally and sets its interpreter via -I.
+def Multi.compile_env(node: Bool, musl: Bool) -> +List<String>:
   match node:
     case True{}:
-      ["CGO_ENABLED=1", "CC=zig cc -target aarch64-linux-gnu.2.17", "CGO_CFLAGS=-O2 -g0", "CGO_LDFLAGS=-O2 -g0"]
+      Bool.pick(+List<String>, musl,
+        ["CGO_ENABLED=1", "CC=zig cc -target aarch64-linux-musl -dynamic", "CGO_CFLAGS=-O2 -g0", "CGO_LDFLAGS=-O2 -g0 -shared"],
+        ["CGO_ENABLED=1", "CC=zig cc -target aarch64-linux-gnu.2.17", "CGO_CFLAGS=-O2 -g0", "CGO_LDFLAGS=-O2 -g0"])
     case False{}:
       ["CGO_ENABLED=0"]
 
@@ -872,10 +880,10 @@ def Multi.base_env(work: String, +root: String, path: String) -> +List<String>:
      "GOENV=off", "GOFLAGS=", "GOTOOLCHAIN=local", "GOMAXPROCS=2", "GOMEMLIMIT=1450MiB",
      "GOROOT=" ++ root, "PATH=" ++ root ++ "/bin:" ++ path, "GOCACHE=" ++ work ++ "/objects"]
 
-def Multi.tool_env(base: +List<String>, +arch: String, node: Bool) -> +List<String>:
+def Multi.tool_env(base: +List<String>, +arch: String, node: Bool, musl: Bool) -> +List<String>:
   target = Bool.pick(+List<String>, String.eq(arch, "native"), ["GOPROXY=off"], ["GOPROXY=off", "GOOS=linux", "GOARCH=" ++ arch])
   List.append(&2, String, base,
-    List.append(&2, String, target, Multi.compile_env(node)))
+    List.append(&2, String, target, Multi.compile_env(node, musl)))
 
 # kubeadm uses the generic CLI printers. Only the unused builder and
 # filename flags pull in cli-runtime/resource and Kustomize. Hide these
@@ -903,7 +911,7 @@ def Multi.role_flags(node: Bool, shared: Bool) -> +List<String>:
 
 def Multi.build(env: +List<String>, src: String, exe: String, +node: Bool, +shared: Bool) -> +List<String>:
   args : +List<String> = ["go", "-C", src, "build", "-p", "1", "-mod=vendor", "-buildvcs=false", "-trimpath",
-    "-tags=selinux,notest,grpcnotrace" ++ Bool.pick(String, shared, ",datadog.no_waf", ""), "-ldflags=" ++ Multi.ldflags(node) ++ Bool.pick(String, shared, FW.Firewall.ldflags(), "")]
+    "-tags=selinux,notest,grpcnotrace" ++ Bool.pick(String, shared, ",datadog.no_waf", ""), "-ldflags=" ++ Multi.ldflags(node) ++ Bool.pick(String, shared, FW.Firewall.ldflags() ++ Multi.musl_loader(), "")]
   List.append(&2, String, env, List.append(&2, String, args,
     List.append(&2, String, Multi.role_flags(node, shared), ["-o", exe, "./cmd/vk8s-multicall"])))
 

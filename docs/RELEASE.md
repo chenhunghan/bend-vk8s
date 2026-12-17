@@ -55,6 +55,7 @@ other source is not tried then.
 |---|---|---|---|
 | Alpine `linux-virt`, `busybox-static` (aarch64, x86_64) | `<arch>-<file>.apk` | `pins.sh` | Alpine's CDN (`ALPINE`) |
 | CA bundle | `cacert-<date>.pem` | `pins.sh` | curl.se (`CACERT_URL`) |
+| Hadron root supplements (aarch64) | `aarch64-<package>.apk` | `hadron-userspace.py` | Alpine main and community |
 | Debian packages (arm64, amd64) | `deb-<pool file>`, `~` and `+` as `_` | `debs.lock` | deb.debian.org (`DEBIAN_MIRROR`); after the copy, snapshot.debian.org |
 | Kubernetes bundle, gVisor, kube-router (arm64, amd64) | `kubernetes-<ver>-<arch>-full.tar.gz`, `gvisor-<ver>-<arch>.tar.bz2`, `kube-router_<ver>_linux_<arch>.tar.gz` | `fetch-assets.sh` | github.com (`ASSETS_UPSTREAM`) |
 
@@ -255,8 +256,17 @@ A pin bump of any of these files:
    `scripts/guest/build.sh` (with `ARCH=amd64` for amd64). They go to
    `~/.vk8s/assets/v1.36.6` (arm64) or `~/.vk8s/assets/v1.36.6-amd64`.
    For ARM64 v1.36.6 check `grep -qx cloud out/guest/kernel` before
-   packaging. A checkout without the artifact still builds Alpine
-   for development. A staged artifact that fails verification stops
+   packaging. A checkout without the artifact still builds the Alpine
+   kernel for development. Both ARM64 v1.36.6 paths build the same
+   musl userspace. Install LLVM for `llvm-readelf` and use Zig 0.14.1
+   or 0.17.1. The root builder fetches the pinned Hadron Cloud v0.6.3
+   layer from GHCR and seven pinned Alpine packages. On a version bump,
+   verify the layer digest and package sources, run
+   `scripts/guest/mirror-inputs.sh`, and update the executable hashes
+   for both Zig versions. Check `llvm-readelf -l out/build/vk8s-guest`
+   for `/lib/ld-musl-aarch64.so.1` and test the container backend too.
+   AMD64 and other Kubernetes versions retain the Debian root.
+   A staged artifact that fails verification stops
    the build. After a normal create, check the Linux version and DNS.
    In a separate smoke test create a node with `--cpus 4` and verify
    that `kubectl get nodes -o 'jsonpath={.items[0].status.capacity.cpu}'`

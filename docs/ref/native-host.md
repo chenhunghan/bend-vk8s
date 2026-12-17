@@ -196,6 +196,10 @@ when one of these is missing:
 
 - a tool: `sudo`, `systemctl`, `unsquashfs`, `cpio`, `ip`,
   `iptables-save`, `iptables-restore`, `kubectl`, `perl`;
+- for the ARM64 v1.36.6 Hadron root, the host musl loader
+  `/lib/ld-musl-aarch64.so.1` (Debian and Ubuntu package `musl`).
+  Native mode runs the Kubernetes and containerd binaries on the host.
+  VM and container modes use the guest's own loader.
 - systemd (`/run/systemd/system`);
 - cgroup v2;
 - for a host node: the modules `overlay` and `br_netfilter`, and the

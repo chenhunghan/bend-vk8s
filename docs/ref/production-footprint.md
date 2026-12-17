@@ -2839,13 +2839,14 @@ the same. Bend remained PID 1. We did not include systemd.
 To reproduce the userspace tar, put the single linux/arm64 layer of
 `ghcr.io/kairos-io/hadron-cloud:v0.6.3` in an input directory as
 `cloud0.tgz`. Use the compressed blob whose digest is listed above.
-Put the six APKs named in [the packer](../../scripts/bench/hadron-userspace.py)
+Put the six APKs named in [the packer](https://github.com/chenhunghan/bend-vk8s/blob/2128240/scripts/bench/hadron-userspace.py)
 beside it, from `https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/`.
 We checked the signed APK index and package data hashes and recorded
 the SHA-256 of each input in the packer. With llvm-readelf on PATH, run
 
 ```sh
-python3 scripts/bench/hadron-userspace.py "$inputs" "$work/root.tar"
+git show 2128240:scripts/bench/hadron-userspace.py > "$work/packer.py"
+python3 "$work/packer.py" "$inputs" "$work/root.tar"
 python3 tests/hadron_userspace.py
 ```
 

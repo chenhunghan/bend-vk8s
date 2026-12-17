@@ -30,9 +30,11 @@ assert 'runAsNonRoot: true' in deployment and 'runAsUser: 1001' in deployment
 assert 'allowPrivilegeEscalation: false' in deployment
 assert deployment.count('readOnly: true') == 6
 assert deployment.count('hostPath:') == 4
+assert 'mountPath: /lib/ld-musl-aarch64.so.1' in deployment
+assert 'mountPath: /usr/lib\n' in deployment
 for path in ('/var/lib/vcluster/bin/kubelet', '/assets/guest/etc/ssl/certs/ca-certificates.crt',
-             '/assets/guest/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1',
-             '/assets/guest/usr/lib/aarch64-linux-gnu'):
+             '/assets/guest/usr/lib/libc.so',
+             '/assets/guest/usr/lib'):
     assert f'path: {path}\n' in deployment
 print('PASS only the Deployment changes, with read-only mounts and non-root DNS')
 

@@ -353,8 +353,8 @@ def check_multicall(work):
         "LINUX_ARM64": "826828dde8dff09cf76b100d12d80d35dda011901ca2e75f9d466181076d037e",
         "NODE_COMMANDS": ("kubelet", "kubeadm"),
         "SHARED_LINUX_ARM64": {
-            "0.14.1": "27190df3d9ee5daa7821e3637726580d34d7cce21eaf333abd4a34ffe13e8c9e",
-            "0.17.1": "f3c6fbac3cf723577ff34c45ef9195f2a2aad2de73f2543be879fba7b88ef866",
+            "0.14.1": "e6d6816bd76ae287510da14ecdc5a1e36426b6f2031a639c56a15c2f66da500c",
+            "0.17.1": "182cfd0d98d93a4b434c1bb3c19a0c8697e89a88a78c2a352dfbf09a47f80772",
         },
         "NODE_LINUX_ARM64": {
             "0.14.1": "a4c9265083435737891d140139e8f0a891f3672a5eab7144e4bdc143a4ee1af4",
@@ -440,7 +440,7 @@ esac
         subprocess.run(build + [config["VERSION"]], env=env, check=True)
         root = work / f"merged-{version}"
         for disk in node_image, image:
-            subprocess.run(["unsquashfs", "-processors", "1", "-mem", "8M",
+            subprocess.run(["unsquashfs", "-processors", "1", "-data-queue", "4", "-frag-queue", "4",
                             "-no-progress", "-d", root, disk], check=True)
         assert (root / "vk8s-dns-v1").read_text() == "coredns-1.14.2-arm64-v1\n"
         assert (root / "vk8s-paired-v1").read_text() == "vk8s-paired-v1\n"
@@ -533,8 +533,8 @@ echo "$digest  $3"
 """)
     sha.chmod(0o755)
     for version, digest in [
-        ("0.14.1", "9dc8a9d0f9e5fd7bbc905a6f9b9c5dc90c8f1b626494381dc61c8e973b164c35"),
-        ("0.17.1", "21bad93bc1ffcc9af2838577c3729bcdb96fef865818c9f566eedaae73e08eb2"),
+        ("0.14.1", "8348711da907d2a6dc6603f7ba71202a14c767dcc32fe4ca3ce623f9c0958f56"),
+        ("0.17.1", "195e9280b5e567181fa95f31aef1a83f5300077693854d62c235de8db697a809"),
     ]:
         zig.write_text(f"#!/bin/sh\necho {version}\n")
         bad = cache / f"containerd-arm64-{digest}"

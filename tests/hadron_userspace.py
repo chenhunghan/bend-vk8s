@@ -1,16 +1,20 @@
-"""Offline checks for the experimental ARM64 root. No guest or downloads."""
+"""Offline checks for the ARM64 root. No guest or downloads."""
 from pathlib import Path
 import runpy
+import subprocess
+import sys
+import os
 import tarfile
 import tempfile
 from unittest.mock import patch
 
 
-module = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/bench/hadron-userspace.py"))
+module = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/guest/hadron-userspace.py"))
 pack = module["pack"]
 closure = module["closure"]
 files = {
-    "usr/bin/cpio": ("/bin/busybox", None),
+    "usr/bin/cpio": ("", b"gnu cpio"),
+    "usr/lib/libgcc_s.so.1": ("", b"libgcc"),
     "usr/lib/ld-musl-aarch64.so.1": ("/usr/lib/libc.so", None),
     "usr/lib/libc.so": ("", b"musl"),
     "usr/lib/libcrypto.so.3": ("", b"crypto"),
@@ -48,8 +52,15 @@ with tempfile.TemporaryDirectory() as tmp:
         with tarfile.open(first) as archive:
             assert set(archive.getnames()) == files.keys() - {"usr/lib/unused.so"}
             assert archive.getmember("usr/lib/libmnl.so.0").linkname == "libmnl.so.0.2.0"
-            assert archive.getmember("usr/bin/cpio").linkname == "/bin/busybox"
+            assert archive.extractfile("usr/bin/cpio").read() == b"gnu cpio"
         print("PASS deterministic root retains loader, TLS and xtables dependencies")
+        initramfs = root / "initramfs"
+        initramfs.mkdir()
+        links = Path(__file__).resolve().parents[1] / "scripts/guest/links.py"
+        subprocess.run([sys.executable, links, first, initramfs, "/assets/guest"], check=True)
+        assert os.readlink(initramfs / "var/run") == "../run"
+        assert os.readlink(initramfs / "usr/bin/cpio") == "/assets/guest/usr/bin/cpio"
+        print("PASS ip netns and runc share /run and cpio comes from the disk")
         incomplete = files.copy()
         del incomplete["usr/lib/libmnl.so.0.2.0"]
         try:
@@ -59,3 +70,11 @@ with tempfile.TemporaryDirectory() as tmp:
         else:
             raise AssertionError("missing target accepted")
         print("PASS missing transitive library rejected")
+
+try:
+    closure(dict(files, **{"usr/bin/cpio": ("/bin/busybox", None)}))
+except ValueError as error:
+    assert "GNU cpio" in str(error)
+else:
+    raise AssertionError("accepted a cpio applet without safe extraction flags")
+print("PASS container root requires GNU cpio")

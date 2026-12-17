@@ -419,7 +419,7 @@ def MC.build(+work: String, +archive: String, +arch: String, +node: Bool, +share
     MC.router.sources(shared, False{}, work, src, cmd)
     +base : +List<String> <- MC.compiler(work)
     MC.dns.sources(shared, work, src, base)
-    env : +List<String> = M.Multi.tool_env(base, arch, node)
+    env : +List<String> = M.Multi.tool_env(base, arch, node, shared)
     MC.proxy_sources(shared, False{}, src)
     MC.shared_sources(shared, False{}, src)
     MC.control_sources(node && Bool.not(shared), False{}, src)

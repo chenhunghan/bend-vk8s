@@ -6577,6 +6577,17 @@ def Vk8s.nat.layers(on: Bool, +home: String, +assets: String, +data: String) -> 
         +r : Sh <- Vk8s.nat.exec(NH.NHost.layers_guest_try(data), "")
         Vk8s.nat.layers.go(NH.NHost.layers_guest_ok(Vk8s.raw.out(r)), home, assets, data)
 
+def Vk8s.nat.check_loader(needed: Bool, assets: String) -> IO(Unit):
+  match needed:
+    case False{}:
+      IO.pure(Unit, Unit{})
+    case True{}:
+      do IO<Unit>:
+        have : Bool <- Vk8s.can_open(NH.NHost.musl_loader(), "r")
+        files : String <- Vk8s.nat.out_ok("unsquashfs", ["-ls", assets ++ "/base.img", NH.NHost.musl_member()])
+        Vk8s.unless(Bool.not(NH.NHost.musl_missing(have, files)),
+          Vk8s.die("vk8s: ARM64 native mode needs " ++ NH.NHost.musl_loader() ++ " (on Debian or Ubuntu run sudo apt install musl)"))
+
 def Vk8s.nat.create(+name: String, +port0: U32, +etcd: Bool, +nodes: U32, +values: String, +parp: Bool) -> IO(Unit):
   do IO<Unit>:
     Vk8s.extras.vm_only()
@@ -6618,6 +6629,8 @@ def Vk8s.nat.create(+name: String, +port0: U32, +etcd: Bool, +nodes: U32, +value
     Vk8s.unless(String.is_empty(msg), Vk8s.die(String.trim(msg)))
     have : Bool <- Vk8s.have_all([assets ++ "/vk8s.cpio", assets ++ "/node.img", assets ++ "/control-plane.img"])
     Vk8s.unless(have, Vk8s.die("vk8s assets not found in " ++ assets ++ " (vk8s.cpio, node.img, control-plane.img; set VK8S_ASSETS)"))
+    +arch : String <- Vk8s.arch()
+    Vk8s.nat.check_loader(String.eq(arch, "arm64"), assets)
     images : Bool <- Vk8s.can_open(assets ++ "/images.img", "r")
     +route : String <- Vk8s.nat.out("ip", ["-4", "-o", "route", "get", "1.1.1.1"])
     +ip : String = NH.NHost.route_src(route)
@@ -6625,7 +6638,6 @@ def Vk8s.nat.create(+name: String, +port0: U32, +etcd: Bool, +nodes: U32, +value
     resolved : Bool <- Vk8s.can_open("/run/systemd/resolve/resolv.conf", "r")
     +port : U32 <- Vk8s.free_port.v2(U32.is_eq(port0, 0), home, port0)
     +self : String <- Vk8s.self()
-    +arch : String <- Vk8s.arch()
     +now : U32 <- Vk8s.epoch()
     Vk8s.say(Vk8s.nat.creating(name, ip, port, data, node))
     Vk8s.optional_off(C.Cli.optional_off(gv, etcd))

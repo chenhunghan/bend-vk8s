@@ -18,9 +18,9 @@ def Containerd.source_hash() -> String:
 
 def Containerd.output(+zig: String) -> String:
   Bool.pick(String, String.eq(zig, "0.14.1"),
-    "9dc8a9d0f9e5fd7bbc905a6f9b9c5dc90c8f1b626494381dc61c8e973b164c35",
+    "8348711da907d2a6dc6603f7ba71202a14c767dcc32fe4ca3ce623f9c0958f56",
     Bool.pick(String, String.eq(zig, "0.17.1"),
-      "21bad93bc1ffcc9af2838577c3729bcdb96fef865818c9f566eedaae73e08eb2", ""))
+      "195e9280b5e567181fa95f31aef1a83f5300077693854d62c235de8db697a809", ""))
 
 def Containerd.module() -> String:
   "github.com/containerd/containerd/v2"
@@ -31,9 +31,9 @@ def Containerd.launcher() -> String:
 def Containerd.build(env: +List<String>, src: String, exe: String) -> +List<String>:
   +x = " -X " ++ Containerd.module() ++ "/version."
   flags = "-ldflags=-s -w -bindnow -linkmode=internal" ++ x ++ "Version=v2.2.3"
-    ++ x ++ "Revision=" ++ Containerd.commit() ++ x ++ "Package=" ++ Containerd.module()
+    ++ x ++ "Revision=" ++ Containerd.commit() ++ x ++ "Package=" ++ Containerd.module() ++ M.Multi.musl_loader()
   args : +List<String> = ["go", "-C", src, "build", "-p", "1", "-buildmode=pie", "-tags=urfave_cli_no_docs"]
-  List.append(&2, String, M.Multi.tool_env(env, "arm64", True{}), List.append(&2, String, args,
+  List.append(&2, String, M.Multi.tool_env(env, "arm64", True{}, True{}), List.append(&2, String, args,
     List.append(&2, String, M.Multi.compact_flags(),
       ["-buildvcs=false", "-mod=vendor", "-trimpath", flags, "-o", exe, "."])))
 

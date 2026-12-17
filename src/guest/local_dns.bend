@@ -23,14 +23,14 @@ def LocalDns.pick(s: String, image: Bool, policy: Bool, mounts: Bool, volumes: B
     case _ _ True{} _:
       s
       ++ LocalDns.mount("dns", "/coredns")
-      ++ LocalDns.mount("loader", "/lib/ld-linux-aarch64.so.1")
-      ++ LocalDns.mount("libs", "/usr/lib/aarch64-linux-gnu")
+      ++ LocalDns.mount("loader", "/lib/ld-musl-aarch64.so.1")
+      ++ LocalDns.mount("libs", "/usr/lib")
       ++ LocalDns.mount("ca", "/etc/ssl/certs/ca-certificates.crt")
     case _ _ _ True{}:
       s
       ++ LocalDns.volume("dns", P.Plan.bin() ++ "/kubelet", "File")
-      ++ LocalDns.volume("loader", "/assets/guest/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "File")
-      ++ LocalDns.volume("libs", "/assets/guest/usr/lib/aarch64-linux-gnu", "Directory")
+      ++ LocalDns.volume("loader", "/assets/guest/usr/lib/libc.so", "File")
+      ++ LocalDns.volume("libs", "/assets/guest/usr/lib", "Directory")
       ++ LocalDns.volume("ca", "/assets/guest/etc/ssl/certs/ca-certificates.crt", "File")
     case _ _ _ _:
       s

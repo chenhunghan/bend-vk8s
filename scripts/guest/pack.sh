@@ -9,8 +9,8 @@
 #               scripts/guest/mksqfs.sh): the Kubernetes
 #               binaries at its root (PID 1 mounts it at /var/lib/vcluster/bin)
 #               and the guest root under guest/: vk8s-guest (host/
-#               init.bend, dynamic glibc) and sbin/vk8s-init, PID 1, a
-#               relative link to it, the Debian root (glibc, libssl,
+#               init.bend, dynamic libc) and sbin/vk8s-init, PID 1, a
+#               relative link to it, the guest root (libc, libssl,
 #               iptables, conntrack), the other kernel modules and the CA
 #               roots. PID 1 is the same binary: stage 0 mounts the disk
 #               before switch_root, so its loader and libraries are there.
@@ -24,14 +24,14 @@
 # x86_64 machine needs loaded) to modules.txt; other values, or none, pack
 # arm64.
 #
-# usage: pack.sh KERNEL_ROOT DEBROOT_TAR GUEST_BIN BUSYBOX CACERT ASSETS_BIN OUT_CPIO OUT_IMG
+# usage: pack.sh KERNEL_ROOT ROOT_TAR GUEST_BIN BUSYBOX CACERT ASSETS_BIN OUT_CPIO OUT_IMG
 # Needs python3 and sqfstar (squashfs-tools 4.6+: brew install squashfs;
 # $SQFSTAR overrides it). VK8S_BASE_COMPRESSION selects the base codec
 # (see build.sh). XZ also needs unsquashfs for read-back.
 set -euo pipefail
 [ $# = 8 ] || { sed -n 's/^# usage: //p' "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
-k=$1 deb=$2 gbin=$3 bb=$4 ca=$5 a=$6 cpio=$7 img=$8
+k=$1 userland=$2 gbin=$3 bb=$4 ca=$5 a=$6 cpio=$7 img=$8
 mnt=/assets/guest
 w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
@@ -54,7 +54,7 @@ done
 # guest binary, through a relative link that resolves wherever the disk is
 # mounted
 ln -sfn ../usr/bin/vk8s-guest "$guest/sbin/vk8s-init"
-python3 "$here/mkinitramfs.py" "$w/guest.tar" "$deb" "$guest" "$gbin:/usr/bin/vk8s-guest"
+python3 "$here/mkinitramfs.py" "$w/guest.tar" "$userland" "$guest" "$gbin:/usr/bin/vk8s-guest"
 python3 "$here/links.py" "$w/guest.tar" "$root" "$mnt"
 python3 "$here/mkinitramfs.py" "$cpio" "$root" "$here/stage0.sh:/init" "$here/flannel.yaml:/etc/vk8s/flannel.yaml" "$bb:/bin/busybox"
 # the assets disk: the binaries, then the guest root under guest/

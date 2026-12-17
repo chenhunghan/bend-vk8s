@@ -30,8 +30,8 @@ def LocalProxy.start(enabled: Bool) -> String:
       ""
     case True{}:
       "stock_proxy() { " ++ LocalProxy.stock(True{}) ++ "exit 0; }\n"
-      ++ "for f in /assets/guest/usr/sbin/xtables-nft-multi /assets/guest/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1; do [ -x \"$f\" ] || stock_proxy; done\n"
-      ++ "[ -d /assets/guest/usr/lib/aarch64-linux-gnu/xtables ] || stock_proxy\n"
+      ++ "for f in /assets/guest/usr/sbin/xtables-nft-multi /assets/guest/usr/lib/libc.so; do [ -x \"$f\" ] || stock_proxy; done\n"
+      ++ "[ -d /assets/guest/usr/lib/xtables ] || stock_proxy\n"
       ++ "/bin/busybox ln -s " ++ P.Plan.bin() ++ "/kubelet /run/kube-proxy || stock_proxy\n"
       ++ "v=$(/run/kube-proxy --version) || stock_proxy\n"
       ++ "[ \"$v\" = 'Kubernetes v1.36.6' ] || stock_proxy\n"

@@ -765,6 +765,17 @@ def NHost.ip_ok(+ip: String) -> Bool:
 
 # --- Preflight (N4)
 
+# Native runs role executables on the host. Probe the actual base disk
+# so older glibc assets and other Kubernetes versions still work.
+def NHost.musl_loader() -> String:
+  "/lib/ld-musl-aarch64.so.1"
+
+def NHost.musl_member() -> String:
+  "guest/usr" ++ NHost.musl_loader()
+
+def NHost.musl_missing(available: Bool, listing: String) -> Bool:
+  Bool.not(available) && String.contains(listing, NHost.musl_member())
+
 # The host tools native mode runs.
 def NHost.tools() -> +List<String>:
   ["sudo", "systemctl", "unsquashfs", "cpio", "ip", "iptables-save", "iptables-restore", "kubectl", "perl"]
@@ -1434,7 +1445,7 @@ def NHost.layers_ask() -> String:
 # snapshotter and its gRPC server linked in needs 1.8 GB more to compile
 # (18.9 GB against 17.1 GB at -O2), past a 16 GB build machine. The
 # guest binary is on the base disk (scripts/guest/build.sh:
-# guest/usr/bin/vk8s-guest in base.img, dynamic, glibc 2.38); create
+# guest/usr/bin/vk8s-guest in base.img, dynamic, musl or glibc); create
 # copies it into the data dir and tries it, and leaves the store off on
 # a host where it does not run or with assets that have no base disk.
 def NHost.layers_guest(+d: String) -> String:

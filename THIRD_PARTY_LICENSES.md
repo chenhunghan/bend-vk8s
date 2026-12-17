@@ -78,6 +78,33 @@ licenses. The ARM64 `dns-layer.img` asset contains only the unmodified
 CoreDNS 1.14.2 executable layer from the image above. Nodes pull any
 missing layers from their registries.
 
+## ARM64 Kubernetes v1.36.6 guest root (`base.img`)
+
+The selected files come from [Hadron Cloud v0.6.3](https://github.com/kairos-io/hadron/blob/v0.6.3/Dockerfile)
+and Alpine v3.24. The Hadron recipe records source versions and build
+steps. [The root packer](scripts/guest/hadron-userspace.py) pins the
+compressed inputs by SHA-256.
+
+| Component | Version | License |
+|---|---|---|
+| musl | 1.2.6 | MIT |
+| libgcc_s | GCC 15.3.0 | GPL-3.0-or-later with GCC Runtime Library Exception |
+| OpenSSL | 3.6.5 | Apache-2.0 |
+| zlib, Zstandard | 1.3.2, 1.5.7 | Zlib, BSD-3-Clause |
+| iptables and extensions, conntrack-tools | 1.8.13, 1.4.9 | GPL-2.0 |
+| libmnl | 1.0.5 | LGPL-2.1-or-later |
+| libnfnetlink | 1.0.2 | GPL-2.0 |
+| libnetfilter_conntrack, libnftnl | 1.1.1, 1.3.2 | GPL-2.0-or-later |
+| iproute2 (ip, bridge, tc, ss) | 7.0.0-r0 | GPL-2.0-or-later |
+| ipset | 7.24-r0 | GPL-2.0-only |
+| libelf (elfutils) | 0.195-r0 | GPL-2.0-or-later or LGPL-3.0-or-later |
+| GNU cpio | 2.15-r0 | GPL-3.0-or-later |
+
+The final four rows use Alpine packages. Each package's `.PKGINFO`
+identifies the commit of [Alpine aports](https://gitlab.alpinelinux.org/alpine/aports)
+with the APKBUILD, sources and patches. See `main/iproute2`, `main/ipset`,
+`main/elfutils` and `community/cpio`.
+
 ## Debian 13 (trixie) packages in the guest root (`base.img`)
 
 Binary packages from https://deb.debian.org/debian, at the versions in
