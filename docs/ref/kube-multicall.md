@@ -722,7 +722,9 @@ scripts/bench/guest-dns.sh "$vk8s" "$kernel" "$cpio" "$base_img" \
   "$trial_node" "$control_plane"
 ```
 
-All six boots passed, in the order shown. Guest counters are
+The six historical runs below used the script at `6155269`. That
+version started Kine on `/tmp/kine.sock` and loaded only the balloon
+module after early boot. All six boots passed, in the order shown. Guest counters are
 components of guest memory and overlap the host measurement.
 
 | DNS executable | VMM at 9 s, KiB | Guest anonymous, KiB | Guest cached, KiB | VMM CPU seconds |
@@ -740,6 +742,28 @@ memory grew by 13.81 MiB. The init overlay averaged 29.98 MiB less
 VMM memory than separate DNS. Mean boot CPU time ranged from 7.88
 to 7.89 seconds across the three builds. Two samples per build
 cannot establish an idle CPU change.
+
+On December 17 we updated the script to load the guest's complete
+late module list before key generation and use the exact socket
+`unix:///var/lib/vcluster/kine.sock` required for local client sharing.
+The script now prints the count of matching entries in `/proc/net/unix`
+after the test. This count includes the listener. It does not measure
+the number of watches.
+
+We ran the updated script once per layout on the customized Hadron
+kernel with the staged `v1.36.6-08a43e29` base, initramfs and control
+plane. The shared run used its node image. The separate run used the
+earlier eight-command node image and the separate DNS layer. Both
+passed the service, schema and readiness checks and reported five
+Kine socket entries.
+
+| Layout | VMM physical KiB | AnonPages KiB | Cached KiB | Boot CPU seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Shared, stock Go | 360,001 | 129,804 | 146,208 | 3.168 |
+| Separate | 379,105 | 118,952 | 177,432 | 3.733 |
+
+This pair used a different kernel and setup from the earlier six
+runs. Compare the layouts within each experiment only.
 
 Stock Go avoids the private init hook. Its extra initialization can
 also cost memory in kubelet, the controller process and other commands

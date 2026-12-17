@@ -2544,3 +2544,45 @@ above the normal backoff threshold of 2,560. API readiness, PodSpec
 help, ConfigMap creation and readback passed. The host load guard
 stopped the 64 KiB run about 33 seconds after the request, so there
 is no matching longer sample. We kept the normal window and backoff.
+
+### Restoring the default mapping window at readiness
+
+We tested the smaller window during startup alone. Six 512 MiB
+one-vCPU VM boots used the kernel and assets of the staged
+`v1.36.6-08a43e29` build, the normal early and late modules and
+`unix:///var/lib/vcluster/kine.sock` so that the API server could
+share the local Kine connection. We set the window before launching
+Kine and the API server, restored 64 KiB at API readiness and read
+the setting back. Each run then listed namespaces 100 times and
+looked up PodSpec in OpenAPI v2 and core v1 v3. All six passed.
+
+As in the earlier [API traffic test](#mapping-windows-with-api-traffic),
+we advised away unused executable pages at readiness and again after
+the requests, sampling the VMM nine seconds after each hint. These
+are means of two runs in the order 64, 16, 4, 4, 16, 64 KiB.
+
+| Startup window | Ready, MiB | After traffic, MiB | 100 lists, ms | Boot CPU seconds |
+| --- | ---: | ---: | ---: | ---: |
+| 64 KiB | 291.55 | 309.05 | 34.28 | 3.324 |
+| 16 KiB | 276.36 | 280.06 | 66.61 | 3.532 |
+| 4 KiB | 268.13 | 258.62 | 585.93 | 7.125 |
+
+For the full cluster we staged a private PID 1 that selected 16 KiB
+during managed node startup and restored 64 KiB when the boot plan
+finished. The experimental build `v1.36.6-8cb12d39` used the same
+two-vCPU kernel and role disks except for the rebuilt base image.
+We used plain `vk8s create one`, a fresh isolated home and a local
+mirror of the unpublished archives. No tuning flags were supplied.
+PID 1 reported restoration at 14.4 seconds of guest uptime. After
+sampling, an independent pod read back 65,536 bytes.
+
+| Staged build | End physical MiB | CPU seconds / awake seconds | CPU, one core | Allocated MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Original window, 08a43e29 | 546.55 | 8.76 / 601 | 1.4576% | 69.10 |
+| Smaller during startup, 8cb12d39 | 554.17 | 10.10 / 601 | 1.6805% | 69.14 |
+
+Both checkpoints completed. API readiness, PodSpec help, ConfigMap
+creation and readback, scaling a Deployment to two pods and resolving
+a Service passed. CoreDNS and kube-proxy had zero restarts. One pair
+cannot isolate boot variation. The full run gave no evidence of the
+memory saving seen in the smaller test. We discarded the PID 1 change.

@@ -22,11 +22,14 @@ fail() {
   $bb poweroff -f
   exit 1
 }
-$bb mkdir -p /node /control /assets /stock /tmp
+$bb mkdir -p /node /control /assets /stock /tmp /var/lib/vcluster || fail
 $bb mount -t squashfs -o ro /dev/vda /assets || fail
 $bb mount -t squashfs -o ro /dev/vdb /node || fail
 $bb mount -t squashfs -o ro /dev/vdc /control || fail
-if [ -f /lib/modules/virtio_balloon.ko ]; then $bb insmod /lib/modules/virtio_balloon.ko || fail; fi
+# Include the normal late modules, especially virtio-rng before key generation.
+while read -r module; do
+  [ -z "$module" ] || $bb insmod "$module" || fail
+done </etc/vk8s/modules || fail
 echo 2 >/sys/module/page_reporting/parameters/page_reporting_order || fail
 $bb ip link set lo up || fail
 export GOMAXPROCS=1 GOGC=50 HOME=/tmp
@@ -42,13 +45,16 @@ case "$dns_probe" in
   *) fail ;;
 esac
 /probe || fail
-GOMEMLIMIT=128MiB /control/kine --listen-address=unix:///tmp/kine.sock \
+# The API server shares a client only for the exact local Kine endpoint.
+socket=/var/lib/vcluster/kine.sock
+GOMEMLIMIT=128MiB /control/kine --listen-address="unix://$socket" \
   --metrics-bind-address=127.0.0.1:2381 \
   --endpoint='sqlite:///tmp/state.db?_journal=WAL&cache=shared&_busy_timeout=30000&_txlock=immediate' >store.log 2>&1 &
 i=0
-while [ ! -S kine.sock ] && [ "$i" -lt 6 ]; do $bb sleep 1; i=$((i+1)); done
+while [ ! -S "$socket" ] && [ "$i" -lt 6 ]; do $bb sleep 1; i=$((i+1)); done
+[ -S "$socket" ] || fail
 GOMEMLIMIT=640MiB ./kube-apiserver --bind-address=127.0.0.1 --advertise-address=127.0.0.1 \
-  --secure-port=6443 --service-cluster-ip-range=10.96.0.0/12 --etcd-servers=unix:///tmp/kine.sock \
+  --secure-port=6443 --service-cluster-ip-range=10.96.0.0/12 --etcd-servers="unix://$socket" \
   --service-account-issuer=https://kubernetes.default.svc.cluster.local \
   --service-account-signing-key-file=key --service-account-key-file=pub \
   --client-ca-file=ca.crt --tls-cert-file=cert --tls-private-key-file=key \
@@ -64,6 +70,7 @@ echo '.:1053 {
 }' >Corefile
 GOMEMLIMIT=128MiB ./coredns -conf /tmp/Corefile >dns.log 2>&1 &
 /probe "$@" || fail
+echo "Kine socket entries: $($bb grep -Fc "$socket" /proc/net/unix)"
 $bb poweroff -f
 GUEST
 sh -n "$work/measure"
