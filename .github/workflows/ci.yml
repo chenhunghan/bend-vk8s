@@ -271,6 +271,11 @@ jobs:
       - name: Shared layer store on a native host node, beside a node container (tests/native_layers.sh)
         run: |
           sudo apt-get install -y -qq ipset >/dev/null
+          # Native nodes run the ARM64 role binaries on the runner itself.
+          if [ "${{ matrix.arch }}" = arm64 ]; then
+            sudo apt-get install -y -qq musl >/dev/null
+            test -x /lib/ld-musl-aarch64.so.1
+          fi
           export PATH="$PWD/out/assets/v1.36.6${{ matrix.sfx }}/bin:$PATH"
           VK8S_BIN=out/vk8s VK8S_ASSETS="$PWD/out/install" CTR_ASSETS="$PWD/out/install" tests/native_layers.sh
 

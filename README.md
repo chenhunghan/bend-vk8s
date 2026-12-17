@@ -102,7 +102,10 @@ vk8s create demo --backend vm       # or a KVM VM per node, or --backend contain
 
 On Linux, `vk8s create` uses native mode unless `--backend` says
 otherwise; on macOS the default is a VM per node. Native mode needs `unsquashfs` (squashfs-tools), `cpio`, `iptables` and
-`kubectl`, and runs sudo for the root steps, printing each. The KVM VM
+`kubectl`, and runs sudo for the root steps, printing each.
+For ARM64 v1.36.6 builds using the Hadron guest, native mode also needs
+`/lib/ld-musl-aarch64.so.1` (`sudo apt install musl` on Debian or Ubuntu).
+VM and container modes include their own musl loader. The KVM VM
 backend on arm64 is built but unverified (no arm64 KVM host was available).
 Linux x86_64: `vk8s-linux-amd64` from release v1.36.6-fe20fbe1.
 
