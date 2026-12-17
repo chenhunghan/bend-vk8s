@@ -220,6 +220,48 @@ exec unsquashfs "$@"
     print("PASS role round trip, reproducibility and rejection before replacement for Zstd and XZ")
 
 
+def check_role_markers(work):
+    # Supply the role builder's output directly to exercise mksets offline.
+    inputs, out, tools = (work / name for name in ("marker inputs", "marker sets", "marker tools"))
+    inputs.mkdir()
+    tools.mkdir()
+    for name in ("kubelet", "kubectl"):
+        (inputs / name).write_text(name)
+    builder = tools / "bend"
+    builder.write_text("""#!/bin/sh
+set -eu
+test "$2" = -o
+cat >"$3" <<'GUEST'
+#!/bin/sh
+set -eu
+test "$1" = guest
+for role in node control-plane; do
+  mkdir -p "$6/bin/$role"
+  echo vk8s-paired-v1 >"$6/bin/$role/vk8s-paired-v1"
+  echo coredns-1.14.2-arm64-v1 >"$6/bin/$role/vk8s-dns-v1"
+done
+GUEST
+chmod +x "$3"
+""")
+    builder.chmod(0o755)
+    env = dict(os.environ, ARCH="arm64", SQFSTAR_PROCESSORS="1", VK8S_ROLE_COMPRESSION="zstd",
+               PATH=str(tools) + os.pathsep + os.environ["PATH"])
+    build = [guest / "mksets.sh", inputs, out]
+    for version in (["v1.36.6"], []):
+        subprocess.run(build + version, env=env, check=True)
+        for role, command, marker, value in (
+            ("node", "kubelet", "vk8s-dns-v1", "coredns-1.14.2-arm64-v1"),
+            ("control-plane", "kubectl", "vk8s-paired-v1", "vk8s-paired-v1"),
+        ):
+            dest = work / (role + ("-marked" if version else "-plain"))
+            subprocess.run(["unsquashfs", "-processors", "1", "-d", dest, out / (role + ".img")],
+                           check=True, stdout=subprocess.DEVNULL)
+            assert {p.name for p in dest.iterdir()} == ({command, marker} if version else {command})
+            if version:
+                assert (dest / marker).read_bytes() == (value + "\n").encode()
+    print("PASS role-specific markers and unversioned rebuild without stale markers")
+
+
 def check_multicall(work):
     # Independent release fixtures. A changed pin must also update this test.
     config = {
@@ -490,4 +532,5 @@ with tempfile.TemporaryDirectory() as tmp:
     check_builtin_netlink(Path(tmp))
     check_defaults(Path(tmp))
     check_roles(Path(tmp))
+    check_role_markers(Path(tmp))
     check_multicall(Path(tmp))

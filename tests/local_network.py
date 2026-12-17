@@ -43,11 +43,13 @@ esac
     executable(base / "var/lib/vcluster/bin/kubectl", """
 [ "$1" = --kubeconfig ]
 shift 2
+if [ "$3" = rollout ]; then echo "$6" >>timeouts; fi
 case "$*" in
  "wait --for=create --for=jsonpath={.spec.podCIDR} --timeout=30s node/solo")
    [ "$FAIL" != registration ] && touch allocated ;;
  "get nodes "*) test -e allocated || exit 98; echo "$NODES" ;;
  "-n kube-flannel get daemonset "*) echo "$DS" ;;
+ "apply -f "*/vk8s-stock-deployment.yaml) echo dns-stock >>calls ;;
  "apply -f "*)
    if grep -q 'nodeSelector: .*vk8s-deferred' "$3"; then
      echo defer >>calls
@@ -56,6 +58,7 @@ case "$*" in
      echo stock >>calls
      [ "$FAIL" != stock ]
    fi ;;
+ "-n kube-system rollout status deployment/coredns "*) echo dns-ready >>calls; [ "$FAIL" != dns-ready ] ;;
  "-n kube-system rollout status "*) echo proxy-ready >>calls; [ "$FAIL" != proxy-ready ] ;;
  "-n kube-flannel rollout status "*) echo rollout >>calls; [ "$FAIL" != rollout ] ;;
  *) exit 94 ;;
@@ -72,6 +75,7 @@ echo "nat $*" >>calls
     def run(script, nodes="solo=10.244.0.0/24;", ds="", fail="", success=True):
         calls = base / "calls"
         calls.write_text("")
+        (base / "timeouts").write_text("")
         (base / "allocated").unlink(missing_ok=True)
         # Rewrite absolute guest paths once, including nested /assets paths.
         script = re.sub(r"(?<![\w./-])/(?:assets/|bin/busybox|usr/sbin/|var/lib/|etc/|opt/|run/)",
@@ -152,7 +156,17 @@ echo "proxy-$mode" >>calls
             assert run(expand, fail="proxy-ready", success=False) == ["proxy-stock", "proxy-ready"]
             assert marker.is_file() and proxy_marker.is_file()
             subnet.write_text("FLANNEL_SUBNET=10.244.0.1/24\n")
+            dns_marker = base / "run/vk8s-local-dns"
+            dns_marker.write_text("v1\n")
+            assert run(expand, fail="dns-ready", success=False) == ["dns-stock", "dns-ready"]
+            assert all(p.is_file() for p in (marker, proxy_marker, dns_marker))
+            assert run(expand) == ["dns-stock", "dns-ready", "proxy-stock", "proxy-ready", "stock", "rollout"]
+            assert (base / "timeouts").read_text().splitlines() == ["--timeout=150s"] * 3
+            assert not any(p.exists() for p in (marker, proxy_marker, dns_marker))
+            marker.write_text("local-pods-v1\n")
+            proxy_marker.write_text("v1\n")
             assert run(expand) == ["proxy-stock", "proxy-ready", "stock", "rollout"]
+            assert (base / "timeouts").read_text().splitlines() == ["--timeout=210s"] * 2
             assert not marker.exists()
         assert not proxy_marker.exists()
         conf.unlink()

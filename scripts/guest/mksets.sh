@@ -58,6 +58,9 @@ while read -r s files <&3; do
     if [ "$s" = control-plane ] && [ -f "$src/vk8s-paired-v1" ]; then
       set -- "$@" vk8s-paired-v1
     fi
+    if [ "$s" = node ] && [ -f "$src/vk8s-dns-v1" ]; then
+      set -- "$@" vk8s-dns-v1
+    fi
   fi
   "$here/mksqfs.sh" "$w/$s.img" "$src" --entries "$@"
   kib=$(cd "$src" && du -sk -- "$@" | awk '{sum += $1} END {print sum}')

@@ -54,10 +54,13 @@ def LocalNet.setup() -> String:
 def LocalNet.activate() -> String:
   LocalNet.prefix()
   ++ "[ -s \"$conf\" ] || exit 1\n"
+  # Both PID 1 and the host allow 600s. Leave at least 120s for API
+  # calls after the sequential rollouts and 30s subnet wait.
+  ++ "rollout_timeout=210s\nif [ -s /run/vk8s-local-dns ]; then rollout_timeout=150s; fi\n"
   ++ D.LocalDns.expand()
   ++ X.LocalProxy.expand()
   ++ "k apply -f \"$manifest\" && "
-  ++ "k -n kube-flannel rollout status daemonset/kube-flannel-ds --timeout=210s || exit 1\n"
+  ++ "k -n kube-flannel rollout status daemonset/kube-flannel-ds --timeout=$rollout_timeout || exit 1\n"
   ++ "for i in $(/bin/busybox seq 1 30); do if [ -s /run/flannel/subnet.env ]; then /bin/busybox rm \"$marker\"; exit $?; fi; /bin/busybox sleep 1; done\nexit 1\n"
 
 def LocalNet.apply(prog: String, args: +List<String>) -> Bool:

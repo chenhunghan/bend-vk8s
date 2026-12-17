@@ -43,5 +43,5 @@ def LocalProxy.start(enabled: Bool) -> String:
 # DaemonSet before enabling Flannel or admitting a worker with other assets.
 def LocalProxy.expand() -> String:
   "if [ -s /run/vk8s-local-proxy ]; then\n  " ++ LocalProxy.stock(True{})
-  ++ "k -n kube-system rollout status daemonset/kube-proxy --timeout=210s || exit 1\n"
+  ++ "k -n kube-system rollout status daemonset/kube-proxy --timeout=$rollout_timeout || exit 1\n"
   ++ "  /bin/busybox rm /run/vk8s-local-proxy || exit 1\nfi\n"

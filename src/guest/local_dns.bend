@@ -70,7 +70,7 @@ def LocalDns.start() -> String:
 def LocalDns.expand() -> String:
   "if [ -s /run/vk8s-local-dns ]; then\n"
   ++ "  k apply -f /run/vk8s-stock-deployment.yaml || exit 1\n"
-  ++ "  k -n kube-system rollout status deployment/coredns --timeout=210s || exit 1\n"
+  ++ "  k -n kube-system rollout status deployment/coredns --timeout=150s || exit 1\n"
   ++ "  /bin/busybox rm /run/vk8s-local-dns || exit 1\nfi\n"
 
 def LocalDns.choose(on: Bool, body: String, original: P.Step, rest: +List<P.Step>) -> +List<P.Step>:
