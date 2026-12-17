@@ -2257,7 +2257,19 @@ curl -fLsS https://raw.githubusercontent.com/kairos-io/hadron/v0.6.3/files/kerne
 echo "68f7bb05781caaa474ffe2b0ca4d95935cfe425f8668e0a8cee0dbf62a19db49  $OUT/cloud" | shasum -a 256 -c -
 cat "$OUT/cloud" "$fragment" > "$OUT/.config"
 make -C "$LINUX" O="$OUT" ARCH=arm64 LLVM=1 olddefconfig
+grep -qx 'CONFIG_NR_CPUS=64' "$OUT/.config"
 ```
+
+The measurements below used the fragment at `9a49624`, which inherited
+Hadron Cloud's two-CPU ceiling. The current fragment allows the full
+1–64 vCPU range accepted by bend-vmm. This is a build-time maximum.
+Plain create still requests two vCPUs. Comparing Linux 7.3
+`olddefconfig` outputs also showed three automatically enabled settings,
+`SPLIT_PTE_PTLOCKS`, `SPLIT_PMD_PTLOCKS` and
+`HUGETLB_PMD_PAGE_TABLE_SHARING`. No other settings changed.
+Rebuild and remeasure before
+publishing, and verify that a node created with four vCPUs reports four
+in `.status.capacity.cpu`.
 
 The fragment removes PCI, ACPI, EFI and nested virtualization from
 the device-tree guest. It restores the drivers above, keeps 4 KiB
@@ -2454,3 +2466,81 @@ found about 8 MiB cached. The cache is reclaimable host memory and
 is separate from process physical footprint. We do not add these
 savings to the table. Run `tests/bin_file.sh` on macOS for the small
 sparse file, symlink and directory checks.
+
+### Which guest pages stayed in use after rollout
+
+We booted the staged ARM64 release above in a new isolated home. After
+rollout and 135 seconds of settling, we created one temporary hostPID
+observer pod from the local pause image with BusyBox mounted read-only.
+The pod changes memory use, so these numbers are diagnostic. We read
+`/proc/meminfo`, `/proc/vmstat` and `smaps`, wrote 3 to `clear_refs` for the
+system commands and read the counters again after 90 seconds.
+
+| Guest counter, KiB | Start | End |
+| --- | ---: | ---: |
+| AnonPages | 262,308 | 260,980 |
+| Cached | 191,652 | 193,320 |
+| Mapped | 146,452 | 146,780 |
+| Slab | 19,672 | 19,784 |
+
+The API server and the controller manager with scheduler used 77,936
+and 45,020 KiB of anonymous PSS at the end. Kubelet used 26,840 KiB,
+containerd 22,584 KiB and Kine 13,352 KiB. Kube-router, CoreDNS and
+kube-proxy together used 56,804 KiB. The guest reported zero additional
+file refaults and zero new proactive scans during the interval.
+
+For private `r-xp` and `r--p` executable mappings over 512 KiB resident,
+we grouped paths by the underlying command build. The shared executable
+appears as kubelet, kube-proxy and coredns in different mount namespaces.
+
+| Executable | End PSS, KiB | Summed Referenced, KiB |
+| --- | ---: | ---: |
+| Shared Kubernetes and DNS, six processes | 94,743 | 45,300 |
+| containerd | 28,972 | 8,424 |
+| Kine | 12,502 | 4,044 |
+| containerd shim, three processes including observer | 6,920 | 6,940 |
+
+PSS divides the cost of shared pages among their mappings. Referenced
+counts each mapping separately and can count the same page several
+times. Neither column predicts how much the host would recover after
+eviction. A subsequent access can also bring adjacent pages back.
+
+### Smaller mappings during the first reclaim pass
+
+Two more boots used the same staged assets and created the observer
+immediately after rollout. In its private mount namespace the observer
+mounted debugfs, confirmed `fault_around_bytes` was 65,536, wrote 4,096,
+checked the value and unmounted debugfs. The change applies guest-wide.
+Both writes preceded the normal first file reclaim. After 135 seconds
+of settling, Cached was 168,428 and 166,612 KiB, and Mapped was
+93,232 and 93,832 KiB. Mapping less data left more unmapped cache.
+The first observer expired before its second measurement and we discarded
+that boot from the comparison below.
+
+We compared the second boot with one more using the original 65,536
+bytes throughout. In each, after the initial sample and `clear_refs`, we
+waited 90 seconds and collected the counters again. We then requested
+one additional 72 MiB of file reclaim from the root cgroup with
+`72M swappiness=0`. This manual request bypassed the normal refault
+backoff in the disposable guest. The table uses the summed physical
+footprint of all four vk8s processes nearest the logged whole second
+just before the request and 30 seconds later.
+
+| Window | Cached / Mapped at first sample, KiB | Cached before / just after request, KiB | Host before / 30 seconds later, MiB |
+| --- | ---: | ---: | ---: |
+| 4 KiB | 166,612 / 93,832 | 177,268 / 103,632 | 563.97 / 545.86 |
+| 64 KiB | 171,120 / 140,528 | 176,164 / 102,572 | 556.89 / 526.06 |
+
+The smaller window reduced Mapped by 45.6 MiB at the first sample
+but reduced Cached by only 4.4 MiB. The VMM used 24.07 CPU seconds
+over 109 seconds between the first two samples with the smaller
+window and 2.43 over 91 seconds with the default. These intervals
+include the observer and remote exec. Timing varied and the single
+pair cannot isolate the cause of the extra CPU time.
+
+After 62 seconds the 4 KiB run had already refilled 41.4 MiB of
+cache and recorded another 5,959 file refaults in `/proc/vmstat`,
+above the normal backoff threshold of 2,560. API readiness, PodSpec
+help, ConfigMap creation and readback passed. The host load guard
+stopped the 64 KiB run about 33 seconds after the request, so there
+is no matching longer sample. We kept the normal window and backoff.
