@@ -38,6 +38,12 @@ def BinFile.open(path: String) -> IO(BinFile.Res(File)):
   import "./effs/bin_file.c"
   import "./effs/bin_file.js"
 
+# On macOS, release cached pages wholly inside sparse holes in the first
+# limit bytes. Opens read-only as above. Unsupported hosts return ENOSYS.
+def BinFile.drop_holes(path: String, limit: U32) -> IO(BinFile.Res(Unit)):
+  import "./effs/bin_file.c"
+  import "./effs/bin_file.js"
+
 # Creates the file at path to write, or truncates it, and sets its mode to
 # 0600 whatever the umask or its mode before. Every write goes at the end.
 # Refuses links and non-regular files as BinFile.open does.

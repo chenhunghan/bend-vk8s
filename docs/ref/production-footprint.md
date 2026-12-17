@@ -2397,3 +2397,60 @@ used 598.95 MiB of physical memory at that sample. Allocated space
 including the executable was 79.43 MiB. Cleanup removed the test
 cluster and all four processes. We exclude this interrupted sample
 from the ten-minute comparison.
+
+### Shared CoreDNS and the customized kernel, 2026-12-17
+
+A fresh isolated home installed the staged `v1.36.6-08a43e29` archives
+from a private mirror. We used the normal `vk8s create one` command.
+The VM ran `7.3.0-vk8s-hadron` with two vCPUs, 2,048 MiB, free-page
+reporting, one Go execution slot and managed single-node networking.
+We checked the release archive hashes, the host signature and the
+attached kernel and guest images. The ad hoc signed Darwin ARM64
+executable had SHA-256
+`ebcf7c4f454f31f78d828b9c4e1ade4256c9f8463167f6e125e25d73802af5c2`.
+
+We staged the [stock Go shared CoreDNS build](kube-multicall.md#coredns-watching-the-kubernetes-api-on-arm64)
+with the version marker on the node disk. The node image had SHA-256
+`9690e0cb9f332ff9d17232ce9979e6aa1f28ad9c3eda700f172b216ba075028b`.
+It occupied 37,880 KiB, up 3,252 KiB. CoreDNS ran as `/coredns` in
+the existing pause image with pull policy Never. We confirmed the
+11,364 KiB DNS layer was absent both before and after the idle window.
+The two changes together saved 8,112 KiB. Published pins remain unchanged.
+
+After rollout and two minutes of settling, the same four host processes
+used 8.76 CPU seconds over 601 awake seconds. At the end, their physical
+footprints totaled 559,665 KiB. The isolated home occupied 65,924 KiB,
+including 7,308 KiB of writable disk. The executable added 4,832 KiB.
+
+| Metric | Staged result | Reduction from 75863d7 mean | Above release threshold |
+| --- | ---: | ---: | ---: |
+| Physical memory at end, MiB | 546.55 | 58.5% | 85.07 |
+| CPU, % of one core | 1.4576 | 83.4% | 0.1436 percentage points |
+| Allocated disk at end, MiB | 69.10 | 84.3% | 3.23 |
+
+Both journal checkpoints completed. CoreDNS and kube-proxy stayed
+ready with zero restarts. After the window, API readiness, PodSpec
+lookup, ConfigMap creation and readback, scaling a Deployment to two
+ready pods with distinct addresses, and resolving a new Service from
+a pod all passed. Cleanup left no test processes. This is one run
+with several changes since the previous complete trial. The results
+do not establish the contribution of any one change to CPU or memory.
+
+#### Sparse disk cache on macOS
+
+We extracted the staged 16 GiB template on APFS. It had 606,208 bytes
+allocated across 20 extents. A read-only mapping with no page accesses
+and a mincore scan found 1,046 MiB resident after one second. The
+`BinFile.drop_holes` effect walked the first 2 GiB with SEEK_HOLE and
+SEEK_DATA and called msync with MS_SYNC and MS_INVALIDATE on whole pages
+inside holes. The next scan found less than 1 MiB resident in each
+GiB. The logical size, allocated size, extent boundaries and SHA-256
+of every data extent were unchanged. The effect ran in a separate
+test process and took 202 ms including process startup.
+
+The CLI requests this once after creation and when a worker joins.
+A scan of the live data disk at rollout, before the settling interval,
+found about 8 MiB cached. The cache is reclaimable host memory and
+is separate from process physical footprint. We do not add these
+savings to the table. Run `tests/bin_file.sh` on macOS for the small
+sparse file, symlink and directory checks.

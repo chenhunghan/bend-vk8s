@@ -1217,7 +1217,10 @@ def Init.netpol(run: +List<P.Step> -> St -> IO(St), +data: String, +svcs: +List<
     Init.netpol.go(NP.Netpol.pending(text), run, data, svcs)
 
 def Init.netpol.vm(ss: +List<P.Step>, s: St) -> IO(St):
-  Init.steps(ss, s)
+  do IO<St>:
+    +opened : St <- Init.steps(ss, s)
+    marker : String <- Init.read.limit("/run/vk8s-local-dns", 8)
+    Init.steps(LD.LocalDns.after_sync(St.ok(opened) && String.eq(marker, "v1\n")), opened)
 
 # PID 1's life after boot: every tick (P.Plan.tick_ms, 1 s) reap, then
 # restart what is due, then serve a host request if one waits, and every

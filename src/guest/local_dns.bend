@@ -56,22 +56,43 @@ def LocalDns.deployment() -> String:
   +cfg = C.Coredns.default_cfg()
   C.Coredns.doc.deployment(C.Coredns.values(cfg), C.Coredns.vars(cfg))
 
-def LocalDns.start() -> String:
+def LocalDns.kubectl() -> String:
   "k() { " ++ P.Plan.bin() ++ "/kubectl --kubeconfig " ++ P.Plan.p("super-admin.conf") ++ " \"$@\"; }\n"
+
+def LocalDns.start() -> String:
+  LocalDns.kubectl()
   ++ "stock_dns() { k apply -f /etc/vk8s/coredns.yaml; exit $?; }\n"
   ++ "[ -s /run/vk8s-local-proxy ] || stock_dns\n"
   ++ "/bin/busybox ln -s " ++ P.Plan.bin() ++ "/kubelet /run/coredns || stock_dns\n"
   ++ "v=$(/run/coredns -version) || stock_dns\n"
   ++ "case \"$v\" in 'CoreDNS-1.14.2\nlinux/arm64,'*) ;; *) stock_dns ;; esac\n"
   ++ "k apply -f /run/vk8s-dns.yaml || stock_dns\n"
-  ++ "k -n kube-system rollout status deployment/coredns --timeout=45s || stock_dns\n"
   ++ "echo v1 > /run/vk8s-local-dns || stock_dns\n"
+
+# CoreDNS needs the API to become ready. PID 1 opens pod traffic only
+# after its first successful policy sync. Waiting during boot deadlocks.
+def LocalDns.check() -> String:
+  LocalDns.kubectl()
+  ++ "[ -s /run/vk8s-local-dns ] || exit 0\n"
+  ++ "k -n kube-system rollout status deployment/coredns --timeout=45s && exit 0\n"
+  ++ "[ -s /run/vk8s-local-dns ] || exit 0\n"
+  ++ "cmd=$(k -n kube-system get deployment coredns -o 'jsonpath={.spec.template.spec.containers[0].command[0]}') || exit 1\n"
+  ++ "[ \"$cmd\" = /coredns ] || exit 0\n"
+  ++ "k apply -f /run/vk8s-stock-deployment.yaml || exit 1\n"
+  ++ "/bin/busybox rm -f /run/vk8s-local-dns\n"
+
+def LocalDns.after_sync(active: Bool) -> +List<P.Step>:
+  match active:
+    case True{}:
+      [P.Spawn{"dns-rollout", P.Plan.busybox(), ["sh", "-c", LocalDns.check()]}]
+    case False{}:
+      []
 
 def LocalDns.expand() -> String:
   "if [ -s /run/vk8s-local-dns ]; then\n"
   ++ "  k apply -f /run/vk8s-stock-deployment.yaml || exit 1\n"
   ++ "  k -n kube-system rollout status deployment/coredns --timeout=150s || exit 1\n"
-  ++ "  /bin/busybox rm /run/vk8s-local-dns || exit 1\nfi\n"
+  ++ "  /bin/busybox rm -f /run/vk8s-local-dns || exit 1\nfi\n"
 
 def LocalDns.choose(on: Bool, body: String, original: P.Step, rest: +List<P.Step>) -> +List<P.Step>:
   match on:

@@ -17,6 +17,7 @@ def tool(path, body):
 
 
 stock, local, restore, start, expand = map(render, ("stock", "local", "restore", "start", "expand"))
+check = render("check")
 before = stock.strip().split("\n---\n")
 after = local.strip().split("\n---\n")
 assert len(before) == len(after) == 6
@@ -55,18 +56,19 @@ shift 2
 case "$*" in
  "apply -f "*) test -s "$3"; step=${3##*/} ;;
  "-n kube-system rollout status deployment/coredns "*) step=ready ;;
+ "-n kube-system get deployment coredns "*) echo "$COMMAND"; step=get ;;
  *) exit 99 ;;
 esac
 echo "$step" >>calls
 [ "$step" != "$FAIL" ]
 """)
-    def run(script, fail="", version="CoreDNS-1.14.2", ok=True):
+    def run(script, fail="", version="CoreDNS-1.14.2", ok=True, command="/coredns"):
         calls = root / 'calls'
         calls.write_text("")
         shell = re.sub(r"(?<![\w./-])/(?:bin/busybox|var/lib/|etc/|run/)",
                        lambda m: str(root) + m[0], script)
         status = subprocess.run(["sh", "-c", shell], cwd=root, timeout=10,
-                                env=dict(os.environ, FAIL=fail, VERSION=version))
+                                env=dict(os.environ, FAIL=fail, VERSION=version, COMMAND=command))
         assert (status.returncode == 0) == ok
         return calls.read_text().splitlines()
 
@@ -77,12 +79,19 @@ echo "$step" >>calls
     for error, version, expected in [
         ('probe', '', []), ('', 'CoreDNS-1.14.20', []),
         ('vk8s-dns.yaml', 'CoreDNS-1.14.2', ['vk8s-dns.yaml']),
-        ('ready', 'CoreDNS-1.14.2', ['vk8s-dns.yaml', 'ready']),
     ]:
         assert run(start, error, version) == expected + ['coredns.yaml']
         assert not marker.exists()
         (root / 'run/coredns').unlink()
-    assert run(start) == ['vk8s-dns.yaml', 'ready']
+    assert run(check) == []
+    assert run(start) == ['vk8s-dns.yaml']
+    assert run(check) == ['ready']
+    assert run(check, 'ready', command='/custom') == ['ready', 'get']
+    assert marker.is_file()
+    assert run(check, 'ready') == ['ready', 'get', 'vk8s-stock-deployment.yaml']
+    assert not marker.exists() and run(check) == []
+    (root / 'run/coredns').unlink()
+    assert run(start) == ['vk8s-dns.yaml']
     assert marker.is_file()
     restore_dns = start.splitlines()[0] + "\n" + expand
     for error in ('vk8s-stock-deployment.yaml', 'ready'):
@@ -90,4 +99,5 @@ echo "$step" >>calls
         assert marker.is_file()
     assert run(restore_dns) == ['vk8s-stock-deployment.yaml', 'ready']
     assert not marker.exists() and run(restore_dns) == []
+    assert run(check) == []
     print('PASS version check, rollout fallback and retry before worker expansion')

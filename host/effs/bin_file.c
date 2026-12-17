@@ -42,7 +42,7 @@ static __attribute__((unused)) Term binf_fail(Env e, IoWork* w) {
 #define BINF_WHOLE
 #endif
 
-#if defined(CID(BinFile.open)) || defined(CID(BinFile.create)) || defined(BINF_WHOLE)
+#if defined(CID(BinFile.open)) || defined(CID(BinFile.create)) || defined(BINF_WHOLE) || defined(CID(BinFile.drop_holes))
 
 static Term binf_path_start(Env e, Term* f, IoWork* w, u32 word, IoCall call, IoPack pack) {
   w->data = io_cstr(e, f[0], &w->size);
@@ -83,6 +83,63 @@ static void binf_open_checked(IoWork* w, int flags, struct stat* st) {
   w->made = (intptr_t)fd;
 }
 
+#endif
+
+#ifdef CID(BinFile.drop_holes)
+#ifdef __APPLE__
+#include <sys/mman.h>
+
+// A sparse image can have a large resident prefix even though almost
+// none of it has blocks. Neither read the holes nor change allocation.
+// The guest can be writing concurrently. Skip partial pages and request
+// synchronous writeback with invalidation in case a hole has since filled.
+static int binf_drop_holes(int fd, off_t end) {
+  const off_t page = getpagesize();
+  off_t pos = 0;
+  for (unsigned i = 0; pos < end && i < 256; ++i) {
+    off_t hole = lseek(fd, pos, SEEK_HOLE);
+    if (hole < 0) return errno;
+    if (hole >= end) break;
+    off_t data = lseek(fd, hole, SEEK_DATA);
+    if (data < 0 && errno != ENXIO) return errno;
+    if (data < 0 || data > end) data = end;
+    if (data <= hole) break;
+    pos = data;
+    off_t start = (hole + page - 1) / page * page;
+    off_t stop = data / page * page;
+    if (stop <= start) continue;
+    size_t len = (size_t)(stop - start);
+    void* p = mmap(NULL, len, PROT_READ, MAP_SHARED, fd, start);
+    if (p == MAP_FAILED) return errno;
+    int err = msync(p, len, MS_SYNC | MS_INVALIDATE) == 0 ? 0 : errno;
+    munmap(p, len);
+    if (err) return err;
+  }
+  return 0;
+}
+#endif
+
+static void binf_drop_call(IoWork* w) {
+#ifdef __APPLE__
+  struct stat st;
+  binf_open_checked(w, O_RDONLY, &st);
+  if (w->code) return;
+  int fd = (int)w->made;
+  w->code = binf_drop_holes(fd, st.st_size < w->word ? st.st_size : (off_t)w->word);
+  close(fd);
+#else
+  w->code = ENOSYS;
+#endif
+}
+
+static Term binf_drop_pack(Env e, IoWork* w) {
+  free(w->data);
+  return w->code ? binf_fail(e, w) : io_done(e, term_pak(CID(Unit), 0));
+}
+
+static Term binf_drop_run(Env e, Term* f, IoWork* w) {
+  return binf_path_start(e, f, w, (u32)f[1], binf_drop_call, binf_drop_pack);
+}
 #endif
 
 #if defined(CID(BinFile.open)) || defined(CID(BinFile.create))
@@ -382,6 +439,9 @@ Term binf_close_run(Env e, Term* f, IoWork* w) {
 // Each effect registers only when the program uses it: an unused def has
 // no id.
 static void __attribute__((constructor)) binf_use(void) {
+#ifdef CID(BinFile.drop_holes)
+  io_eff(CID(BinFile.drop_holes), binf_drop_run);
+#endif
 #ifdef CID(BinFile.small)
   io_eff(CID(BinFile.small), binf_small_run);
 #endif

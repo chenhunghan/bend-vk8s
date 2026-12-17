@@ -8,6 +8,7 @@ const BIN_FILE_ENOSYS = 38;
 io_eff(CID(BinFile.small), function (path, max) { return io_fail(BIN_FILE_ENOSYS); });
 io_eff(CID(BinFile.record), function (path, max) { return io_fail(BIN_FILE_ENOSYS); });
 io_eff(CID(BinFile.open), function (path) { return io_fail(BIN_FILE_ENOSYS); });
+io_eff(CID(BinFile.drop_holes), function (path, limit) { return io_fail(BIN_FILE_ENOSYS); });
 io_eff(CID(BinFile.create), function (path) { return io_fail(BIN_FILE_ENOSYS); });
 io_eff(CID(BinFile.append), function (file, data) { return io_tup(file, io_fail(BIN_FILE_ENOSYS)); });
 io_eff(CID(BinFile.read), function (file, offset, max) { return io_tup(file, io_fail(BIN_FILE_ENOSYS)); });

@@ -35,6 +35,8 @@ def T.run(args: List<String>) -> IO(Unit):
   match args:
     case [_, "start"]:
       IO.print(D.LocalDns.start())
+    case [_, "check"]:
+      IO.print(D.LocalDns.check())
     case [_, "expand"]:
       IO.print(D.LocalDns.expand())
     case [_, "stock"]:

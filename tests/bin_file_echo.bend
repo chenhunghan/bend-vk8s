@@ -351,8 +351,19 @@ def Main.lane(r: Res(File)) -> IO(Unit):
         B.BinFile.close(f)
         IO.print("FAIL bin_file_echo: a missing file opened")
 
+def Main.dropped(r: Res(Unit)) -> IO(Unit):
+  match r:
+    case Done{_}:
+      IO.print("ok")
+    case Fail{(c, _)}:
+      IO.print("errno " ++ U32.show(c))
+
 def Main.args(args: List<String>) -> IO(Unit):
   match args:
+    case [_, "drop-holes", path]:
+      do IO<Unit>:
+        r : Res(Unit) <- B.BinFile.drop_holes(path, 2147483648)
+        Main.dropped(r)
     case Con{_, Con{dir, _}}:
       Main.run(dir)
     case _:

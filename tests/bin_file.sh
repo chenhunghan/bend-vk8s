@@ -48,6 +48,20 @@ out=$("$tmp/echo" 2>&1)
 check "native lane: BinFile.open of a missing file answers ENOENT" \
   grep -qx 'PASS bin_file_echo: BinFile.open answers ENOENT (native lane)' <<<"$out"
 
+if [ "$(uname -s)" = Darwin ]; then
+  echo "== sparse cache"
+  perl -e 'print "head"; seek STDOUT, 8388608, 0 or die; print "tail"' >"$tmp/sparse"
+  perl -e 'truncate $ARGV[0], 16777216 or die' "$tmp/sparse"
+  sum=$(sha "$tmp/sparse")
+  blocks=$(stat -f %b "$tmp/sparse")
+  check "release interior and trailing sparse pages" test "$("$tmp/echo" drop-holes "$tmp/sparse")" = ok
+  check "sparse contents preserved" test "$(sha "$tmp/sparse")" = "$sum"
+  check "sparse allocation preserved" test "$(stat -f %b "$tmp/sparse")" = "$blocks"
+  ln -s sparse "$tmp/sparse-link"
+  check "refuse symlink" test "$("$tmp/echo" drop-holes "$tmp/sparse-link")" = "errno 62"
+  check "refuse directory" test "$("$tmp/echo" drop-holes "$tmp")" = "errno 22"
+fi
+
 echo "== run"
 d="$tmp/d"
 mkdir "$d"

@@ -1702,13 +1702,23 @@ def Vk8s.workers(ws: List<&2, U32>, +self: String, +dir: String, +assets: String
         Vk8s.unless(started, Vk8s.die("could not start " ++ node))
         Vk8s.workers(rest, self, dir, assets, name, token, gvisor)
 
+# macOS can cache the first GiB of a newly expanded sparse disk, even
+# where there are no allocated blocks. Give it back once on readiness.
+# A filesystem without hole reporting must not prevent a successful boot.
+def Vk8s.release_disk_cache(dir: String) -> IO(Unit):
+  do IO<Unit>:
+    _ : BF.BinFile.Res(Unit) <- BF.BinFile.drop_holes(dir ++ "/data.img", 2147483648)
+    return Unit{}
+
 def Vk8s.wait_workers(ws: List<&2, U32>, +dir: String) -> IO(Bool):
   match ws:
     case Nil{}:
       IO.pure(Bool, True{})
     case Con{+i, rest}:
       do IO<Bool>:
-        ok : Bool <- Vk8s.wait_vm(U32.to_nat(1200), C.Cli.node_dir(dir, i), "/share/joined")
+        +node : String = C.Cli.node_dir(dir, i)
+        +ok : Bool <- Vk8s.wait_vm(U32.to_nat(1200), node, "/share/joined")
+        Vk8s.when(ok, Vk8s.release_disk_cache(node))
         Vk8s.and_then(ok, Vk8s.wait_workers(rest, dir))
 
 def Vk8s.pick_port(auto: Bool, +p: U32, +seed: U32) -> U32:
@@ -2592,6 +2602,7 @@ def Vk8s.create_x.v2(reserved: Bool, +name: String, +port0: U32, +cpus: U32, +me
     Vk8s.unless(vy, Vk8s.die("could not write the vcluster.yaml of " ++ name))
     Vk8s.unless(hk, Vk8s.die("could not write the host kubeconfig for " ++ name))
     Vk8s.boot_ws(name, name, dir, assets, port, cpus, mem, etcd, C.Cli.workers_upto(nodes), extra, True{})
+    Vk8s.release_disk_cache(dir)
     Vk8s.say("Successfully created virtual cluster " ++ name ++ ". ")
     Vk8s.created_msg(name, dir)
 
