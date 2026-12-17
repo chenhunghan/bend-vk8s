@@ -980,6 +980,35 @@ jobs:
             out/cert-worker.log
           if-no-files-found: warn
 
+  kernel-cloud-arm64:
+    # full CI only on main pushes, dispatch, or PRs labelled ci/certify (the local gate is the branch signal)
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/ci/') || contains(github.event.head_commit.message, '[full]'))) || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'certify')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kernel and boot test tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang llvm lld bc bison flex libelf-dev libssl-dev kmod cpio qemu-system-arm squashfs-tools
+      - name: Build ARM64 kernel and matching modules
+        run: scripts/guest/cloud-kernel.sh
+      - name: Verify the artifact and direct XZ image
+        run: python3 scripts/guest/cloud-kernel.py install out/build/kernel-cloud-arm64 out/build/Image.xz
+      - uses: actions/cache@v4
+        with:
+          path: out/assets
+          key: assets-${{ hashFiles('scripts/guest/fetch-assets.sh') }}
+      - name: Boot the 4 KiB kernel with each standard role
+        run: |
+          scripts/guest/fetch-assets.sh
+          PAGE_SIZE=4096 WORKER_CPUS=4 tests/kernel16k_boot.sh out/build/kernel-cloud-arm64 out/assets/v1.36.6/bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel-cloud-arm64
+          path: out/build/kernel-cloud-arm64
+          retention-days: 30
+
   kernel16k:
     # full CI only on main pushes, dispatch, or PRs labelled ci/certify (the local gate is the branch signal)
     if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/ci/') || contains(github.event.head_commit.message, '[full]'))) || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'certify')

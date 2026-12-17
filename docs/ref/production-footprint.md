@@ -2243,7 +2243,7 @@ the same settings. Its embedded config lacks the PL011 console,
 PL031 clock, 9P, virtio-vsock and several netfilter options. This
 smaller file cannot substitute for either kernel in the table.
 
-The experimental [configuration fragment](../../scripts/bench/hadron-arm64.config)
+The experimental [configuration fragment](../../scripts/guest/hadron-arm64.config)
 starts with [Hadron's ARM64 Cloud configuration](https://github.com/kairos-io/hadron/blob/v0.6.3/files/kernel/cloud-arm64.config).
 Use a clean Linux 7.3 source tree and an empty output directory.
 [Hadron v0.6.3](https://github.com/kairos-io/hadron/blob/v0.6.3/sources.yaml)
@@ -2251,7 +2251,7 @@ pins the source archive to SHA-256
 `87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953`.
 
 ```sh
-fragment=$PWD/scripts/bench/hadron-arm64.config
+fragment=$PWD/scripts/guest/hadron-arm64.config
 mkdir -p "$OUT"
 curl -fLsS https://raw.githubusercontent.com/kairos-io/hadron/v0.6.3/files/kernel/cloud-arm64.config -o "$OUT/cloud"
 echo "68f7bb05781caaa474ffe2b0ca4d95935cfe425f8668e0a8cee0dbf62a19db49  $OUT/cloud" | shasum -a 256 -c -
@@ -2709,3 +2709,63 @@ and the control-plane digest was
 This integrates the earlier DNS saving into the builder. Count it
 once. The published assets have not changed. The worker transition
 checks used simulated commands and still need a live release test.
+
+### ARM64 release kernel with the higher CPU limit
+
+The earlier cb345cf2 sample used a two-CPU kernel. We rebuilt Linux
+7.3 from the same Hadron Cloud configuration and the vk8s fragment
+with CONFIG_NR_CPUS=64. This raises the ceiling for explicit CPU
+requests. The default node still requests two CPUs.
+
+We used the macOS host-tool adaptations described above. The resolved
+configuration matched the earlier olddefconfig check. We staged 198
+signed modules, generated the checksum manifest and verified the
+embedded configuration against the staged file. The direct XZ image
+matched the command-line compressor's output byte for byte.
+
+| Local build output | Bytes |
+| --- | ---: |
+| Raw ARM64 Image | 13,260,808 |
+| Direct XZ Image | 4,214,992 |
+| Initramfs | 1,139,200 |
+| Base disk | 7,442,432 |
+
+The initramfs matched cb345cf2 byte for byte. The base disk carried
+69 late modules and stayed the same size. No early modules were
+needed. The Linux release job builds with LLVM and runs depmod and
+the QEMU role tests. This local build does not verify that job or
+establish a new default cluster footprint.
+
+The staged macOS release packer produced `v1.36.6-537c3da0`. We
+checked the archives against SHA256SUMS, extracted Image.tgz and
+compared it with the verified XZ output. The generated ARM64 manifest
+requires direct XZ support and records the image digest
+`d5fd1de5bf4c6f219c01f13ec7a5677923bc77612cb4e6fade56f3297c0e1f37`.
+All role archives and the empty data disk archive matched cb345cf2.
+The initramfs archive changed despite identical payload bytes.
+
+We booted the new kernel and disks with the previous signed ARM64
+host using `scripts/bench/guest-kernel.sh` with four vCPUs and 256 MiB.
+Linux reported four processors and the probe loaded all 69 modules.
+The read-only share, cgroup2, balloon reporting order, iptables and
+kubelet version checks passed. The guest powered down with status zero.
+This probe substitutes its own PID 1 and does not run a cluster.
+
+### Hadron Cloud userspace compatibility
+
+We listed the single ARM64 layer of `ghcr.io/kairos-io/hadron-cloud:v0.6.3`
+(SHA-256 `cea6ae9dad0c85bd713fd819e53e8cdc6db72f951d315379496100ab0c4efa1e`).
+It includes musl, OpenSSL 3, cpio, ip, conntrack, xtables-nft-multi and
+the xtables set extension. Two differences matter for the guest.
+
+* The staged vk8s-guest ELF requests `/lib/ld-linux-aarch64.so.1` and
+  `libc.so.6`. The Cloud layer provides `ld-musl-aarch64.so.1` and
+  `libc.so`. A musl trial needs a new PID 1 build and tests of the
+  dynamically loaded TLS libraries.
+* The Cloud layer includes kernel ipset modules but lacks the `ipset`
+  command that kube-router uses. It also lacks the `bridge`, `tc` and
+  `ss` commands retained by the Debian packer. Account for these
+  differences and verify network policy before comparing disk sizes.
+
+This inventory covers the published Cloud layer. The staged vk8s
+kernel comparison kept the selected Debian files and Bend PID 1.

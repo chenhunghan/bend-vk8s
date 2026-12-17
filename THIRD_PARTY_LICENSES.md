@@ -9,7 +9,7 @@ Each input is pinned by a hash in this repository, and the release
 keeps a copy of each as its origin served it (docs/RELEASE.md).
 
 The versions are those of the tree this file is in: `scripts/guest/pins.sh`,
-`scripts/guest/kernel.sh`, `scripts/guest/fetch-assets.sh` and
+`scripts/guest/kernel.sh`, `scripts/guest/cloud-kernel.sh`, `scripts/guest/fetch-assets.sh` and
 `scripts/guest/debs.lock` are the source of truth.
 
 ## Linked into the vk8s binary
@@ -29,7 +29,8 @@ Homebrew's `openssl@3`; its license is the release's
 
 | Component | Version | License | Source |
 |---|---|---|---|
-| Linux kernel | 6.18.65 | GPL-2.0-only | kernel.org's `linux-6.18.tar.xz` with `patch-6.18.65.xz`, built with the config of `main/linux-lts` in [Alpine's aports](https://gitlab.alpinelinux.org/alpine/aports); `scripts/guest/kernel.sh` pins each by hash and builds it |
+| Linux kernel (ARM64 Cloud build) | 7.3 | GPL-2.0-only | [Linux 7.3](https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.tar.xz) with [Hadron Cloud v0.6.3 configuration](https://github.com/kairos-io/hadron/blob/v0.6.3/files/kernel/cloud-arm64.config) and `scripts/guest/hadron-arm64.config` |
+| Linux kernel (Alpine build) | 6.18.65 | GPL-2.0-only | kernel.org's `linux-6.18.tar.xz` with `patch-6.18.65.xz`, built with the config of `main/linux-lts` in [Alpine's aports](https://gitlab.alpinelinux.org/alpine/aports); `scripts/guest/kernel.sh` pins each by hash and builds it |
 | BusyBox (static) | Alpine v3.24's `busybox-static` | GPL-2.0-only | https://busybox.net/downloads/ with `main/busybox` of aports, at the commit in the package's `.PKGINFO` |
 
 ## Kubernetes and the container runtime (the `node`, `control-plane`, `etcd` and `classic` sets)
@@ -118,9 +119,11 @@ Mozilla's CA root certificates as curl publishes them
 
 ## Source for the GPL and LGPL programs
 
-- Linux kernel: the kernel.org tarball and patch named above, with the
-  config and the build steps in `scripts/guest/kernel.sh` at the commit
-  the release was built from.
+- Linux kernel: use the release commit's `scripts/guest/cloud-kernel.sh`
+  and `scripts/guest/hadron-arm64.config` for the ARM64 Cloud build.
+  The script pins the kernel.org tarball and upstream configuration.
+  For the Alpine build, use the tarball, patch, configuration and build
+  steps in `scripts/guest/kernel.sh` at the same commit.
 - BusyBox: busybox.net's tarball of the version in the package, with
   `main/busybox` of Alpine's aports at the commit in the package's
   `.PKGINFO`. The package is in the `guest-inputs` release.

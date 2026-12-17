@@ -241,9 +241,27 @@ A pin bump of any of these files:
 
 ## Steps, per arch
 
-1. Build the guest assets: `scripts/guest/fetch-assets.sh`, then
+1. For ARM64 v1.36.6, unpack the `kernel-cloud-arm64` artifact from
+   the release commit's successful CI job into a fresh
+   `out/build/kernel-cloud-arm64`. The top level must contain `Image`,
+   `boot`, `lib` and `SHA256SUMS`. To produce the artifact on Linux
+   directly, run `scripts/guest/cloud-kernel.sh`. Its source archive
+   and Hadron Cloud configuration pins live in that script. Keep the
+   resolved configuration, input sources and tool versions with the
+   release records. A fresh build generates its own module signing key.
+   Use one artifact for both ARM64 hosts and never publish the private key.
+
+   Build the guest assets with `scripts/guest/fetch-assets.sh`, then
    `scripts/guest/build.sh` (with `ARCH=amd64` for amd64). They go to
    `~/.vk8s/assets/v1.36.6` (arm64) or `~/.vk8s/assets/v1.36.6-amd64`.
+   For ARM64 v1.36.6 check `grep -qx cloud out/guest/kernel` before
+   packaging. A checkout without the artifact still builds Alpine
+   for development. A staged artifact that fails verification stops
+   the build. After a normal create, check the Linux version and DNS.
+   In a separate smoke test create a node with `--cpus 4` and verify
+   that `kubectl get nodes -o 'jsonpath={.items[0].status.capacity.cpu}'`
+   reports four. Use plain create for the footprint benchmark.
+
    Check the guest compression line in the build output. ARM64 builds
    with a compatible kernel and sqfstar use `base=xz-1m roles=xz-1m`.
    Compatible AMD64 builds use `base=xz roles=xz-1m`.
@@ -278,7 +296,12 @@ A pin bump of any of these files:
    Add OpenSSL's `LICENSE.txt` to the release notes or
    files. A Mac then needs no Homebrew.
 
-   For ARM64 the packer recognizes the Alpine EFI image from
+   The Cloud artifact keeps its raw Image for QEMU. The ARM64 guest
+   build verifies its embedded config and the matching module checksums,
+   then packs it directly as XZ. The release manifest must record
+   `# Direct XZ kernel`.
+
+   For Alpine the ARM64 packer recognizes the EFI image from
    `v1.36.6-0c159773` by SHA-256. It verifies the uncompressed Linux
    Image and packs that payload as a single XZ stream with a 2 MiB
    dictionary. The packer verifies the result with a 3 MiB decoder

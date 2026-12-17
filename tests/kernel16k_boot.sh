@@ -7,8 +7,8 @@
 # binaries) as /dev/vda, a data disk (ext4) as /dev/vdb, and the role's
 # set disks (mksets.sh, from the Kubernetes binaries of fetch-assets.sh)
 # from /dev/vdc on. The kernel is the 16 KiB-page build
-# (scripts/guest/kernel.sh; the default) or, with PAGE_SIZE=4096, Alpine's
-# linux-virt (scripts/guest/alpine-kernel.sh). A test PID 1 stands in for
+# (scripts/guest/kernel.sh; the default) or, with PAGE_SIZE=4096, Alpine
+# linux-virt or the Cloud kernel. A test PID 1 stands in for
 # vk8s-guest (which needs bend and zig; pack.sh installs it as
 # /usr/bin/vk8s-guest, and stage 0 runs it through the link
 # /sbin/vk8s-init, as it runs the real one): it reports the page size, how
@@ -43,7 +43,7 @@
 #   worker      node (no runsc)
 #   gvisor      node control-plane gvisor (--gvisor; and the gVisor pods)
 #
-# usage: [PAGE_SIZE=16384|4096] [ROLES="standalone ..."] tests/kernel16k_boot.sh KERNEL_DIR ASSETS_BIN
+# usage: [PAGE_SIZE=16384|4096] [WORKER_CPUS=2|4] [ROLES="standalone ..."] tests/kernel16k_boot.sh KERNEL_DIR ASSETS_BIN
 # Needs qemu-system-aarch64, python3, squashfs-tools 4.6+, mkfs.ext4;
 # role gvisor also bend and a C compiler (bend -o).
 # Prints PASS/FAIL lines and, for a role with a FAIL, its boot log; exits
@@ -54,6 +54,8 @@ cd "$(dirname "$0")/.."
 k=$1 a=$2
 page=${PAGE_SIZE:-16384}
 roles=${ROLES:-standalone classic worker}
+worker_cpus=${WORKER_CPUS:-2}
+case $worker_cpus in 2|4) ;; *) echo "WORKER_CPUS must be 2 or 4" >&2; exit 2 ;; esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fails=0
@@ -84,6 +86,7 @@ echo "vk8s-test: PID 1 started (pid $$)"
 echo "vk8s-test: role $VK8S_ROLE sets $VK8S_SETS"
 echo "vk8s-test: uname $($bb uname -r) $($bb uname -m)"
 echo "vk8s-test: getconf PAGESIZE $(/usr/bin/getconf PAGESIZE)"
+echo "vk8s-test: $($bb grep -c '^processor' /proc/cpuinfo) CPUs online"
 echo "vk8s-test: $($bb grep -m1 KernelPageSize /proc/self/smaps | $bb tr -s ' ')"
 echo "vk8s-test: assets $($bb grep ' /assets ' /proc/mounts)"
 for d in /sys/block/vd*; do echo "vk8s-test: disk ${d##*/} $($bb cat "$d/serial" 2>/dev/null)"; done
@@ -324,8 +327,8 @@ done
 # power domains" (no /init, no hung-task or lockup report in 25 minutes)
 # while the same kernel boots under bend-vmm. Neoverse-N1 (Armv8.2) has
 # the 16 KiB translation granule.
-boot() { # boot ROLE: the boot log in $tmp/log-ROLE
-  local r=$1 sets s i=0 disks=()
+boot() { # boot ROLE CPUS: the boot log in $tmp/log-ROLE
+  local r=$1 cpus=$2 sets s i=0 disks=()
   sets=$(role_sets "$r")
   cp --sparse=always "$tmp/data.img" "$tmp/data-$r.img"
   # wanted order: base, data, the sets; each disk is a -drive and a -device
@@ -333,8 +336,8 @@ boot() { # boot ROLE: the boot log in $tmp/log-ROLE
   for s in $sets; do want+=("$s:$tmp/sets/$s.img:ro"); done
   # role gvisor: the plan's eth0 (NAT) and eth1 (the LAN), each on qemu's
   # user-mode network, listed last first as the disks are
-  local vm=(-smp 2 -m 2048 -nic none) secs=1500
-  [ "$r" = gvisor ] && { vm=(-smp 4 -m 4096 -netdev user,id=lan,restrict=on -device virtio-net-device,netdev=lan
+  local vm=(-smp "$cpus" -m 2048 -nic none) secs=1500
+  [ "$r" = gvisor ] && { vm=(-smp "$cpus" -m 4096 -netdev user,id=lan,restrict=on -device virtio-net-device,netdev=lan
     -netdev user,id=nat -device virtio-net-device,netdev=nat); secs=3000; }
   for ((i = ${#want[@]} - 1; i >= 0; i--)); do
     local name=${want[i]%%:*} rest=${want[i]#*:}
@@ -353,8 +356,9 @@ boot() { # boot ROLE: the boot log in $tmp/log-ROLE
 }
 
 for r in $roles; do
+  case $r in worker) cpus=$worker_cpus ;; gvisor) cpus=4 ;; *) cpus=2 ;; esac
   echo "=== role $r: sets $(role_sets "$r")"
-  boot "$r"
+  boot "$r" "$cpus"
   log=$tmp/log-$r
   echo "--- boot log (kernel lines)"
   grep -E '^\[ *[0-9.]+\] (Booting Linux|Linux version|Memory:|Kernel command line|Run /init|Freeing unused|virtio_balloon|EXT4-fs|squashfs|SQUASHFS|overlayfs)' "$log" | head -40
@@ -368,6 +372,7 @@ for r in $roles; do
   check() { if has "$2"; then pass "$r: $1"; else fail "$r: $1"; fi; }
   check "kernel boots" "Linux version $(ls "$k/lib/modules")"
   check "PID 1 starts" "vk8s-test: PID 1 started (pid 1)"
+  check "all requested CPUs online" "vk8s-test: $cpus CPUs online"
   check "getconf PAGESIZE is $page" "vk8s-test: getconf PAGESIZE $page"
   check "KernelPageSize is $((page / 1024)) kB" "vk8s-test: KernelPageSize: $((page / 1024)) kB"
   check "/dev/vda is the base disk" "vk8s-test: disk vda base"

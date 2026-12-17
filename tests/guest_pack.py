@@ -65,6 +65,70 @@ def check_kernel(work):
     print("PASS gzip round trip, reproducibility, prepacked input and failed replacement")
 
 
+def check_cloud_kernel(work):
+    cloud = runpy.run_path(str(guest / "cloud-kernel.py"))
+    root = work / "cloud"
+    modules = root / "lib/modules" / cloud["RELEASE"]
+    modules.mkdir(parents=True)
+    (modules / "modules.builtin").touch()
+    (modules / "modules.dep").write_text("balloon.ko:\n")
+    driver = modules / "balloon.ko"
+    driver.write_bytes(b"first build")
+    (root / "boot").mkdir()
+    config = root / "boot" / ("config-" + cloud["RELEASE"])
+    cfg = (cloud["FRAGMENT"].read_bytes() +
+           b"CONFIG_ARM64_4K_PAGES=y\nCONFIG_PAGE_REPORTING=y\nCONFIG_VIRTIO_BALLOON=m\n"
+           b"CONFIG_SQUASHFS_XZ=y\nCONFIG_XZ_DEC_ARM64=y\nCONFIG_MODULE_SIG_ALL=y\n")
+    image = root / "Image"
+    output = work / "direct.xz"
+
+    def kernel(data):
+        config.write_bytes(data)
+        image.write_bytes(bytes(56) + b"ARM\x64IKCFG_ST" + gzip.compress(data) + b"IKCFG_ED")
+
+    def reject(reason):
+        try:
+            cloud["install"](root, output)
+        except ValueError as error:
+            assert reason in str(error), error
+        else:
+            raise AssertionError("invalid Cloud artifact accepted")
+        assert output.read_bytes() == packed
+
+    kernel(cfg)
+    (root / "SHA256SUMS").write_text(cloud["validate"](root))
+    cloud["install"](root, output)
+    packed = output.read_bytes()
+    assert lzma.decompress(packed, memlimit=3 << 20) == image.read_bytes()
+    driver.write_bytes(b"another build")
+    reject("checksum mismatch")
+    # A default release build must stop before fetching anything and
+    # invalidate a previous success marker if its staged inputs changed.
+    tree = work / "cloud checkout"
+    scripts = tree / "scripts/guest"
+    scripts.mkdir(parents=True)
+    for name in ("build.sh", "pins.sh", "cloud-kernel.py", "hadron-arm64.config"):
+        shutil.copy(guest / name, scripts)
+    staged = tree / "out/build/kernel-cloud-arm64"
+    staged.parent.mkdir(parents=True)
+    staged.symlink_to(root.resolve())
+    marker = tree / "out/guest/kernel"
+    marker.parent.mkdir()
+    marker.write_text("cloud\n")
+    env = dict(os.environ, ARCH="arm64", K8S="v1.36.6", VK8S_KERNEL="")
+    result = subprocess.run(["bash", scripts / "build.sh"], env=env, capture_output=True, text=True)
+    assert result.returncode and "checksum mismatch" in result.stderr, result.stderr
+    assert marker.read_text() == "pending\n"
+    driver.write_bytes(b"first build")
+    config.write_bytes(cfg + b"# stale\n")
+    reject("configuration do not match")
+    kernel(cfg.replace(b"CONFIG_NR_CPUS=64", b"CONFIG_NR_CPUS=2"))
+    reject("CONFIG_NR_CPUS=64")
+    (modules.parent / "other").mkdir()
+    reject("expected only")
+    print("PASS Cloud image, module integrity, config matching and vCPU ceiling")
+
+
 def check_builtin_netlink(work):
     root = work / "netlink"
     modules = root / "lib/modules/7.3-test"
@@ -549,6 +613,7 @@ echo "$digest  $3"
 with tempfile.TemporaryDirectory() as tmp:
     check_kernel(Path(tmp))
     check_release_kernel(Path(tmp))
+    check_cloud_kernel(Path(tmp))
     check_builtin_netlink(Path(tmp))
     check_defaults(Path(tmp))
     check_roles(Path(tmp))

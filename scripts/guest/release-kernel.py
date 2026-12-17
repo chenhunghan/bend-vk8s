@@ -1,4 +1,4 @@
-"""Repack only the verified Alpine arm64 EFI payload for direct boot."""
+"""Pack verified Linux ARM64 images for direct boot."""
 import gzip
 import hashlib
 import lzma
@@ -23,6 +23,10 @@ def repack(source, destination):
     raw = gzip.decompress(blob[off:off + size])
     if hashlib.sha256(raw).hexdigest() != IMAGE:
         raise ValueError("unexpected Alpine kernel payload")
+    pack(source, raw, destination)
+
+
+def pack(source, raw, destination):
     # No ARM64 BCJ filter. Older Linux hosts may have liblzma before 5.4.
     # Model the four byte positions of ARM64 instructions separately.
     # Two literal context bits keep lc + lp within LZMA2's limit of four.
@@ -34,7 +38,7 @@ def repack(source, destination):
         raise ValueError("XZ kernel failed read-back")
     destination.write_bytes(packed)
     os.utime(destination, ns=(source.stat().st_atime_ns, source.stat().st_mtime_ns))
-    print(f"Alpine arm64 kernel {len(blob)} -> {len(packed)} bytes")
+    print(f"arm64 kernel {source.stat().st_size} -> {len(packed)} bytes")
 
 
 if __name__ == "__main__":

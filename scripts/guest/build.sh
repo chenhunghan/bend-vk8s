@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Builds the control-plane VM's boot files for one arch under out/guest
 # (arm64) or out/guest-amd64 (amd64):
-#   Image        Alpine's linux-virt kernel: on arm64 the EFI zboot
+#   Image        The staged ARM64 kernel-cloud-arm64 artifact (direct XZ)
+#                for v1.36.6 releases. Without it, Alpine's linux-virt
+#                kernel: on arm64 the EFI zboot
 #                with its gzip payload, on amd64 its bzImage; with
 #                VK8S_KERNEL=16k (arm64 only), a gzip Image of the same
 #                version with 16 KiB pages (scripts/guest/kernel.sh,
@@ -47,17 +49,26 @@ esac
 export ARCH=$arch
 out=out/guest$sfx; mkdir -p "$out" out/build
 k=out/build/kernel$sfx
-if [ "${VK8S_KERNEL:-alpine}" = 16k ]; then
+cloud=out/build/kernel-cloud-arm64
+using_cloud=no
+if [ "$arch:$K8S" = arm64:v1.36.6 ] && [ -z "${VK8S_KERNEL:-}" ] && [ -d "$cloud" ]; then
+  using_cloud=yes
+  k=$cloud
+  # Invalidate any previous release marker until the entire set is installed.
+  # A marker also forces Alpine to replace the Image if the next build switches.
+  echo pending > "$out/kernel"
+  python3 scripts/guest/cloud-kernel.py install "$k" "$out/Image"
+elif [ "${VK8S_KERNEL:-alpine}" = 16k ]; then
   [ "$arch" = arm64 ] || { echo "build.sh: VK8S_KERNEL=16k is arm64 only" >&2; exit 2; }
   k=${VK8S_KERNEL_DIR:-out/build/kernel16k}
   [ -f "$k/Image" ] && [ -d "$k/lib/modules" ] || scripts/guest/kernel.sh "$k"
   python3 scripts/guest/install-kernel.py "$k/Image" "$out/Image"
   echo 16k > "$out/kernel"
-elif [ ! -f "$out/Image" ] || [ ! -d "$k/lib/modules" ] || [ "$(cat "$out/kernel" 2>/dev/null)" = 16k ] \
+elif [ ! -f "$out/Image" ] || [ ! -d "$k/lib/modules" ] || [ -f "$out/kernel" ] \
   || [ "$(cat "$k/apk" 2>/dev/null)" != "$(alpine_pin "$zarch" linux-virt)" ]; then
-  rm -f "$out/kernel"
   scripts/guest/alpine-kernel.sh "$k" "$arch"
   rm -f "$out/Image"; cp "$k/Image" "$out/Image"
+  rm -f "$out/kernel"
 fi
 # busybox, static: $BUSYBOX_BIN, else bend-vmm's (arm64), else Alpine's
 # busybox-static package for this arch (the one bend-vmm's guest uses),
@@ -156,4 +167,5 @@ for s in $(awk '!/^#/ && NF { print $1 }' scripts/guest/sets.txt) dns-layer; do
 done
 # the single assets disk of earlier builds: a dir with base.img is per-role
 rm -f "$dst/assets.img"
+if [ "$using_cloud" = yes ]; then echo cloud > "$out/kernel"; fi
 echo "assets installed in $dst"; ls -l "$dst"
