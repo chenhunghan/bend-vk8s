@@ -2887,9 +2887,8 @@ The musl libc in the layer lacks
 we used Linux `close_range(3, ~0U, CLOSE_RANGE_CLOEXEC)` before
 each spawn in both generated C paths. This changes descriptor flags
 in the parent and cannot cover descriptors opened concurrently after
-the call. Before release, implement and test child descriptor isolation
-with concurrent opens, including the Bend runtime process path. The
-private binaries must stay out of release manifests.
+the call. Those private binaries must stay out of release manifests.
+The measurements below predate the child isolation fix.
 
 #### Full default cluster results
 
@@ -2933,3 +2932,32 @@ The Debian control separately passed `tests/isolation.sh` through
 VMM PIDs stayed unchanged and their APIs still answered. Repeat
 isolation on the final release build as required by
 [the release procedure](../RELEASE.md#gates).
+
+#### Follow-up on musl process launches
+
+For a Linux musl guest, `scripts/compact-bend.py` now builds both
+`Process.run` and the PID 1 service launcher with
+`host/effs/guest_spawn.h`. The build checks the Bend runtime's file
+actions against the reviewed 2.0.40 version before replacing them.
+The glibc guest and Darwin host keep their native spawn paths.
+
+After `_Fork`, the child sets up standard streams, reserves descriptor
+3 for reporting errors and closes descriptors 4 and above using Linux
+`close_range`. Successful exec closes descriptor 3. If setup or exec
+fails, the parent gets the error code and reaps the child. This requires
+a guest kernel with `close_range` and works before procfs is mounted.
+
+In a two-vCPU, 256 MiB Hadron ARM64 VM, `tests/guest_spawn.c` passed
+against the layer's dynamic musl. Two threads launched 16 commands and
+16 services while opening descriptors. The test checked child descriptor
+isolation, unchanged parent flags, pipe and log routing, PATH lookup,
+service environment, sessions, signal handling, closed standard streams
+and synchronous errors. Linux CI also builds the test with static musl.
+
+The rebuilt private ARM64 set `v1.36.6-f5b31141` passed an isolated
+`vk8s create one` with the normal defaults. The node, CoreDNS and
+kube-proxy became ready. PodSpec help, ConfigMap readback, scaling
+to two replicas, Service DNS from a pod, BusyBox image pulls and
+HTTP before, during and after an ingress deny policy all behaved as
+expected. Cleanup left no test processes. This was a functional run.
+We did not repeat the 12-minute footprint window or change release pins.

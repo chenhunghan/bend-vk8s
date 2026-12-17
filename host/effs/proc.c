@@ -77,17 +77,29 @@ static __attribute__((unused)) char** proc_envp(char** words, u32 n) {
 #include <pthread.h>
 #include <sched.h>
 
-// posix_spawn inherits the calling thread's affinity. Use a short-lived
+// The child inherits the calling thread's affinity. Use a short-lived
 // thread so a failed spawn or affinity change cannot pin PID 1 or a later
 // child. The parent joins before freeing the arguments and file actions.
 typedef struct {
   pid_t* child;
   char** argv;
   char** envp;
+#ifdef VK8S_MUSL_GUEST
+  const char* log;
+#else
   posix_spawn_file_actions_t* acts;
   posix_spawnattr_t* attr;
+#endif
   int code;
 } ProcPinned;
+
+static int proc_launch(ProcPinned* p) {
+#ifdef VK8S_MUSL_GUEST
+  return vk_guest_spawn(p->child, p->argv, p->envp, p->log, NULL);
+#else
+  return posix_spawn(p->child, p->argv[0], p->acts, p->attr, p->argv, p->envp);
+#endif
+}
 
 static void* proc_pinned(void* arg) {
   ProcPinned* p = arg;
@@ -96,7 +108,7 @@ static void* proc_pinned(void* arg) {
   CPU_SET(0, &set);
   if (sched_setaffinity(0, sizeof set, &set) != 0)
     perror("vk8s-init: could not pin service to CPU 0");
-  p->code = posix_spawn(p->child, p->argv[0], p->acts, p->attr, p->argv, p->envp);
+  p->code = proc_launch(p);
   return NULL;
 }
 #endif
@@ -109,6 +121,7 @@ static Term proc_spawn(Env e, Term prog, Term args, Term logt, char** envp, int 
   char* log = io_cstr(e, logt, &len);
   int code = bad ? EINVAL : 0;
   pid_t child = -1;
+#ifndef VK8S_MUSL_GUEST
   posix_spawn_file_actions_t acts;
   posix_spawnattr_t attr;
   int acts_ok = 0, attr_ok = 0;
@@ -135,22 +148,30 @@ static Term proc_spawn(Env e, Term prog, Term args, Term logt, char** envp, int 
     if (code == 0) code = posix_spawnattr_setsigmask(&attr, &none);
     if (code == 0) code = posix_spawnattr_setflags(&attr, flags);
   }
+#endif
   if (code == 0) {
     char** vars = envp != NULL ? envp : environ;
 #ifdef __linux__
+#ifdef VK8S_MUSL_GUEST
+    ProcPinned p = {&child, argv, vars, len ? log : NULL, 0};
+#else
     ProcPinned p = {&child, argv, vars, &acts, &attr, 0};
+#endif
     pthread_t thread;
     if (pin && getpid() == 1 && pthread_create(&thread, NULL, proc_pinned, &p) == 0) {
       pthread_join(thread, NULL);
       code = p.code;
-    } else
-#endif
-    {
-      code = posix_spawn(&child, argv[0], &acts, &attr, argv, vars);
+    } else {
+      code = proc_launch(&p);
     }
+#else
+    code = posix_spawn(&child, argv[0], &acts, &attr, argv, vars);
+#endif
   }
+#ifndef VK8S_MUSL_GUEST
   if (attr_ok) posix_spawnattr_destroy(&attr);
   if (acts_ok) posix_spawn_file_actions_destroy(&acts);
+#endif
   for (u32 i = 0; i < argc; i++) free(argv[i]);
   free(argv); free(log);
   return code != 0 ? io_fail(e, code, NULL) : io_done(e, (Term)(u32)child);

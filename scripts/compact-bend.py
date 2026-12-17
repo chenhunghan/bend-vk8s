@@ -290,6 +290,17 @@ def build(source, output, verify=False, parts=MAC_PARTS):
                         *objects, "-lpthread", "-lm", "-o", output], check=True)
 
 
+def musl_guest_spawn(head):
+    """Replace only Bend 2.0.40's Process.run spawn plan, keeping its pipe pump."""
+    start = head.index("  posix_spawn_file_actions_t actions;", head.index("static void process_call("))
+    end = head.index("\n", head.index("  posix_spawn_file_actions_destroy(&actions);", start))
+    digest = hashlib.sha256(head[start:end].encode()).hexdigest()
+    if digest != "39a31c2f4261496ee36219c7aca3f1d59e4efbaa1c9d963bf157d62f7287320c":
+        raise ValueError("review Bend Process.run file actions before building the musl guest")
+    return (head[:start] + "  p->code = vk_guest_spawn(&child, p->argv, environ, NULL, pipes);"
+            + head[end:])
+
+
 def linux(source, output, target, parts, *, host=False, include=None, verify=False):
     # Zig 0.17.1 maps -Oz to -Os. Forward -Oz to Clang as well.
     # This is generated C without exception handlers. The single-unit
@@ -298,6 +309,11 @@ def linux(source, output, target, parts, *, host=False, include=None, verify=Fal
     flags = ["-Oz", "-Xclang", "-Oz", "-Xclang", "-clear-ast-before-backend",
              "-fno-asynchronous-unwind-tables",
              "-fno-unwind-tables", "-ffunction-sections", "-fdata-sections", "-w"]
+    musl = not host and target.endswith("-linux-musl")
+    if musl:
+        cc.append("-dynamic")
+        flags.extend(["-DVK8S_MUSL_GUEST", "-D_GNU_SOURCE", "-include",
+                      str(Path(__file__).resolve().parents[1] / "host/effs/guest_spawn.h")])
     if include:
         flags.extend(["-I", str(Path(include).resolve())])
     if verify:
@@ -308,6 +324,8 @@ def linux(source, output, target, parts, *, host=False, include=None, verify=Fal
             path = Path(tmp) / f"part{n}.c"
             if n == 0:
                 part = host_runtime(part) if host else compact_io_wait(pack_static(part))
+                if musl:
+                    part = musl_guest_spawn(part)
             path.write_text(part)
             obj = path.with_suffix(".o")
             # Keep __FILE__ independent of the random staging directory.
