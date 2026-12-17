@@ -313,7 +313,9 @@ def linux(source, output, target, parts, *, host=False, include=None, verify=Fal
              "-fno-unwind-tables", "-ffunction-sections", "-fdata-sections", "-w"]
     musl = not host and target.endswith("-linux-musl")
     if musl:
-        flags.extend(["-DVK8S_MUSL_GUEST", "-D_GNU_SOURCE", "-include",
+        # Compile as PIC even when zig cc defaults to static musl.
+        # Avoid copy relocations for libc globals such as environ.
+        flags.extend(["-fPIC", "-DVK8S_MUSL_GUEST", "-D_GNU_SOURCE", "-include",
                       str(Path(__file__).resolve().parents[1] / "host/effs/guest_spawn.h")])
     if include:
         flags.extend(["-I", str(Path(include).resolve())])

@@ -251,6 +251,9 @@ A pin bump of any of these files:
    resolved configuration, input sources and tool versions with the
    release records. A fresh build generates its own module signing key.
    Use one artifact for both ARM64 hosts and never publish the private key.
+   Pass the same CI run ID to the manual KVM smoke with
+   `gh workflow run emulated-kvm.yml --ref main -f kernel_run=RUN_ID`.
+   Confirm the workflow reports the Cloud kernel check as passed.
 
    Build the guest assets with `scripts/guest/fetch-assets.sh`, then
    `scripts/guest/build.sh` (with `ARCH=amd64` for amd64). They go to

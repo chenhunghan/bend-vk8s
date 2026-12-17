@@ -21,6 +21,11 @@ cd "$(dirname "$0")/.."
 compiler=(python3 scripts/pinned-vmm.py host/vk8s.bend)
 if [ -n "${VK8S_LOCAL_VMM:-}" ]; then
   compiler=(python3 scripts/local-vmm.py "$VK8S_LOCAL_VMM")
+elif [ "${BEFORE_PIN:-}" = 0x7fea7bfac3f0390a60760e0485feacff ] &&
+     grep -Fxq "import $BEFORE_PIN/main.bend as V" host/vk8s.bend; then
+  # The LAN benchmark deliberately builds the previous VMM on AMD64.
+  # Its bzImage boot needs no ARM64 XZ backport from the current pin.
+  compiler=(scripts/lib/bend.sh host/vk8s.bend)
 fi
 out=${1:-out/vk8s}
 norm() { case $1 in aarch64|arm64) echo aarch64 ;; x86_64|amd64) echo x86_64 ;; *) echo "$1" ;; esac; }

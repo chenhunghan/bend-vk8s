@@ -20,6 +20,11 @@ on:
   # 78-87 min), so arm64 KVM stays unverified until a real arm64 KVM host
   # (self-hosted runner) exists. Run it by hand to retry.
   workflow_dispatch:
+    inputs:
+      kernel_run:
+        description: "CI run containing the release kernel-cloud-arm64 artifact"
+        required: false
+        type: string
 
 concurrency:
   group: emulated-kvm-${{ github.ref }}
@@ -62,11 +67,22 @@ jobs:
           key: assets-arm64-${{ hashFiles('scripts/guest/fetch-assets.sh') }}
       - name: Fetch the Kubernetes binaries (scripts/guest/fetch-assets.sh)
         run: time scripts/guest/fetch-assets.sh
+      - name: Stage the release kernel for the KVM smoke
+        if: inputs.kernel_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.kernel_run }}
+          name: kernel-cloud-arm64
+          path: out/build/kernel-cloud-arm64
       - name: Build the guest assets (scripts/guest/build.sh)
         run: |
           echo "VK8S_ASSETS=$HOME/.vk8s/assets/dev" >> "$GITHUB_ENV"
           time VK8S_ASSETS="$HOME/.vk8s/assets/dev" scripts/guest/build.sh
           ls -ls "$HOME/.vk8s/assets/dev"
+      - name: Check that the release kernel was used
+        if: inputs.kernel_run != ''
+        run: grep -qx cloud out/guest/kernel
       - name: Upload the arm64 guest assets (a Mac test run needs no local guest build)
         uses: actions/upload-artifact@v4
         with:

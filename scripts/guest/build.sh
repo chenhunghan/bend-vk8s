@@ -100,6 +100,15 @@ if [[ $target == *-musl ]]; then
   root=out/build/hadron-root.tar
   scripts/guest/hadron-root.sh "$root"
   python3 scripts/compact-bend.py --guest out/build/init.c "out/build/vk8s-guest$sfx" "$target"
+  # A static build cannot load libssl. A non-PIC build can fault in
+  # libc before PID 1 has a chance to write its first log line.
+  elf=$(llvm-readelf -l -d -r "out/build/vk8s-guest$sfx")
+  if ! grep -Fq '/lib/ld-musl-aarch64.so.1' <<<"$elf" ||
+     ! grep -Eq 'NEEDED.*\[libc\.so\]' <<<"$elf" ||
+     grep -q R_AARCH64_COPY <<<"$elf"; then
+    echo "build.sh: expected a dynamic musl guest without copy relocations" >&2
+    exit 1
+  fi
 else
   # Split the generated CPU code into serial size-optimized compilations.
   # The single-unit build remains available for debugging.
