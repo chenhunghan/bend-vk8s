@@ -2769,3 +2769,61 @@ the xtables set extension. Two differences matter for the guest.
 
 This inventory covers the published Cloud layer. The staged vk8s
 kernel comparison kept the selected Debian files and Bend PID 1.
+
+### ARM64 default cluster with the 64-CPU-capable kernel
+
+We staged `v1.36.6-537c3da0` from the local build described above.
+The ad hoc signed Darwin ARM64 host had SHA-256
+`42768d4de4d13331d1b4f6df836e03aff3630a2b7c20e9eb4f3989db93a6629a`.
+The mirror served unpublished archives from disk. A separate
+`create one --cpus 4` reported four CPUs through the Kubernetes Node
+API with kernel 7.3.0-vk8s-hadron. Readiness, PodSpec help and
+ConfigMap write and readback passed on that node.
+
+For the measurement we used a new isolated home and plain
+`create one` with the default two CPUs and 2,048 MiB. We verified
+the attached kernel, initramfs, base and role disks against the
+staged files. Two earlier attempts ended at the host guard or disk
+diagnostic and are excluded. After two minutes to settle, the same
+four host processes used 8.65 CPU seconds in 601 awake seconds.
+
+| Metric | Staged result | Reduction from 75863d7 mean |
+| --- | ---: | ---: |
+| Physical memory at end, MiB | 552.00 | 58.1% |
+| CPU, % of one core | 1.4393 | 83.6% |
+| Allocated disk at end, MiB | 65.57 | 85.07% |
+
+The isolated home used 62,308 KiB, including 4,044 KiB for the
+writable disk. The executable added 4,832 KiB. Including the
+executable, disk usage varied from 65.33 to 66.03 MiB at minute
+boundaries during the awake window and reached 70.83 MiB during
+settling. Both journal checkpoints passed. CoreDNS ran from the
+shared executable with no separate DNS layer. CoreDNS and kube-proxy
+had zero restarts. After sampling we checked readiness, PodSpec
+help, ConfigMap creation and readback, scaling from one to two
+ready pods with distinct addresses and Service DNS from a test pod.
+Cleanup left no test processes. This is a single local run and
+does not establish a CPU or memory improvement over cb345cf2.
+
+### ARM64 timer frequency comparison
+
+We changed CONFIG_HZ_250 to CONFIG_HZ_100 in a private copy of the
+resolved kernel configuration, set CONFIG_HZ to 100 and ran
+olddefconfig. Those were the only differences in the resulting
+configuration. Both kept tickless idle and disabled high-resolution
+timers. We rebuilt the kernel, modules, archives and host as above.
+The staged version was `v1.36.6-377fb624`, with Darwin ARM64 host
+SHA-256 `30d979067ce5db556ab2cdda7080001c6a5cf56180420f10fcd63008ab198c94`.
+All role archives and the empty data disk archive matched 537c3da0.
+
+| Kernel timer | End memory, MiB | CPU seconds / awake seconds | CPU, % | End disk, MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 250 Hz | 552.00 | 8.65 / 601 | 1.4393 | 65.57 |
+| 100 Hz | 548.67 | 8.46 / 601 | 1.4077 | 65.55 |
+
+The 100 Hz trial used the same plain create, checks and timing.
+Both checkpoints passed and both system pods had zero restarts.
+The end memory difference of 3.33 MiB is smaller than the variation
+between the 250 Hz runs here and in the earlier two-CPU build.
+One pair cannot establish a repeatable CPU saving of 0.19 seconds
+or rule out a latency cost to short waits. We kept 250 Hz.
