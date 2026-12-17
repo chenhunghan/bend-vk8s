@@ -2618,3 +2618,39 @@ arm64 single-connection test with automatic checkpoints enabled,
 207 and 199 ms with the new ones (old, new, new, old). Mean time per
 write rose about 36.5%, from 74.4 to 101.6 microseconds. Measure
 write-heavy workloads through the guest API before release.
+
+### ARM64 base disk with 1 MiB XZ blocks
+
+On ARM64 with matching kernel and packer support, the base disk now
+uses the same 1 MiB XZ blocks as the roles. AMD64 keeps its 256 KiB XZ
+base. The Zstd fallback is unchanged. The 32,612 KiB guest root packed
+into 7,268 KiB instead of 7,632 KiB. An explicit build and the default
+build produced identical images. The unpacked initramfs matched
+49d6b671 byte for byte even though the tar member timestamp changed.
+Keeping raw newc also preserves direct extraction with GNU cpio on
+native Linux and in the node host.
+
+We staged v1.36.6-cb345cf2 with the same two-CPU Hadron kernel and
+Kubernetes build as 49d6b671. An isolated macOS ARM64 home used a
+local mirror of the unpublished release archives and plain
+`vk8s create one`. Four host processes stayed up through two minutes
+of settling and ten minutes awake.
+
+| Staged default | End physical MiB | CPU seconds / awake seconds | CPU, one core | Allocated MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 49d6b671 | 546.88 | 9.14 / 600 | 1.5233% | 65.91 |
+| cb345cf2 | 546.86 | 8.87 / 600 | 1.4783% | 65.58 |
+
+The home occupied 62,324 KiB and the executable 4,832 KiB. The data
+disk ended 32 KiB larger than before, leaving a net saving of 336 KiB.
+The endpoint was 85.07% below the 439.14 MiB baseline. Minute samples
+during the awake interval ranged from 65.32 to 66.03 MiB as writes
+accumulated and the second journal checkpoint freed space. The first
+minute after rollout reached 71.27 MiB. A single endpoint below the
+65.871 MiB release threshold leaves little margin for variation.
+
+Both journal checkpoints completed. API readiness, PodSpec help,
+ConfigMap write and readback, scaling a Deployment to two pods and
+resolving a Service from a pod passed. CoreDNS and kube-proxy had zero
+restarts. Repeat with the release kernel before drawing conclusions
+about CPU, RAM or the release threshold.

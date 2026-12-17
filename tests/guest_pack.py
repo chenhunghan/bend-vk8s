@@ -109,10 +109,11 @@ def check_defaults(work):
     config.write_text("CONFIG_SQUASHFS_XZ=y\nCONFIG_XZ_DEC=y\nCONFIG_XZ_DEC_ARM=y\n")
     assert defaults() == "zstd zstd"
     config.write_text(config.read_text() + "CONFIG_XZ_DEC_ARM64=y\n")
-    assert defaults() == "xz xz-1m"
+    assert defaults() == "xz-1m xz-1m"
+    assert defaults(base="xz") == "xz xz-1m"
     assert defaults(arch="amd64") == "zstd zstd"
     assert defaults(base="zstd") == "zstd xz-1m"
-    assert defaults(role="xz-64k") == "xz xz-64k"
+    assert defaults(role="xz-64k") == "xz-1m xz-64k"
     assert defaults(tool="/usr/bin/false") == "zstd zstd"
     writer.write_text('#!/bin/sh\necho "filters: arm, x86"\n')
     assert defaults() == "zstd zstd"

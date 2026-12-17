@@ -236,7 +236,8 @@ A pin bump of any of these files:
    `scripts/guest/build.sh` (with `ARCH=amd64` for amd64). They go to
    `~/.vk8s/assets/v1.36.6` (arm64) or `~/.vk8s/assets/v1.36.6-amd64`.
    Check the guest compression line in the build output. ARM64 builds
-   with a compatible kernel and sqfstar use `base=xz roles=xz-1m`.
+   with a compatible kernel and sqfstar use `base=xz-1m roles=xz-1m`.
+   Compatible AMD64 builds use `base=xz roles=xz-1m`.
    Without those capabilities the defaults are `base=zstd roles=zstd`.
    Record the codecs along with the tool versions for reproducible builds.
    For v1.36.6 ARM64 with XZ, check for `dns-layer.img`. The build reads

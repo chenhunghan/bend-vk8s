@@ -22,7 +22,7 @@
 #                optional gvisor and etcd sets (docs/GOAL.md section 11)
 #   data.img     the data disk template, sparse ext4
 # On ARM64 and AMD64 with matching kernel and tools, use xz-1m roles and
-# an xz base. Otherwise default to zstd. Set either to zstd to override.
+# an xz-1m base on ARM64 or xz on AMD64. Otherwise default to zstd.
 # VK8S_ROLE_COMPRESSION=xz-64k, xz or xz-1m builds smaller role images
 # with slower decompression (64 KiB, 256 KiB or 1 MiB blocks respectively).
 # VK8S_BASE_COMPRESSION accepts the same choices independently for base.img.

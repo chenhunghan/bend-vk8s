@@ -24,6 +24,7 @@ guest_compression_defaults() {
   local base=zstd role=zstd
   if guest_can_use_xz "$1"; then
     base=xz
+    if [ "$ARCH" = arm64 ]; then base=xz-1m; fi
     role=xz-1m
   fi
   export VK8S_BASE_COMPRESSION=${VK8S_BASE_COMPRESSION:-$base}
