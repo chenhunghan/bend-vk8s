@@ -23,13 +23,13 @@ type Pinned is Data:
 # no release carries them: a Mac then needs Homebrew's openssl@3. Kept by hand, not generated: the
 # guest assets' version hash does not cover these files.
 def Manifest.host_darwin() -> List<&2, A.AssetFile>:
-  [A.AssetFile{"libssl.3.dylib.tgz", "bf566aa5576457fdc2e611db7b6bc32819bedeaa8c8f5f7ea2e9382377b7cf2c"},
-   A.AssetFile{"libcrypto.3.dylib.tgz", "e274142a1660ce1880a6783148f263d518d515115c2d687357b6f553bf1c741b"}]
+  [A.AssetFile{"libssl.3.dylib.tgz", "7fdf5a30dd9dcc8abd41d658f59bd61c11f665e5dc84046923c625926e3e010b"},
+   A.AssetFile{"libcrypto.3.dylib.tgz", "830235fd7556224497b8eb4a400130c86263c5e5f5fc9fc5edbc52ba7b2a8d36"}]
 
 # Verified unpacked files eligible for copy-on-write reuse.
 def Manifest.host_members() -> List<&2, A.Member>:
-  [A.Member{"libssl.3.dylib.tgz", "bf566aa5576457fdc2e611db7b6bc32819bedeaa8c8f5f7ea2e9382377b7cf2c", 883184, "aa5592da518730e26b5a1a7a7a258af138512d82d0ad345fd56df2437febb982"},
-   A.Member{"libcrypto.3.dylib.tgz", "e274142a1660ce1880a6783148f263d518d515115c2d687357b6f553bf1c741b", 4692784, "a04e19cf8931e6fbdb620d36c70966526cfe5442a99e1550af57370a1dcf4337"}]
+  [A.Member{"libssl.3.dylib.tgz", "7fdf5a30dd9dcc8abd41d658f59bd61c11f665e5dc84046923c625926e3e010b", 884064, "23d63b1a50cbf8693e96d3dd19beb5c80e225cace8c3bbde1686a4d40cf4264c"},
+   A.Member{"libcrypto.3.dylib.tgz", "830235fd7556224497b8eb4a400130c86263c5e5f5fc9fc5edbc52ba7b2a8d36", 4692816, "85c97dbf7176db3e560a9fd65792cff18fa2a306842bc03fa1500b29b44b6a44"}]
 
 def Manifest.members(+ver: String) -> List<&2, A.Member>:
   Bool.pick(List<&2, A.Member>, String.eq(ver, MA.ManifestArm64.version()), MA.ManifestArm64.members(),

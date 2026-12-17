@@ -54,39 +54,13 @@ def Assets.compress_sh(+member: String) -> String:
       ++ "; dst=\"$t/.compressed\"; /usr/bin/ditto --noclone --hfsCompression \"$src\" \"$dst\" 2>/dev/null"
       ++ " && /usr/bin/cmp -s \"$src\" \"$dst\" && mv -f \"$dst\" \"$src\" || rm -f \"$dst\"; fi; ", "")
 
-# The two published initramfs files predate the read-ahead cap in
-# scripts/guest/stage0.sh. Remove this backport with the next asset pins.
-# Reuse the 569 bytes of comments after the shebang. Move the following
-# 335 bytes (module loading and the disk wait) ahead of the cap. The
-# newc file length, mode, alignment and every other member stay intact.
-def Assets.readahead() -> String:
-  "$bb mkdir -p /sys; if $bb mount -t sysfs sysfs /sys; then for disk in /sys/block/vd*; do "
-    ++ "[ -r \"$disk/ro\" ] && read -r ro < \"$disk/ro\" && [ \"$ro\" = 1 ] || continue; "
-    ++ "read -r kb < \"$disk/queue/read_ahead_kb\" && [ \"$kb\" -gt 256 ] || continue; "
-    ++ "echo 256 > \"$disk/queue/read_ahead_kb\"; done; $bb umount /sys; fi"
-
-# Work on a private copy only after archive verification. Require the
-# exact result too. Missing tools or any failure keep the original file.
-def Assets.boot_sh(+offset: U32, digest: String) -> String:
-  "(cd \"$t\" && cp vk8s.cpio .boot && { dd if=vk8s.cpio bs=1 skip=" ++ U32.show((offset + 569 : U32))
-    ++ " count=335 2>/dev/null && printf '%-568s\\n' " ++ P.Plan.sh_quote(Assets.readahead())
-    ++ "; } | dd of=.boot bs=1 seek=" ++ U32.show(offset) ++ " conv=notrunc 2>/dev/null"
-    ++ " && echo " ++ P.Plan.sh_quote(digest ++ "  .boot") ++ " | (" ++ Assets.sha256_check()
-    ++ ") && mv -f .boot vk8s.cpio) || rm -f \"$t/.boot\"; "
-
+# Current guests set read-ahead during stage 0. Keep the law-facing
+# functions inert, including for previously published archives.
 def Assets.boot.select(cpio: Bool, arm: Bool, amd: Bool) -> String:
-  match cpio arm amd:
-    case True{} True{} False{}:
-      Assets.boot_sh(1357390, "924154b7ce90bba5b7a57953d739158d9feb130cdd44646e571cf98b60f75eda")
-    case True{} False{} True{}:
-      Assets.boot_sh(1324746, "2594cf72939744cf26294db697a41b17bda98b5e7dccd4a3440045315c70f795")
-    case _ _ _:
-      ""
+  ""
 
 def Assets.boot_patch(member: String, +ver: String, +sum: String) -> String:
-  Assets.boot.select(String.eq(member, "vk8s.cpio"),
-    String.eq(ver, "v1.36.6-0c159773") && String.eq(sum, "b0f209442e0ac7b403362802124fae2e07d778b76d7a9ddab4eebf29a0cababc"),
-    String.eq(ver, "v1.36.6-fe20fbe1") && String.eq(sum, "c6bc500128101c70fa2d48ff5a3f5bbe573071b424042ff5cbc2764e64773c02"))
+  ""
 
 # Older hosts share these published directories and expect a raw disk.
 def Assets.packed_template(+ver: String) -> Bool:
@@ -125,7 +99,7 @@ def Assets.fetch_one_strict(+base: String, +ver: String, f: AssetFile) -> String
         ++ " || { echo " ++ P.Plan.sh_quote("vk8s: " ++ name ++ ": unexpected archive members") ++ " >&2; rm -rf \"$t\"; exit 1; }"
         ++ Bool.pick(String, String.eq(name, "data.img.tgz") && Assets.packed_template(ver), "; ",
           "; tar -xzSf \"$t/" ++ name ++ "\" -C \"$t\" " ++ P.Plan.sh_quote(member) ++ " && rm -f \"$t/" ++ name ++ "\" || { rm -rf \"$t\"; exit 1; }; "
-            ++ Assets.boot_patch(member, ver, sum) ++ Assets.compress_sh(member))
+            ++ Assets.compress_sh(member))
 
 # Each entry binds a member digest and length to a specific archive
 # pin. No cache index or previous release manifest is trusted.
@@ -171,7 +145,7 @@ def Assets.reuse(pin: Maybe<&2, Member>, download: String) -> String:
         ++ " && mv \"$t/.reuse\" \"$t\"/" ++ P.Plan.sh_quote(member) ++ " && exit 0; "
         ++ "rm -f \"$t/.reuse\" || break; done; exit 1) 2>/dev/null; then " ++ download ++ "fi; "
 
-# Neither the sparse writable template nor the boot script backport
+# Neither the sparse writable template nor the initramfs
 # may be satisfied by an unpacked member, even with an erroneous pin.
 def Assets.reusable(+name: String) -> Bool:
   Bool.not(String.eq(name, "data.img.tgz") || String.eq(name, "vk8s.cpio.tgz"))

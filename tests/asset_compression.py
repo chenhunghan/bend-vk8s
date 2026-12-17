@@ -36,32 +36,20 @@ def check_boot(root):
     stage = Path(__file__).resolve().parents[1] / "scripts/guest/stage0.sh"
     source = stage.read_text()
     block = source[source.index("$bb mkdir -p /sys"):source.index("$bb mount -t tmpfs")]
-    cap = "; ".join(line.strip() for line in block.strip().splitlines())
-    cap = cap.replace("then; ", "then ").replace("do; ", "do ")
-    startup = source[source.index("bb=/bin/busybox"):source.index("# virtio-blk")].encode()
-    assert len(startup) == 335 and len(cap) <= 568
-    prefix = b"#!/bin/busybox sh\n"
-    original = prefix + b"#" * 568 + b"\n" + startup + b"exit 0\n"
-    expected = prefix + startup + cap.ljust(568).encode() + b"\nexit 0\n"
-    digest = hashlib.sha256(expected).hexdigest()
+    cap = block
+    # Even the previous releases' exact archive checksums no longer
+    # select a byte patch. Stage 0 is now the sole read-ahead policy.
     with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as tmp:
         probe = Path(tmp) / "boot.bend"
-        probe.write_text(f"""import Base
+        probe.write_text("""import Base
 import ../../src/cli/assets.bend as A
 
 def main() -> IO(Unit):
   do IO<Unit>:
-    IO.print(A.Assets.boot_sh({len(prefix)}, "{digest}"))
+    IO.print(A.Assets.boot_patch("vk8s.cpio", "v1.36.6-0c159773", "b0f209442e0ac7b403362802124fae2e07d778b76d7a9ddab4eebf29a0cababc"))
+    IO.print(A.Assets.boot_patch("vk8s.cpio", "v1.36.6-fe20fbe1", "c6bc500128101c70fa2d48ff5a3f5bbe573071b424042ff5cbc2764e64773c02"))
 """)
-        patch = subprocess.check_output(["bend", probe], text=True)
-    stage_dir = root / "boot files"
-    stage_dir.mkdir()
-    image = stage_dir / "vk8s.cpio"
-    for before, after in [(original, expected), (original + b"x", original + b"x")]:
-        image.write_bytes(before)
-        subprocess.run(["sh", "-ec", 't="boot files"; ' + patch], cwd=root,
-                       check=True, capture_output=True)
-        assert image.read_bytes() == after and not (stage_dir / ".boot").exists()
+        assert subprocess.check_output(["bend", probe], text=True).splitlines() == ["", ""]
 
     # Simulate sysfs in the test directory, including a failed mount.
     disks = [(1, 8192, 256), (0, 8192, 8192), (1, 128, 128), ("?", 8192, 8192)]
@@ -76,7 +64,7 @@ def main() -> IO(Unit):
         for index, (_, kb, limited) in enumerate(disks):
             value = root / f"sys/block/vd{index}/queue/read_ahead_kb"
             assert int(value.read_text()) == (limited if bb == "true" else kb)
-    print("PASS early read-ahead cap and checksum fallback")
+    print("PASS stage 0 read-ahead cap and unchanged legacy initramfs")
 
 
 def check(root):

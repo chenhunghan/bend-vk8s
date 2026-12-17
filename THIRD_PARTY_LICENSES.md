@@ -21,7 +21,7 @@ The versions are those of the tree this file is in: `scripts/guest/pins.sh`,
 
 vk8s loads OpenSSL 3 at run time. A Linux host uses its own. For macOS
 the arm64 release carries `libssl.3.dylib.tgz` and
-`libcrypto.3.dylib.tgz` (OpenSSL 3.5.9, Apache-2.0, as built by
+`libcrypto.3.dylib.tgz` (OpenSSL 3.5.10, Apache-2.0, as built by
 Homebrew's `openssl@3`; its license is the release's
 `LICENSE-openssl.txt`; source: https://github.com/openssl/openssl).
 
