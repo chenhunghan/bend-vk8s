@@ -2827,3 +2827,109 @@ The end memory difference of 3.33 MiB is smaller than the variation
 between the 250 Hz runs here and in the earlier two-CPU build.
 One pair cannot establish a repeatable CPU saving of 0.19 seconds
 or rule out a latency cost to short waits. We kept 250 Hz.
+
+### Hadron Cloud musl comparison on ARM64
+
+We built a private variant of 537c3da0 from the same 250 Hz kernel
+and modules. The variant uses files from Hadron Cloud and six Alpine
+packages. The kernel, Kubernetes version, Kine, control-plane archive,
+data template, BusyBox, CA roots and optional role archives stayed
+the same. Bend remained PID 1. We did not include systemd.
+
+To reproduce the userspace tar, put the single linux/arm64 layer of
+`ghcr.io/kairos-io/hadron-cloud:v0.6.3` in an input directory as
+`cloud0.tgz`. Use the compressed blob whose digest is listed above.
+Put the six APKs named in [the packer](../../scripts/bench/hadron-userspace.py)
+beside it, from `https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/`.
+We checked the signed APK index and package data hashes and recorded
+the SHA-256 of each input in the packer. With llvm-readelf on PATH, run
+
+```sh
+python3 scripts/bench/hadron-userspace.py "$inputs" "$work/root.tar"
+python3 tests/hadron_userspace.py
+```
+
+The measured root.tar digest is
+`887e910938d4b460a109a711595f01948a6994af3132b9763fb66b519a312841`.
+The packer follows the shared library dependencies of the binaries,
+OpenSSL and xtables extensions. It takes ip, bridge, tc, ss, ipset
+and libelf from Alpine. The Cloud image uses a BusyBox ip link
+and lacks the other four networking commands. The cpio link uses
+the existing initramfs BusyBox. This is a different tool selection
+as well as a libc change.
+
+| File length, bytes | Debian and glibc | Cloud and musl |
+| --- | ---: | ---: |
+| Userspace input tar | 26,337,280 | 17,817,600 |
+| Bend guest executable | 4,293,872 | 4,292,856 |
+| Base disk | 7,442,432 | 5,451,776 |
+| Initramfs | 1,139,200 | 1,133,568 |
+| Node disk | 38,789,120 | 38,793,216 |
+
+The last three rows are separate boot files and together save
+1,992,192 bytes. The base includes the first two rows. Do not add
+them again. Both builds used XZ with 1 MiB blocks for the base and
+node disks.
+
+The tar alone cannot run the existing guest. In a separate build
+tree we used Zig 0.17.1 with `-target aarch64-linux-musl -dynamic`
+for the Bend guest and both cgo builds. For the Kubernetes and
+containerd multicalls we retained Go 1.26.10's internal linker and
+appended `-I /lib/ld-musl-aarch64.so.1` to the Go linker flags.
+We changed the loader file mount to use `/assets/guest/usr/lib/libc.so`
+at that path, mounted the guest library directory at `/usr/lib` and
+adjusted the xtables probe. These changes apply both to the DNS and
+proxy plans and to the kube-proxy manifest compiled into kubeadm.
+The first trial missed the latter and failed its hostPath checks.
+
+The musl libc in the layer lacks
+`posix_spawn_file_actions_addclosefrom_np`. For this private run
+we used Linux `close_range(3, ~0U, CLOSE_RANGE_CLOEXEC)` before
+each spawn in both generated C paths. This changes descriptor flags
+in the parent and cannot cover descriptors opened concurrently after
+the call. Before release, implement and test child descriptor isolation
+with concurrent opens, including the Bend runtime process path. The
+private binaries must stay out of release manifests.
+
+#### Full default cluster results
+
+The musl variant was staged as `v1.36.6-483957d6`. The Darwin ARM64
+binary had SHA-256
+`df67b3a57e8f35dc8a472d2e0b36e2e569595aa1887bbb3e0377fc97b814ef1b`.
+Compared with 537c3da0, only the initramfs, base and node archives
+and the host that pins their digests changed. We ran plain
+`vk8s create one` in a fresh isolated home using the staged file
+mirror, two default CPUs, 2,048 MiB and the normal sleep setting.
+Each row covers the same four host processes after two minutes to
+settle and a further 601 seconds awake. Disk includes the host binary
+and the isolated vk8s home. The host checks interrupted earlier
+attempts, which we excluded.
+
+| ARM64 userspace | End memory, MiB | CPU seconds | CPU, % of a core | End disk, MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Debian, glibc | 552.00 | 8.65 | 1.4393 | 65.57 |
+| Hadron Cloud with Alpine tools, musl | 542.74 | 8.71 | 1.4493 | 63.86 |
+
+The musl run ended 9.26 MiB lower in memory and 1.71 MiB lower on
+disk. Its writable disk used 4,244 KiB versus 4,044 KiB. CPU time
+increased by 0.06 seconds. One run per variant on a shared Mac
+cannot establish a repeatable CPU or memory improvement. At the
+first sample after rollout musl used 684.75 MiB versus 673.61 MiB.
+During the awake window the minute samples for musl ranged from
+536.92 to 553.99 MiB and 63.66 to 64.35 MiB of disk.
+
+The musl run completed both journal checkpoints. CoreDNS and
+kube-proxy were ready with zero restarts. After the window, API
+readiness, PodSpec help, ConfigMap creation and readback, scaling a
+Deployment to two pods with distinct addresses, and Service DNS
+from a pod passed. Two BusyBox pods ran with the normal image pull
+path. The client reached the server over HTTP, failed twice after an
+ingress deny policy and reached it again after policy deletion.
+Cleanup left no trial processes. This single-node check does not
+cover worker expansion, classic mode, upgrades or the release gates.
+
+The Debian control separately passed `tests/isolation.sh` through
+`scripts/isolated.sh` with the installed clusters running. Their
+VMM PIDs stayed unchanged and their APIs still answered. Repeat
+isolation on the final release build as required by
+[the release procedure](../RELEASE.md#gates).
