@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
 
 
 def dependencies(cache, listing):
@@ -27,7 +28,7 @@ def dependencies(cache, listing):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("source", "cache", "listing", "output"):
+    for name in ("source", "cache", "listing", "output", "multicall"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
     src = args.source.resolve()
@@ -67,16 +68,11 @@ def main():
 
     (vendor / "modules.txt").write_text(modules)
     entry = tree / "cmd/vk8s-multicall/main.go"
-    code = entry.read_text().replace("import (", 'import (\n_ "github.com/coredns/coredns/core/plugin"\n'
-                                    '"github.com/coredns/coredns/coremain"', 1)
-    code = code.replace('case "kube-proxy":', 'case "coredns": coremain.Run()\ncase "kube-proxy":')
-    (out / "main.go").write_text(code)
-    overlay[str(entry)] = str(out / "main.go")
     run = str(vendor / "github.com/coredns/coredns/coremain/run.go")
-    code = Path(overlay[run]).read_text().replace(
-        "func init() {", 'func init() {\n if filepath.Base(os.Args[0])!="coredns" {return}')
-    (out / "run.go").write_text(code)
-    overlay[run] = str(out / "run.go")
+    generated = out / "entry"
+    subprocess.run([args.multicall.resolve(), "dns-entry", overlay[run], generated], check=True)
+    overlay[str(entry)] = str(generated / "main.go")
+    overlay[run] = str(generated / "run.go")
     (out / "overlay.json").write_text(json.dumps({"Replace": overlay}))
 
 

@@ -29,6 +29,15 @@ def main() -> IO(Unit):
     +router : String = M.Multi.router_launcher()
     verify("combined network policy dispatch and proxy", String.contains(router, "case \"kube-router\": entry7.Main()")
       && String.contains(router, "case \"kube-proxy\": entry6.Main()"))
+    +dns : String = M.Multi.dns_launcher()
+    verify("shared DNS registers all plugins and dispatches once",
+      String.contains(dns, "_ \"github.com/coredns/coredns/core/plugin\"") &&
+      U32.is_eq(M.Multi.count(String.lines(dns), "case \"coredns\": coremain.Run()"), 1))
+    verify("DNS preserves the shared command indices and controller protocol",
+      String.contains(dns, "case \"kube-proxy\": entry6.Main()") && String.contains(dns, "case \"kube-router\": entry7.Main()") &&
+      String.contains(dns, "--vk8s-paired-v1") && String.contains(dns, "default: os.Exit(64)"))
+    verify("existing launchers keep their original imports",
+      Bool.not(String.contains(router, "coredns") || String.contains(worker, "coredns") || String.contains(control, "coredns")))
     verify("independent commands do not embed the router",
       Bool.not(String.contains(control, "kube-router") || String.contains(worker, "kube-router")))
     verify("network policy command propagates errors", String.eq(

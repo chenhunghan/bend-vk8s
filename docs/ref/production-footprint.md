@@ -2654,3 +2654,32 @@ ConfigMap write and readback, scaling a Deployment to two pods and
 resolving a Service from a pod passed. CoreDNS and kube-proxy had zero
 restarts. Repeat with the release kernel before drawing conclusions
 about CPU, RAM or the release threshold.
+
+### Executable residency during the first file reclaim
+
+Three diagnostic boots used the same staged cb345cf2 release. A
+temporary privileged observer ran in a fresh disposable guest after
+rollout. It checked the guest fault window through debugfs and used
+`mincore` on read-only executables without reading the file data.
+One guest kept 64 KiB throughout. Another used 4 KiB from about
+20 seconds of uptime. A third changed to 4 KiB at 20 seconds and
+restored 64 KiB at 98 seconds, after the first reclaim and before
+PID 1's executable hints. All three passed API readiness, PodSpec
+help and ConfigMap readback. The observer changes memory and CPU,
+so these figures do not qualify as default release measurements.
+
+| Window | Kubernetes executable before PID 1 hints, KiB | After, KiB | Host MiB after | Host MiB about 50 s later | CPU seconds in that interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 KiB | 123,952 | 91,700 | 560.74 | 558.63 | 1.21 / 50 |
+| 4 KiB | 119,940 | 69,036 | 536.08 | 538.47 | 8.35 / 52 |
+| 4 then 64 KiB | 120,964 | 79,996 | 549.30 | 550.08 | 5.52 / 51 |
+
+At the last sample shown we asked for another POSIX_FADV_DONTNEED
+pass. It removed 1,292, 21,332 and 13,400 KiB respectively from the
+shared executable. The next remote exec itself brought back the
+11,232 KiB runc file in all three guests. In the restored case the
+shared executable went from 78,224 KiB immediately after the hint to
+92,132 KiB after 110 seconds. Following the API checks and 55 more
+seconds it occupied 97,032 KiB and the host footprint was 562.16 MiB.
+We kept the kernel window and the single cleanup pass. The reduced
+window raised CPU cost even when restored before the file hints.

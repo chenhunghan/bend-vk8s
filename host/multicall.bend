@@ -828,6 +828,15 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
       MC.guest(M.Multi.supported(version, arch), M.Multi.path(cwd, inputs), M.Multi.path(cwd, cache), M.Multi.path(cwd, work))
     case [p, "proxy-source", archive, work]:
       MC.proxy_source(M.Multi.path(cwd, work), M.Multi.path(cwd, archive))
+    case [p, "dns-entry", upstream, work]:
+      do IO<Unit>:
+        +dir : String = M.Multi.path(cwd, work)
+        +source : String = M.Multi.path(cwd, upstream)
+        MC.verify(source, M.Multi.dns_run_hash(), "CoreDNS coremain/run.go")
+        body : String <- MC.run("cat", [source])
+        _ : String <- MC.run("mkdir", [dir])
+        MC.write(dir ++ "/run.go", M.Multi.dns_run(body))
+        MC.write(dir ++ "/main.go", M.Multi.dns_launcher())
     case [p, "shared-source", archive, work]:
       do IO<Unit>:
         +dir : String = M.Multi.path(cwd, work)
@@ -860,7 +869,7 @@ def MC.main(args: List<String>, +cwd: String) -> IO(Unit):
     case [p, "build", arch, archive, work]:
       MC.standalone(M.Multi.commands(False{}), arch, M.Multi.path(cwd, archive), M.Multi.path(cwd, work))
     case _:
-      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | proxy-source ARCHIVE WORK | shared-source ARCHIVE WORK | node-source ARCHIVE WORK | storage-source ARCHIVE WORK | kine-source ARCHIVE WORK | kine-ctl-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
+      IO.die(Unit, 1, "usage: guest VERSION ARCH INPUTS CACHE WORK | build ARCH ARCHIVE WORK | proxy-source ARCHIVE WORK | shared-source ARCHIVE WORK | dns-entry RUN_GO WORK | node-source ARCHIVE WORK | storage-source ARCHIVE WORK | kine-source ARCHIVE WORK | kine-ctl-source ARCHIVE WORK | firewall-source ARCHIVE WORK")
 
 def main() -> IO(Unit):
   do IO<Unit>:

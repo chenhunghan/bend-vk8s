@@ -764,12 +764,17 @@ def Multi.imports(+root: String, names: +List<String>, +i: U32) -> String:
     case Con{h, t}:
       "\"" ++ root ++ "/" ++ Multi.entry(i) ++ "\"\n" ++ Multi.imports(root, t, (i + 1 : U32))
 
-def Multi.cases(names: +List<String>, +i: U32) -> String:
+def Multi.cases.with_dns(names: +List<String>, +i: U32, +dns: Bool) -> String:
   match names:
     case Nil{}:
       ""
-    case Con{h, t}:
-      "case \"" ++ h ++ "\": " ++ Multi.entry(i) ++ ".Main()\n" ++ Multi.cases(t, (i + 1 : U32))
+    case Con{+h, t}:
+      # CoreDNS exports Run directly. Keep all numbered entries stable.
+      Bool.pick(String, dns && String.eq(h, "kube-proxy"), "case \"coredns\": coremain.Run()\n", "")
+        ++ "case \"" ++ h ++ "\": " ++ Multi.entry(i) ++ ".Main()\n" ++ Multi.cases.with_dns(t, (i + 1 : U32), dns)
+
+def Multi.cases(names: +List<String>, i: U32) -> String:
+  Multi.cases.with_dns(names, i, False{})
 
 def Multi.simple(root: String, +names: +List<String>) -> String:
   imports cases = Multi.imports(root, names, 0) Multi.cases(names, 0)
@@ -791,18 +796,37 @@ def Multi.paired(node: Bool) -> String:
     case False{}:
       "if filepath.Base(os.Args[0]) == \"kube-controller-manager\" && len(os.Args)>1 && os.Args[1]==\"--vk8s-paired-v1\" { controllers(os.Args[2:]); return }\n"
 
-def Multi.dispatch(+worker: Bool, +names: +List<String>) -> String:
-  imports cases = Multi.imports("k8s.io/kubernetes/cmd/vk8s-multicall", names, 0) Multi.cases(names, 0)
-  "package main\nimport (\n\"os\"\n\"path/filepath\"\n" ++ imports
+def Multi.dispatch.with_dns(+worker: Bool, +names: +List<String>, +dns: Bool) -> String:
+  imports cases = Multi.imports("k8s.io/kubernetes/cmd/vk8s-multicall", names, 0) Multi.cases.with_dns(names, 0, dns)
+  plugins = Bool.pick(String, dns, "_ \"github.com/coredns/coredns/core/plugin\"\n\"github.com/coredns/coredns/coremain\"\n", "")
+  "package main\nimport (\n" ++ plugins ++ "\"os\"\n\"path/filepath\"\n" ++ imports
     ++ ")\n" ++ Multi.controllers(worker) ++ "func main(){\n" ++ Multi.paired(worker)
     ++ "switch filepath.Base(os.Args[0]) {\n" ++ cases
     ++ "default: os.Exit(64)\n}\n}\n"
 
+def Multi.dispatch(worker: Bool, names: +List<String>) -> String:
+  Multi.dispatch.with_dns(worker, names, False{})
+
 def Multi.launcher_for(+node: Bool, +shared: Bool) -> String:
   Multi.dispatch(node && Bool.not(shared), Multi.build_entries(node, shared))
 
+def Multi.router_entries() -> +List<String>:
+  List.append(&2, String, Multi.build_entries(True{}, True{}), ["kube-router"])
+
 def Multi.router_launcher() -> String:
-  Multi.dispatch(False{}, List.append(&2, String, Multi.build_entries(True{}, True{}), ["kube-router"]))
+  Multi.dispatch(False{}, Multi.router_entries())
+
+def Multi.dns_launcher() -> String:
+  Multi.dispatch.with_dns(False{}, Multi.router_entries(), True{})
+
+# CoreDNS 1.14.2 coremain/run.go registers global flags in init.
+# Keep that initialization local to the command using those flags.
+def Multi.dns_run_hash() -> String:
+  "7e2b3741676524fe54a369dbd77b535776366b6941386b0dc345506f9767ff6d"
+
+def Multi.dns_run(body: String) -> String:
+  String.join(K.Kine.splice(String.lines(body), 19n, 19n,
+    "func init() {\n if filepath.Base(os.Args[0])!=\"coredns\" {return}"), "\n")
 
 def Multi.launcher(node: Bool) -> String:
   Multi.launcher_for(node, False{})

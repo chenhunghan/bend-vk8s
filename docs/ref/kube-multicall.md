@@ -649,7 +649,7 @@ grep -Fq '"Sum": "h1:L6ECLwm4Fjg7NJamtGBFDBjk/uqvCJjfgAEhrxh5zJo="' "$W/core.jso
 core=$cache/github.com/coredns/coredns@v1.14.2
 CGO_ENABLED=0 go -C "$core" list -mod=readonly -p 1 -deps \
   -f '{{if not .Standard}}{{.ImportPath}} {{.Dir}}{{end}}' . >"$W/packages"
-python3 scripts/bench/dns-source.py "$base" "$cache" "$W/packages" "$W/trial"
+python3 scripts/bench/dns-source.py "$base" "$cache" "$W/packages" "$W/trial" "$W/multicall"
 export CGO_ENABLED=1 CC='zig cc -target aarch64-linux-gnu.2.17'
 export CGO_CFLAGS='-O2 -g0' CGO_LDFLAGS='-O2 -g0'
 tags=selinux,notest,grpcnotrace
@@ -677,6 +677,24 @@ the signed ARM64 host and the matching guest files.
 scripts/bench/guest-init.sh "$vk8s" "$kernel" "$cpio" "$base_img" \
   "$control_node" "$trial_node" "$stock_dns_layer"
 ```
+
+### Generating the shared CoreDNS entry points in Bend
+
+The source staging command above takes the compiled Bend builder as
+its last argument. It invokes `dns-entry RUN_GO WORK` with CoreDNS
+1.14.2's coremain/run.go and a new output directory. The builder
+checks the upstream file's SHA-256 before creating the directory.
+It generates the launcher with the full plugin import and a direct
+call to coremain.Run. Only the coredns command registers coremain's
+global flags. The original eight numbered entries retain their indices.
+The Python helper still assembles the dependency overlay for this
+experiment. The production guest build still uses eight commands.
+
+The generated main.go and run.go matched the earlier probe byte for
+byte. Appending one newline to the upstream file failed the digest
+check before either output was created. With Go 1.26.10, Zig 0.17.1
+and the stock runtime, the regenerated overlay reproduced the
+151,257,353-byte executable and SHA-256 below.
 
 ### CoreDNS watching the Kubernetes API on ARM64
 
