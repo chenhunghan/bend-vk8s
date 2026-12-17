@@ -44,7 +44,11 @@ echo "== 2. ratchet (laws/done/)"
 for f in laws/done/*; do
   m=$(basename "$f")
   [ "$m" = README ] && continue
-  out=$(bend "proofs/$m.bend" ${VERDICT:+--verdict} 2>&1)
+  if [ -n "${VERDICT:-}" ]; then
+    out=$(scripts/lib/verdict.sh "proofs/$m.bend" 2>&1)
+  else
+    out=$(bend "proofs/$m.bend" 2>&1)
+  fi
   if grep -q '^ALL PROOFS CHECK' <<<"$out"; then grn "done: $m"; else red "regressed: $m"; echo "$out" | head -20; fail=1; fi
 done
 

@@ -32,7 +32,7 @@ if [ -n "$mods" ]; then
     : > out/gate-verdict.log
     for m in $mods; do
       [ -f "proofs/$m.bend" ] || continue
-      out=$(bend "proofs/$m.bend" --verdict 2>&1)
+      out=$(scripts/lib/verdict.sh "proofs/$m.bend" 2>&1)
       echo "== $m"$'\n'"$out" >> out/gate-verdict.log
       grep -q '^ALL PROOFS CHECK' <<<"$out" || { echo "GATE FAIL: verdict of proofs/$m.bend"; echo "$out" | tail -15; exit 1; }
     done
