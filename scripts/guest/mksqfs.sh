@@ -53,9 +53,8 @@ esac
 cache=32M
 if [ "${1:-}" = --entries ]; then
   codec+=(-no-fragments)
-  cache=8M
-  # The 1 MiB block mode requires at least 16 MiB in sqfstar.
-  if [ "$compression" = xz-1m ]; then cache=16M; fi
+  # Ubuntu's sqfstar requires at least 16 MiB for every block size.
+  cache=16M
 fi
 # Stage beside the destination so a failed decode leaves it intact.
 [ ! -d "$img" ] || { echo "mksqfs.sh: output is a directory: $img" >&2; exit 1; }

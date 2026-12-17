@@ -142,7 +142,7 @@ chmod +x "$cache/kube-apiserver" "$cache/kubectl" "$cache/kube-scheduler" "$cach
 pass "binaries"
 
 echo "== build (bend host/init.bend)"
-if ! bend host/init.bend -o "$work/vk8s-guest" >"$work/build.log" 2>&1; then
+if ! scripts/lib/bend.sh host/init.bend -o "$work/vk8s-guest" >"$work/build.log" 2>&1; then
   cat "$work/build.log"; echo "FAIL build host/init.bend"; exit 1
 fi
 pass "build"

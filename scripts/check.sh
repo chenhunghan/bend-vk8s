@@ -29,7 +29,7 @@ only_todos() { grep -q '^Error: [0-9]* TODOs\? found\.' <<<"$1" && ! grep -q '^-
 is_done() { [ -f "laws/done/$1" ]; }
 
 echo "== 1. typing (bend PROOF.bend)"
-out=$(bend PROOF.bend 2>&1)
+out=$(scripts/lib/bend.sh PROOF.bend 2>&1)
 if grep -q '^ALL PROOFS CHECK' <<<"$out"; then
   grn "ALL PROOFS CHECK"
 elif only_todos "$out"; then
@@ -44,11 +44,7 @@ echo "== 2. ratchet (laws/done/)"
 for f in laws/done/*; do
   m=$(basename "$f")
   [ "$m" = README ] && continue
-  if [ -n "${VERDICT:-}" ]; then
-    out=$(scripts/lib/verdict.sh "proofs/$m.bend" 2>&1)
-  else
-    out=$(bend "proofs/$m.bend" 2>&1)
-  fi
+  out=$(scripts/lib/bend.sh "proofs/$m.bend" ${VERDICT:+--verdict} 2>&1)
   if grep -q '^ALL PROOFS CHECK' <<<"$out"; then grn "done: $m"; else red "regressed: $m"; echo "$out" | head -20; fail=1; fi
 done
 
@@ -58,7 +54,7 @@ trap 'rm -rf "$tmp"' EXIT
 tests=$(ls tests/*.bend 2>/dev/null | grep -v '^tests/t\.bend$')
 # Each test runs in its own process; bend's checker is single-file, so this is
 # the cheapest parallelism we have.
-[ -n "$tests" ] && printf "%s\n" $tests | xargs -P "${JOBS:-8}" -I{} sh -c 'bend "{}" > "'"$tmp"'/$(basename "{}" .bend).out" 2>&1'
+[ -n "$tests" ] && printf "%s\n" $tests | xargs -P "${JOBS:-8}" -I{} sh -c 'scripts/lib/bend.sh "{}" > "'"$tmp"'/$(basename "{}" .bend).out" 2>&1'
 for t in $tests; do
   name=$(basename "$t" .bend)
   out=$(cat "$tmp/$name.out")
@@ -73,7 +69,7 @@ done
 
 echo "== 4. host programs compile (bend -o C)"
 for h in host/init.bend host/vk8s.bend; do
-  out=$(bend "$h" -o "$tmp/$(basename "$h" .bend).c" 2>&1)
+  out=$(scripts/lib/bend.sh "$h" -o "$tmp/$(basename "$h" .bend).c" 2>&1)
   if [ -z "$out" ] && [ -s "$tmp/$(basename "$h" .bend).c" ]; then grn "compiles: $h"; else red "does not compile: $h"; echo "$out" | head -20; fail=1; fi
 done
 

@@ -71,7 +71,7 @@ done
 pass "envtest binaries"
 
 echo "== build"
-if ! bend host/init.bend -o "$tmp/vk8s" >"$tmp/build.log" 2>&1; then
+if ! scripts/lib/bend.sh host/init.bend -o "$tmp/vk8s" >"$tmp/build.log" 2>&1; then
   cat "$tmp/build.log"
   echo "FAIL build host/init.bend"
   exit 1

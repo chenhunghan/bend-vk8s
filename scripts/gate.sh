@@ -16,7 +16,7 @@ export PATH="$HOME/.bend/bin:$HOME/.elan/bin:/opt/homebrew/opt/e2fsprogs/sbin:$P
 mkdir -p out
 base=${BASE:-origin/main}
 
-bend PROOF.bend > out/gate-proof.log 2>&1; p=$?
+scripts/lib/bend.sh PROOF.bend > out/gate-proof.log 2>&1; p=$?
 grep -q '^ALL PROOFS CHECK' out/gate-proof.log || { echo "GATE FAIL: PROOF (exit $p)"; tail -15 out/gate-proof.log; exit 1; }
 
 scripts/check.sh > out/gate-check.log 2>&1; c=$?
@@ -32,7 +32,7 @@ if [ -n "$mods" ]; then
     : > out/gate-verdict.log
     for m in $mods; do
       [ -f "proofs/$m.bend" ] || continue
-      out=$(scripts/lib/verdict.sh "proofs/$m.bend" 2>&1)
+      out=$(scripts/lib/bend.sh "proofs/$m.bend" --verdict 2>&1)
       echo "== $m"$'\n'"$out" >> out/gate-verdict.log
       grep -q '^ALL PROOFS CHECK' <<<"$out" || { echo "GATE FAIL: verdict of proofs/$m.bend"; echo "$out" | tail -15; exit 1; }
     done

@@ -97,7 +97,7 @@ fi
 # snapshotter (`vk8s-guest snapshotter`, host/snapshotter.bend). It is
 # PID 1 too: pack.sh links /sbin/vk8s-init to it, and stage 0 mounts the
 # base disk (glibc's loader and libraries) before it runs PID 1.
-bend host/init.bend -o out/build/init.c
+scripts/lib/bend.sh host/init.bend -o out/build/init.c
 # Split the generated CPU code into serial size-optimized compilations.
 # The single-unit build remains available for debugging.
 if [ "${VK8S_SMALL_BUILD:-1}" = 1 ]; then

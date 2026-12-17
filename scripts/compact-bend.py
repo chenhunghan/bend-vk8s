@@ -183,7 +183,9 @@ def backport_vmm(source):
     with tempfile.TemporaryDirectory(prefix="vk8s-vmm-") as tmp:
         path = Path(tmp) / "hvf.c"
         path.write_bytes(effect)
-        subprocess.run(["patch", "-s", "-f", "-F", "0", "hvf.c"], cwd=tmp,
+        # GNU and BSD patch disagree on two hunks after the XZ backport.
+        # Require exact context and verify the resulting digest below.
+        subprocess.run(["git", "apply", "--no-index", "-p0", "--whitespace=nowarn"], cwd=tmp,
                        input=patch.read_bytes(), check=True)
         result = path.read_bytes()
     if hashlib.sha256(result).hexdigest() != after:

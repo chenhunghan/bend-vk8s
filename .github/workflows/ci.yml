@@ -696,7 +696,7 @@ jobs:
       - name: The guest binary on a base disk (the host node's snapshotter)
         run: |
           mkdir -p out/build/base-root/guest/usr/bin
-          bend host/init.bend -o out/build/init.c
+          scripts/lib/bend.sh host/init.bend -o out/build/init.c
           time python3 scripts/compact-bend.py --guest out/build/init.c out/build/base-root/guest/usr/bin/vk8s-guest x86_64-linux-gnu.2.38
           mksquashfs out/build/base-root "$VK8S_ASSETS/base.img" -noappend -quiet
           ls -l "$VK8S_ASSETS/base.img"
