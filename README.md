@@ -14,7 +14,19 @@ vk8s is an independent project, not affiliated with or endorsed by Loft
 Labs, Inc., whose name vCluster is. It is Apache-2.0
 ([License](#license)).
 
+> [!WARNING]
+> The December 18 prereleases for [ARM64](https://github.com/chenhunghan/bend-vk8s/releases/tag/v1.36.6-b10d09b0)
+> and [Linux AMD64](https://github.com/chenhunghan/bend-vk8s/releases/tag/v1.36.6-e2f454a1)
+> are for testing only. During ARM64 VM testing the Mac stalled and later
+> panicked during shutdown. [Inter-node socket traffic](docs/ref/macos-socket-stall.md)
+> is the likely trigger. Avoid running the
+> prerelease on a Mac you rely on. The install commands below still use
+> stable releases. [Validation details](docs/STATUS.md#december-18-prereleases).
+
 ## How light it is
+
+The measurements below predate these prereleases. The new comparison
+is pending a safe Mac test host.
 
 With `vk8s create one` and no flags, macOS arm64 build 82c372d
 averaged **1,233 MiB of physical memory, 7.278% of one CPU core and

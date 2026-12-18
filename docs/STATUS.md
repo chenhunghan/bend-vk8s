@@ -3,6 +3,41 @@
 Each item is checked only with evidence: a commit, test output, or a
 conformance archive. Known divergences from vcluster are listed at the end.
 
+## December 18 prereleases
+
+[ARM64 v1.36.6-b10d09b0](https://github.com/chenhunghan/bend-vk8s/releases/tag/v1.36.6-b10d09b0)
+and [Linux AMD64 v1.36.6-e2f454a1](https://github.com/chenhunghan/bend-vk8s/releases/tag/v1.36.6-e2f454a1)
+are test builds of Kubernetes v1.36.6. ARM64 uses the Hadron Cloud
+kernel configuration and selected musl userspace components with Alpine
+tools. AMD64 keeps the Alpine kernel and Debian userspace. Guest pins
+and the Mac binary come from f0e53b6. The [Linux builds](https://github.com/chenhunghan/bend-vk8s/actions/runs/50243933823)
+use 507ab39, which clears stale CNI links during native node recovery.
+The changes since f0e53b6 affect Linux native mode, tests, CI and docs.
+The VM paths and guest archives are unchanged.
+
+On Apple Silicon the isolated upgrade and rollback passed. Standalone
+and classic regression each passed 43 tests with zero failures. The
+10-cycle soak and 20-minute workload passed with zero API server
+restarts and no leftover VMs or sockets. A [minimal emulated ARM64 KVM
+smoke test](https://github.com/chenhunghan/bend-vk8s/actions/runs/50150169995)
+passed. Physical ARM64 KVM remains unverified.
+
+**Mac host stall.** Standalone certified conformance lost the API at
+01:03 EET on December 18. All three VM main threads were waiting in
+inter-node socket sends in the shutdown report. Many unrelated apps
+were also waiting in the kernel. A watchdog panic followed during
+filesystem shutdown. A [comparison with the December 12 panic](ref/macos-socket-stall.md)
+points to Unix socket disconnects during inter-node traffic. The last guard reading
+showed 71% free memory and a 22 ms DNS lookup.
+
+Neither certified run has a passing result. Classic never started.
+The concurrent 24-hour test stopped after 15 samples and two successful
+checks, including one wake. Neither that partial run nor the regression
+subset satisfies the missing gates. A stable release still needs both
+certified modes and a fresh full uptime run. The published-default
+comparison with Lima and kiac is deferred until a separate Mac is
+available. The earlier README numbers remain historical.
+
 ## Footprint work since 75863d7
 
 [Production defaults](ref/production-footprint.md) are the reference
