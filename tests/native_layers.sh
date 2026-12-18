@@ -330,6 +330,9 @@ if [ $on_ok = 1 ]; then
     echo "== (c) a crash and the unit's restart"
     sum0=$(k "$n" exec lay-cold -- sha256sum /usr/sbin/nginx 2>/dev/null | cut -d' ' -f1)
     before=$(mounts_under "/var/lib/vk8s/$n/node/layers" | wc -l)
+    cni=/opt/vk8s/cni/bin
+    sentinel=$(sudo mktemp -d "$cni/.restart.XXXXXX") || exit 1
+    sudo ln -s bridge "$sentinel.plugin" || exit 1
     sudo systemctl kill -s KILL "vk8s-$n.service"
     left=$(mounts_under "/var/lib/vk8s/$n/node/layers" | wc -l)
     echo "after the kill: $left of $before layer mounts are still there (nothing unmounted them)"
@@ -343,6 +346,14 @@ if [ $on_ok = 1 ]; then
     t "(c) the first pod is Ready again" until_ok 600 pod_ready "$n" lay-cold
     t "(c) the second pod is Ready again" until_ok 600 pod_ready "$n" lay-warm
     t "(c) the first pod answers an exec" until_ok 120 k "$n" exec lay-cold -- true
+    t "(c) restart preserves unrelated CNI links" sudo test -L "$sentinel.plugin"
+    sudo rm -f "$sentinel.plugin"
+    sudo rmdir "$sentinel"
+    if sudo test -f "/var/lib/vk8s/$n/bin/cni/vk8s-shared-v1"; then
+      for plugin in host-local loopback portmap; do
+        t "(c) $plugin links to bridge after restart" test "$(sudo readlink "$cni/$plugin")" = bridge
+      done
+    fi
     on_layers "$n" lay-cold
     t "(c) the pod stands on the same layers as before" test "$hexes" = "$hex_cold"
     sum1=$(k "$n" exec lay-cold -- sha256sum /usr/sbin/nginx 2>/dev/null | cut -d' ' -f1)

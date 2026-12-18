@@ -1,4 +1,5 @@
 import Base
+import ../guest/cni.bend as CN
 import ../guest/plan.bend as P
 import ../guest/supervise.bend as S
 import ../cli/cli.bend as C
@@ -993,8 +994,15 @@ def NHost.root_ctl() -> String:
 def NHost.reset_script.v3(+d: String, +name: String) -> String:
   NHost.root_ctl() ++ NHost.reset_script.v2(d, name)
 
+# The native plugin directory survives a unit restart. BusyBox cp -a
+# cannot replace an existing link, and a switch back to separate binaries
+# must not write through an old link into bridge. Leave other plugins alone.
+def NHost.reset_cni() -> String:
+  "for plugin in " ++ String.join(CN.Cni.commands(), " ") ++ "; do p=" ++ NHost.cni_bin() ++ "/$plugin; "
+  ++ "if [ -L \"$p\" ]; then rm -f \"$p\" || exit 1; fi; done"
+
 def NHost.reset.v3(+e: N.Env, +name: String) -> P.Step:
-  P.Run{N.Native.busybox(e), ["sh", "-c", NHost.reset_script.v3(N.Native.data(e), name)]}
+  P.Run{N.Native.busybox(e), ["sh", "-c", NHost.reset_script.v3(N.Native.data(e), name) ++ " && " ++ NHost.reset_cni()]}
 
 def NHost.boot.v2.go(node: Bool, +e: N.Env, +o: Opts, +c: P.Cfg) -> +List<P.Step>:
   match node:
