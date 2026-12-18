@@ -69,6 +69,8 @@ jobs:
           echo "$HOME/.bend/bin" >> "$GITHUB_PATH"
       - name: Gate
         run: scripts/check.sh
+      - name: Mac LAN sender with simulated and Linux Unix sockets
+        run: python3 tests/lan_sender.py
       - name: TLS server (tests/tls_server.sh)
         run: tests/tls_server.sh
       - name: Binary file effects (tests/bin_file.sh)

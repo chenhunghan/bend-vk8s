@@ -55,7 +55,23 @@ Test on a dedicated host before resuming conformance or uptime on a
 work machine. Include both panic reports and shutdown samples in a
 private Apple report after reviewing them for sensitive information.
 
-## Proposed change in bend-vmm
+## Connected senders on main
+
+The December 18 prereleases predate this change. The macOS host
+builder applies `scripts/patches/lan-connected.patch` to an isolated
+copy of the pinned VMM. Linux production builds keep their original
+named send path. No new CLI option or guest asset is required.
+The sender table holds up to 256 active peers per VM. A process file
+limit can reduce that capacity. On exhaustion the VMM reports the
+limit once and drops frames for additional peers.
+
+`python3 tests/lan_sender.py` extracts the sender from the actual
+compacted host effect. On macOS it uses simulated system calls only.
+Linux CI also exercises the connected implementation with real local
+sockets. Neither test establishes that the Mac kernel stall is fixed.
+Restart every VM in a cluster on the updated build before testing it.
+
+## Transport design
 
 Keep the existing receive socket at each VM's MAC address. Add a
 separate, persistent, connected transmit socket for each outgoing peer

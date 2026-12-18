@@ -169,10 +169,10 @@ def backport_vmm(source):
     before = "f06e5a1d9a891158b909419903f7d80a01b6c2ab82e85b312bc927f7cab2136e"
     after = "e6c83de39fda5fbc4d67707a7584300111887b0154c64976e4ce9705e10e084c"
     digest = hashlib.sha256(effect).hexdigest()
-    # Host builders also apply 44883f8 before Bend emits C. The same
+    # Host builders also apply XZ and connected LAN changes before Bend emits C. The same
     # patch applies to either verified input with zero fuzz.
-    xz_before = "d669ee03115ba321e67c5f06689a5f072f094ed7b87e892c5a65e49f26adb2bb"
-    xz_after = "027cd9d3364a1a4c32c3ba3135261b5c8cb083f76c3d403df3ec70599b911f2d"
+    xz_before = "d0e9f24d46a85c35c3cfd373e88b65b9160e49a628d2de29dc11c768ab72e88e"
+    xz_after = "f06251e87b3e9baa2531d3ec2095cb9d298d6998ac7e6d5537037e06a54b3e21"
     if digest in (after, xz_after):
         return source
     if digest == xz_before:

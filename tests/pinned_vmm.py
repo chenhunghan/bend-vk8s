@@ -47,6 +47,7 @@ def main() -> IO(Unit):
     subprocess.run([sys.executable, builder, program, "-o", generated], cwd=root, check=True)
     xz = generated.read_text()
     assert "hvf_unxz" in xz and "hvf_unxz" not in original
+    assert "hvf_tx_peer" in xz and "hvf_tx_peer" not in original
     updated = patch(xz)
     assert updated != xz and patch(updated) == updated
     assert "hvf_lan_io" in compiler["host_runtime"](xz)

@@ -1,8 +1,8 @@
-"""Apply bend-vmm 44883f8 to an isolated copy for the two host builders.
+"""Apply the bend-vmm XZ and connected LAN changes to an isolated copy for the two host builders.
 
-Remove this wrapper and kernel-xz.patch when the BendHub pin includes
-direct XZ boot. Keep the import names so compact-bend can still verify
-and update the older C effect after emission.
+Remove this wrapper and both patches when the BendHub pin includes
+direct XZ boot and persistent Mac LAN senders. Keep the import names
+so compact-bend can still verify the emitted C effect.
 """
 import hashlib
 import os
@@ -20,21 +20,21 @@ files = {
     "src/boot/image.bend": ("4aeeeb575661a4888f1f6d5f07aa2cb4055372d08387850b9396a1f4e83b6880",
                             "509c043a7dfa1a0f798e6dd3acd7803d42050e683435328043d598eb20230608"),
     "host/hvf.c": ("e924c960b2e8dbd99117ef625dd6c2a1ecf31782f4f61de59d4c1549f991dee1",
-                   "cf7e09abe9ac7210d956cf0eb271ca0547a819c128eded386a5170a60ec222b4"),
+                   "bf43e96b72b3e7b132e18308243403a9a8811a6c622b17c61a6648bb35a15f45"),
 }
 
 
 def verify(directory, stage):
     for name, hashes in files.items():
         if hashlib.sha256((directory / name).read_bytes()).hexdigest() != hashes[stage]:
-            raise ValueError(f"unexpected bend-vmm {name}, review kernel-xz.patch")
+            raise ValueError(f"unexpected bend-vmm {name}, review the VMM patches")
 
 
 def compile_host(args):
     cache = Path(os.environ.get("BEND_LIB", Path.home() / ".bend/lib")).resolve()
     source = Path("host/vk8s.bend").read_text()
     if f"import {pin}/main.bend as V" not in source:
-        raise ValueError("review kernel-xz.patch for the new VMM pin")
+        raise ValueError("review the VMM patches for the new VMM pin")
     with tempfile.TemporaryDirectory(prefix="vk8s-bend-") as tmp:
         lib = Path(tmp)
         if not (cache / pin).exists():
@@ -58,9 +58,10 @@ def compile_host(args):
         vmm = lib / pin
         shutil.copytree(cache / pin, vmm)
         verify(vmm, 0)
-        patch = Path(__file__).with_name("patches") / "kernel-xz.patch"
-        subprocess.run(["patch", "-s", "-f", "-F", "0", "-p1"], cwd=vmm,
-                       input=patch.read_bytes(), check=True)
+        for name in ("kernel-xz.patch", "lan-connected.patch"):
+            patch = Path(__file__).with_name("patches") / name
+            subprocess.run(["patch", "-s", "-f", "-F", "0", "-p1"], cwd=vmm,
+                           input=patch.read_bytes(), check=True)
         verify(vmm, 1)
         return subprocess.call(["bend", *args], env=dict(os.environ, BEND_LIB=str(lib)))
 
