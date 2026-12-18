@@ -54,3 +54,71 @@ per frame, preserving private peer discovery, permissions and cleanup.
 Test on a dedicated host before resuming conformance or uptime on a
 work machine. Include both panic reports and shutdown samples in a
 private Apple report after reviewing them for sensitive information.
+
+## Proposed change in bend-vmm
+
+Keep the existing receive socket at each VM's MAC address. Add a
+separate, persistent, connected transmit socket for each outgoing peer
+on macOS. A three-node LAN would have three receivers and up to six
+senders. Never connect the shared receiver to a peer. It must still
+accept packets from all peers.
+
+1. Open a sender lazily on the first frame to a peer. Keep it
+   nonblocking and close-on-exec. Use the existing trusted 0700 LAN
+   directory and 0600 permissions. Bind a unique short sender name
+   outside the `.sock` discovery pattern. The source name must remain
+   distinct in recvfrom because the receiver uses it to reassemble
+   fragments. Verify name retention before relying on unlink after bind.
+2. Connect once. Send ordinary frames and every fragment with a null
+   destination and zero address length. Keep broadcasts on the same
+   per-peer path. An address on a send to an already connected datagram
+   socket can produce EISCONN. Never fall back to a named send.
+3. Keep the connection on queue pressure. Drop the frame as today.
+   On peer disappearance or replacement, invalidate its sender and
+   reconnect on the next frame. Discard incomplete frames across a
+   reconnect. Bound descriptors against the supported peer count and
+   host limit. Reject unsupported capacity explicitly rather than
+   disconnecting and reconnecting continuously under load.
+4. Serialize sends and teardown for each sender. Remove only names
+   this VM owns. Keep the current packet format and check both upgrade
+   directions. Require a full LAN restart to take the mitigation into
+   use because any old sender still follows the original path.
+
+This removes the per-datagram disconnect in the published XNU code.
+[Socket teardown](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/uipc_usrreq.c#L1076-L1128)
+still uses the global disconnect mechanism. If lifecycle testing shows
+the same stall, move the Mac data path off Unix sockets entirely.
+Increasing socket buffers, adding timeouts or reducing the VM count
+cannot establish that the affected path is gone.
+
+## Verification plan
+
+An offline probe replaced sendmsg with a recorder in the pinned
+0x2324e729 VMM and compared the current sender with a simulated
+already-connected descriptor. For 64, 1500, 2048, 2049, 65536 and
+65600 bytes the two variants emitted identical concatenated bytes and
+1, 1, 1, 2, 33 and 33 datagrams respectively. Named sends fell to
+zero. This covers packet formation only. No live socket or VM ran.
+
+Before shipping a change:
+
+- Instrument the built transport in tests. Require zero named LAN
+  sends, zero sends from a receiver, and one connect per healthy
+  directed peer over repeated traffic. Check both small and fragmented
+  sends, broadcasts, absent peers, backpressure and descriptor limits.
+- On Linux CI, exercise the candidate path with real sockets and
+  independent processes. Interleave fragments from two senders, kill
+  and replace a peer at the same path, and verify byte integrity,
+  directory cleanup, no stale deliveries and bounded descriptor use.
+- On a disposable Apple Silicon Mac with independent monitoring,
+  verify the candidate only. Check the same socket cases, then
+  concurrent traffic in both directions among at least three nodes,
+  sleep, wake, join, delete and restart during traffic. Monitor DNS
+  and unrelated local socket operations from outside the workload.
+  Keep diagnostics off-host. A local timeout cannot rescue a kernel
+  wait. Do not reproduce the original workload on a daily-use Mac.
+- Run the repo gates on the final pinned binaries, including isolated
+  regression and certified conformance in both modes, soak and an
+  uninterrupted 24-hour uptime test. Compare throughput, CPU and
+  memory against recorded baselines. Treat any repeat of either
+  prolonged disconnect wait as a release blocker.
