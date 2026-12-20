@@ -14,79 +14,54 @@ vk8s is an independent project, not affiliated with or endorsed by Loft
 Labs, Inc., whose name vCluster is. It is Apache-2.0
 ([License](#license)).
 
-> [!WARNING]
-> The December 18 prereleases for [ARM64](https://github.com/chenhunghan/bend-vk8s/releases/tag/v1.36.6-b10d09b0)
-> and [Linux AMD64](https://github.com/chenhunghan/bend-vk8s/releases/tag/v1.36.6-e2f454a1)
-> are for testing only. During ARM64 VM testing the Mac stalled and later
-> panicked during shutdown. [Inter-node socket traffic](docs/ref/macos-socket-stall.md)
-> is the likely trigger. Avoid running the
-> prerelease on a Mac you rely on. The install commands below still use
-> stable releases. [Validation details](docs/STATUS.md#december-18-prereleases).
+> [!IMPORTANT]
+> **Mac users who installed the December 18 prerelease should download
+> the executable again and restart every VM with it.** The asset tag
+> stayed the same. The December 20 build reuses connections between VMs
+> after two earlier [Mac host stalls](docs/ref/macos-socket-stall.md).
+> Both conformance suites and a [24-hour test](docs/STATUS.md#december-20-production-release)
+> passed on the affected Mac. A recurrence remains possible.
 
 ## How light it is
 
-The measurements below predate these prereleases. The new comparison
-is pending a safe Mac test host.
+On December 20, 2026, the published Apple Silicon build used **542 MiB
+of memory, 3.37% of one CPU core and 64.16 MiB of disk** at idle. We ran
+`vk8s create bl` without flags. The cluster stayed awake throughout
+each ten-minute sample with the default sleep policy.
 
-With `vk8s create one` and no flags, macOS arm64 build 82c372d
-averaged **1,233 MiB of physical memory, 7.278% of one CPU core and
-312.09 MiB of allocated disk**. Across two runs per build on one Mac,
-memory fell 6.5%, awake idle CPU fell 16.9% and disk fell 28.9% compared
-with release v1.36.6-0c159773. Both used the same downloaded guest assets.
-Listing 300 ConfigMaps took about twice as long. See the
-[production measurements](docs/ref/production-footprint.md) for all runs
-and the effect of the registry cache.
-
-### Earlier comparison with K3s
-
-Measured on one Mac (Apple M5 Pro, macOS 27) on 2026-11-25, against fresh
-installs of k3s: one single-node cluster at a time, three passes, medians.
-vk8s is release v1.36.6-92057045 in its default VM mode; k3s is
-v1.37.2+k3s1 in lima 2.3.0 (a tuned config, and lima's own template) and
-v1.37.0+k3s1 in Apple's container runtime. Sleep when idle was turned
-off, so every cluster was serving. Method, every pass and each
-explanation: [docs/ref/bench-round1.md](docs/ref/bench-round1.md).
-
-| | vk8s | k3s in lima, tuned | k3s in lima, default | k3s in Apple container |
-|---|---|---|---|---|
-| Idle memory (MiB) | **1189** | 2100 | 3119 | 1476 |
-| Memory with an nginx pod (MiB) | **1268** | 2209 | 3434 | 1839 |
-| Disk installed, no cluster (MiB) | **276** | 3845 | 3845 | 1387 |
-| Disk in all, cluster and pod (MiB) | **900** | 5208 | 7617 | 2453 |
-| Disk left after delete (MiB) | **872** | 3845 | 3845 | 1387 |
-| Create to working DNS (s) | **33.2** | 61.9 | 38.4 | 34.8 |
-| Create to node Ready (s) | 26.7 | 52.9 | **21.9** | 31.2 |
-| Idle CPU (% of one core) | 10.1 | **6.7** | 12.8 | 10.8 |
-| First nginx pod (s) | 8.6 | **7.5** | 7.9 | 8.9 |
-| Same pod again (s) | 0.9 | **0.4** | **0.4** | 0.8 |
+| Median | vk8s | K3s in Lima, tuned | K3s in Lima, default | K3s in Apple container |
+|---|---:|---:|---:|---:|
+| Idle memory (MiB) | **542** | 2136 | 3039 | 2114 |
+| Idle CPU (% of one core) | **3.37** | 9.68 | 14.85 | 13.78 |
+| Idle disk after downloads (MiB) | **64.16** | 1542.55 | 7074.48 | 2284.52 |
+| Disk before create (MiB) | 4.727 | **0.004** | **0.004** | 29.184 |
+| Memory with nginx (MiB) | **1051** | 2545 | 3408 | 2481 |
+| Disk with nginx (MiB) | **345** | 1609 | 7140 | 2365 |
+| Create to node Ready (s) | **22.6** | 62.1 | 95.0 | 61.1 |
+| Create to CoreDNS Available (s) | **26.1** | 75.2 | 113.3 | 65.0 |
+| First nginx deployment (s) | 8.7 | **7.4** | 7.9 | 8.3 |
+| Repeat nginx deployment (s) | 0.7 | **0.4** | **0.4** | 0.8 |
 | Delete (s) | 1.5 | 0.4 | **0.3** | 0.6 |
+| Disk after delete (MiB) | **126** | 393 | 3420 | 1438 |
 
-In this comparison vk8s used the least memory and disk and was first to a cluster
-with working DNS. It trails the best k3s on the last five rows: it runs
-the upstream Kubernetes binaries as separate processes (what its
-certified conformance covers) where k3s links them into one, its node
-waits for the flannel pod, and a delete gives the cluster one second of
-grace. After a delete, vk8s keeps its image cache and layer store (two
-processes) for the next cluster; `vk8s cache prune` empties the cache.
+These are medians of three fresh single-node runs per setup on one
+Apple M5 Pro. vk8s used its default two vCPUs and 2 GiB, the K3s
+setups used four vCPUs and 4 GiB. Versions and enabled services differ.
+vk8s fetches its guest on first use, so compare disk **after downloads**.
+The before-create row counts the private vk8s executable and excludes
+system-installed competitor tools.
 
-Not in the table:
-
-- A cluster nobody is using [sleeps](#sleep-when-idle). Over a 24-hour
-  run, a sleeping two-node cluster held about 15 MiB of host memory and
-  woke in 0.3 to 1.1 s on a request to its API.
-- Clusters share image layers through one
-  [store](#shared-layer-store) on the host: a second cluster's first pod
-  of an image the store holds starts in about 0.4 of the time (measured
-  on container nodes).
-
-This is what was measured among these configurations on this Mac. It was
-not measured with several nodes, under hours of churn, or on other
-machines.
+The ARM64 guest shares executable code across Kubernetes roles, uses
+a small Hadron musl userspace with Alpine tools and returns unused
+guest memory to the host. Adding nginx nearly doubled vk8s memory use.
+Both Lima setups started nginx faster and all three K3s setups deleted
+faster. See [settings, limitations and every pass](docs/ref/bench-round2.md)
+and the [November comparison](docs/ref/bench-round1.md).
 
 ## Install (macOS 15+, Apple Silicon)
 
 ```sh
-curl -fLo vk8s https://github.com/chenhunghan/bend-vk8s/releases/download/v1.36.6-0c159773/vk8s-darwin-arm64
+curl -fLo vk8s https://github.com/chenhunghan/bend-vk8s/releases/download/v1.36.6-b10d09b0/vk8s-darwin-arm64
 chmod +x vk8s && sudo mv vk8s /usr/local/bin/
 ```
 
@@ -106,7 +81,7 @@ the `libssl3` package, which most distributions install.
 ## Install (Linux arm64)
 
 ```sh
-curl -fLo vk8s https://github.com/chenhunghan/bend-vk8s/releases/download/v1.36.6-0c159773/vk8s-linux-arm64
+curl -fLo vk8s https://github.com/chenhunghan/bend-vk8s/releases/download/v1.36.6-b10d09b0/vk8s-linux-arm64
 chmod +x vk8s && sudo mv vk8s /usr/local/bin/
 vk8s create demo                    # native on Linux by default
 vk8s create demo --backend vm       # or a KVM VM per node, or --backend container (as root)
@@ -118,8 +93,9 @@ otherwise; on macOS the default is a VM per node. Native mode needs `unsquashfs`
 For ARM64 v1.36.6 builds using the Hadron guest, native mode also needs
 `/lib/ld-musl-aarch64.so.1` (`sudo apt install musl` on Debian or Ubuntu).
 VM and container modes include their own musl loader. The KVM VM
-backend on arm64 is built but unverified (no arm64 KVM host was available).
-Linux x86_64: `vk8s-linux-amd64` from release v1.36.6-fe20fbe1.
+backend on arm64 passed a minimal smoke test under emulation. Physical
+ARM64 KVM remains unverified.
+Linux x86_64: `vk8s-linux-amd64` from [v1.36.6-e2f454a1](https://github.com/chenhunghan/bend-vk8s/releases/tag/v1.36.6-e2f454a1).
 
 The macOS binary is ad-hoc signed with the Hypervisor entitlement (no Developer
 ID). Download it with curl as above: a browser marks the file quarantined,

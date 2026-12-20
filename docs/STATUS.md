@@ -3,11 +3,56 @@
 Each item is checked only with evidence: a commit, test output, or a
 conformance archive. Known divergences from vcluster are listed at the end.
 
+## December 20 production release
+
+[ARM64 v1.36.6-b10d09b0](https://github.com/chenhunghan/bend-vk8s/releases/tag/v1.36.6-b10d09b0)
+and [Linux AMD64 v1.36.6-e2f454a1](https://github.com/chenhunghan/bend-vk8s/releases/tag/v1.36.6-e2f454a1)
+ship Kubernetes v1.36.6. Both tags identify guest archives and still
+point to 507ab39. We promoted the December 18 releases on December 20
+(EET), replacing the host binaries and checksum files. The archives
+are byte-identical to the prerelease. Build the production hosts from
+[4ed635e](https://github.com/chenhunghan/bend-vk8s/tree/4ed635ea2ad2ee7ae98771311ed9f69f4275a163).
+All 36 public file digests matched staging. The Mac executable has SHA-256
+`bd5a16067a5ccce8becc6506015da26d89f51dc785360e900d29edbd22e6d679`.
+
+The isolated Mac gates ran on the Apple M5 Pro that previously stalled,
+macOS 27.2.1 (26B131). The new [VM LAN sender](ref/macos-socket-stall.md)
+passed worker replacement and cross-node HTTP. Isolation, single-VM
+upgrade and rollback, and both regression suites (43/43 each) passed.
+The soak completed ten create/delete cycles and 57 workload rounds in
+20 minutes with four available web replicas and zero API server restarts.
+
+| Certified conformance on 4ed635e | Passed | Failed | Skipped | Minutes | Sonobuoy archive |
+|---|---:|---:|---:|---:|---|
+| Standalone | 450 | 0 | 7136 | 123 | `202612181827_sonobuoy_c398c628-c3fe-4fc3-bc7c-dbe10a4c0abd.tar.gz` |
+| Classic | 450 | 0 | 7136 | 136 | `202612182106_sonobuoy_a926efaf-753e-483f-8dce-523cb5f96fa8.tar.gz` |
+
+An extra monitor ended the first classic attempt after 152 swapouts.
+The table reports the complete rerun with the repository guard active.
+
+**24 hours on 4ed635e.** From December 19 at 01:22 to December 20 at
+01:28 EET, `scripts/uptime.sh 24` recorded both VMs in all 144 samples.
+Combined physical footprint was 17–19 MiB hibernated (132 samples)
+and 564–1,212 MiB running (12 samples). The cluster directory used
+9–12 MiB and the shared layer store stayed at 636 MiB. All 13 checks
+found two Ready nodes, two available nginx replicas, zero container
+restarts and a successful new pod. The 12 wakes took 410–774 ms to
+answer the first node query. Deletion left no VMs. The Mac stayed up.
+
+[CI on the release commit](https://github.com/chenhunghan/bend-vk8s/actions/runs/50266750814)
+passed, including real AMD64 KVM smoke and regressions. The same ARM64
+guest passed the [minimal emulated KVM smoke](https://github.com/chenhunghan/bend-vk8s/actions/runs/50150169995).
+Physical ARM64 KVM remains unverified.
+
+The [published-default comparison](ref/bench-round2.md) measured
+542 MiB physical memory, 3.37% of one core and 64.16 MiB allocated
+disk at idle, medians of three awake single-node runs.
+
 ## December 18 prereleases
 
 [ARM64 v1.36.6-b10d09b0](https://github.com/chenhunghan/bend-vk8s/releases/tag/v1.36.6-b10d09b0)
 and [Linux AMD64 v1.36.6-e2f454a1](https://github.com/chenhunghan/bend-vk8s/releases/tag/v1.36.6-e2f454a1)
-are test builds of Kubernetes v1.36.6. ARM64 uses the Hadron Cloud
+were test builds of Kubernetes v1.36.6. ARM64 uses the Hadron Cloud
 kernel configuration and selected musl userspace components with Alpine
 tools. AMD64 keeps the Alpine kernel and Debian userspace. Guest pins
 and the Mac binary come from f0e53b6. The [Linux builds](https://github.com/chenhunghan/bend-vk8s/actions/runs/50243933823)
@@ -30,13 +75,10 @@ filesystem shutdown. A [comparison with the December 12 panic](ref/macos-socket-
 points to Unix socket disconnects during inter-node traffic. The last guard reading
 showed 71% free memory and a 22 ms DNS lookup.
 
-Neither certified run has a passing result. Classic never started.
-The concurrent 24-hour test stopped after 15 samples and two successful
-checks, including one wake. Neither that partial run nor the regression
-subset satisfies the missing gates. A stable release still needs both
-certified modes and a fresh full uptime run. The published-default
-comparison with Lima and kiac is deferred until a separate Mac is
-available. The earlier README numbers remain historical.
+Classic never started on that build. The concurrent 24-hour test
+stopped after 15 samples and two successful checks, including one wake.
+We deferred promotion and comparison until the new transport passed
+the gates above.
 
 ## Footprint work since 75863d7
 

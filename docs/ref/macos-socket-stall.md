@@ -3,7 +3,8 @@
 **Avoid multi-node VM tests on a Mac you rely on.** Two runs on one
 Apple Silicon machine running macOS 27.2.1 (26B131) stalled the host.
 Both panics occurred during shutdown, hours after the initial hang.
-No fix has been validated. Single-node safety has not been established.
+The December 20 production build passed both certified suites and the
+24-hour test on that Mac. A recurrence remains possible.
 
 ## What the two panic reports show
 
@@ -47,17 +48,21 @@ implicate the guest libc, prove a memory shortage or identify a
 third-party driver. At 01:03:06 on Dec 18 the guard recorded 71% free
 memory and a 22 ms DNS probe. Its next lookup could itself get stuck.
 
-## Next validation
+## December 20 validation
 
-Evaluate a Mac LAN transport that avoids a named Unix datagram send
-per frame, preserving private peer discovery, permissions and cleanup.
-Test on a dedicated host before resuming conformance or uptime on a
-work machine. Include both panic reports and shutdown samples in a
-private Apple report after reviewing them for sensitive information.
+With the owner's approval, we tested the updated build on the affected
+Mac under an isolated home with the repository guard. We did not rerun
+the old sender. During three-node conformance each VM had a receiver
+and two dedicated peer senders. A separate two-node test served HTTP
+across nodes before and after replacing a worker at the same address.
+The control plane kept its PID and opened a new sender for the replacement.
+The [release checks](../STATUS.md#december-20-production-release)
+completed without another host stall. Monitoring was local. We had no
+independent off-host trace or second Mac to establish the kernel cause.
 
-## Connected senders on main
+## Connected senders in 4ed635e
 
-The December 18 prereleases predate this change. The macOS host
+The December 18 prerelease executables predate this change. The macOS host
 builder applies `scripts/patches/lan-connected.patch` to an isolated
 copy of the pinned VMM. Linux production builds keep their original
 named send path. No new CLI option or guest asset is required.
@@ -107,7 +112,7 @@ the same stall, move the Mac data path off Unix sockets entirely.
 Increasing socket buffers, adding timeouts or reducing the VM count
 cannot establish that the affected path is gone.
 
-## Verification plan
+## Original verification plan
 
 An offline probe replaced sendmsg with a recorder in the pinned
 0x2324e729 VMM and compared the current sender with a simulated
@@ -116,7 +121,7 @@ already-connected descriptor. For 64, 1500, 2048, 2049, 65536 and
 1, 1, 1, 2, 33 and 33 datagrams respectively. Named sends fell to
 zero. This covers packet formation only. No live socket or VM ran.
 
-Before shipping a change:
+The original plan for transport changes follows. The results above cover only the checks actually run.
 
 - Instrument the built transport in tests. Require zero named LAN
   sends, zero sends from a receiver, and one connect per healthy
